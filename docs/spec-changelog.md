@@ -1,3 +1,18 @@
+# Specification changelog
+
+## r2.7 (2026-11-30): independent engineering review corrections
+
+Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision corrects Excel worksheet subnormal handling, lazy Unsupported propagation, ZIP actual-decompression preflight, Range Ghost indexing, container identification and CSP test requirements. Specification changes only; no implementation or runtime validation is implied.
+
+| Finding | Correction | Files |
+|---|---|---|
+| EXR-001 (P0) | Canonicalize Excel worksheet subnormal values below `2.22507385850721E-308` to zero; update ROUND cases and tests. | requirements, design, tech, tasks, sources |
+| EXR-002 (P1) | Propagate Unsupported only when evaluation reaches the node; preserve lazy IF. | requirements, design, tech, tasks |
+| EXR-003 (P1) | Require bounded streaming ZIP preflight, actual-byte budgets, CRC-32 and structural consistency before SheetJS. | requirements, design, tech, tasks |
+| EXR-004 (P1) | Pre-index Range Ghost structures and benchmark dense formula cases. | design, tasks |
+| EXR-005 (P1) | Validate CFB/BIFF and XLSX package structure beyond magic bytes. | design, tasks |
+| EXR-006 (P2) | Require CSP violation and inline-style browser checks. | design, tasks |
+
 # Spec changelog
 
 ## r2.6 (2026-11-30): independent ROUND oracle and corrected subnormal derivations

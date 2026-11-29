@@ -164,13 +164,19 @@ Every `CellModel` is created with `Object.freeze` (and its `value` object, if an
 Two kinds of limits, exactly as tabled in `.kiro/steering/tech.md`:
 
 **File limits (stop the import)**
-- *Stage A, before SheetJS:* file size ≤ 25 MB. For XLSX: locate the End-of-Central-Directory record (search the last 64 KB + 22 bytes); reject ZIP64; entry count ≤ 10,000; central-directory size ≤ 10 MB; walk the central directory headers (no inflation) and reject if any declared uncompressed size > 200 MB or the total > 200 MB, or if there are more than 50 `xl/worksheets/*.xml` parts. CSV: size ≤ 50 MB.
+- *Stage A, before SheetJS:* file size ≤ 25 MB. For XLSX: locate the End-of-Central-Directory record; reject ZIP64; entry count ≤ 10,000; central-directory size ≤ 10 MB; reject declared per-entry/aggregate uncompressed sizes > 200 MB and more than 50 worksheet parts. Then use a bounded streaming inflater to verify actual per-entry and aggregate decompressed-byte budgets (200 MB aggregate), declared-versus-actual size equality and CRC-32. Reject malformed/truncated streams, local-header/central-directory disagreement, overlapping compressed-data ranges, duplicate normalized names and path traversal. Abort immediately on budget exceedance and retain no inflated payloads. SheetJS MUST NOT run until every check succeeds. CSV: size ≤ 50 MB.
 - *Stage B, right after SheetJS returns, before building the model:* sheets ≤ 50, non-empty cells ≤ 2,000,000. CSV: rows ≤ 2,000,000. On failure, the parsed data is dropped and no detector runs.
 - **Security requirement:** an XLSX file MUST NOT be passed to SheetJS until all Stage A checks pass. A file-size-only stub is not an acceptable intermediate state for the import path; if Stage A is incomplete the import endpoint remains closed. Other modules (parser, model, detectors) may be developed independently against hand-built fixtures.
 - Each failure is a typed `LimitExceeded { stage, limit, value, max }` that the UI turns into a plain message.
 
 **Formula limits (mark one cell `Unsupported`, import continues)**
 - Formula length > 8,192 characters, or parser nesting depth > 64 → that cell gets `unsupported: ['formula-too-long' | 'formula-too-deep']`. This is not a `LimitExceeded`.
+
+## XLSX preflight integrity and container identification
+
+Magic bytes identify only the outer container. For CFB, inspect the directory and require a `Workbook` or `Book` stream with a valid BIFF BOF record before classifying as XLS. For ZIP, require `[Content_Types].xml`, `xl/workbook.xml`, and workbook relationships before classifying as XLSX. Generic CFB/ZIP files are not Excel workbooks.
+
+The Stage-A ZIP preflight uses a bounded streaming inflater before SheetJS. It verifies actual decompressed bytes, declared-size equality, CRC-32 and aggregate/per-entry limits; rejects malformed streams, local-header/central-directory disagreement, overlapping entries, duplicate normalized names and traversal names; aborts immediately on budget exceedance and retains no inflated payloads. Pin and license-audit the inflater before implementation.
 
 ## Components and Algorithms
 
@@ -180,7 +186,7 @@ Two kinds of limits, exactly as tabled in `.kiro/steering/tech.md`:
 
 ### Formula parser and evaluator (`core/parser`, `core/evaluator`)
 - Precedence-climbing parser over tokens: numbers, strings, booleans, refs, ranges, sheet-qualified refs, operators, function calls, parentheses.
-- Unknown function → AST node `Unsupported(name)`; the cell is marked unsupported at import.
+- Unknown function → typed AST node `Unsupported(name)`. The host formula is not marked unsupported solely because this node exists in an untaken lazy branch; propagate `Unsupported` only if evaluation reaches it. Formula length/depth limit violations remain import-time cell-level Unsupported.
 - The evaluator interprets the AST against a value lookup `(sheet, row, col) → Value`, where `Value = number | string | boolean | Blank | ExcelError | Unsupported`. It follows the semantics table in `.kiro/steering/tech.md` exactly.
 - It recomputes only the dependency cone of the cells it is asked about, memoized, with cycle detection. Cells outside the cone use the cached value from the file.
 - `Unsupported(reason)` is a value, not an exception: any operation with an `Unsupported` operand returns `Unsupported` (propagation has priority over Excel errors). The UI renders it as "cannot evaluate: <reason>", never as a number.
@@ -188,6 +194,7 @@ Two kinds of limits, exactly as tabled in `.kiro/steering/tech.md`:
 - **Calibration:** at import, for every supported formula cell that has a cached value, compare evaluator output with the cached value (relative tolerance 1e-9; strings and booleans exact; `#NUM!` matches the cached `#NUM!` error). The agreement rate per sheet is shown in a diagnostics panel. Below 99%, impact numbers and rule searches on that sheet are labeled "low confidence".
 
 ### Detector 1: Range Ghost (`detectors/rangeGhost.ts`)
+0. Pre-index each sheet once: build numeric data-block boundaries and aggregate-formula indexes keyed by orientation, anchor row/column and range start. Reuse these indexes for candidate formulas; do not rescan the used range for every aggregate candidate. Benchmark dense-formula sheets against non-empty cell count and aggregate formula count.
 1. For each formula cell whose AST root is an aggregate call with exactly one argument that is a 1-D range `R` (vertical or horizontal) on the same sheet:
 2. Find the data block: from `R`'s first cell, walk outward along `R`'s axis, before the start and after the end, while the next cell has a numeric value (constant **or** formula). The walk stops at: a text, blank, boolean or error cell; or an aggregate formula whose range overlaps the block (total/subtotal row), which is never counted as excluded data.
 3. If the block extends beyond `R` by `k ≥ 1` cells at either end → finding. `excluded` = those cells; `suggested` = the block range.

@@ -27,7 +27,7 @@ inclusion: always
 3. **Pure detectors.** Each detector is `(model: WorkbookModel, options) => Finding[]`, with no DOM, I/O or global state.
 4. **Determinism.** Same input gives the same findings, order and IDs. All randomness (fast-check, benchmark generator) uses an explicit, recorded seed.
 5. **Real immutability, in every build.** The model never exposes a `Map`, `Set` or array that callers could mutate. Sheets are class instances that keep cells in a private field (`#cells`) and expose only read methods (`getCell`, `cellsInRow`, `cellsInColumn`, `entries()` returning copies or frozen objects). Cell objects are frozen with `Object.freeze` in all builds (cells are plain objects, so freezing them is effective). Fix previews and rule searches use a copy-on-write `Overlay`. A test asserts that every mutation attempt fails or has no effect on the original.
-6. **Explicit unsupported paths.** Unsupported functions, constructs or per-formula limits produce a typed `Unsupported` result. The app never shows a number it could not actually compute.
+6. **Explicit unsupported paths and lazy branches.** Unsupported functions and constructs are represented as typed `Unsupported` AST nodes. Do not mark the entire host formula unsupported merely because an unsupported node exists somewhere in its syntax tree. Lazy `IF` evaluates only its selected branch, so an unsupported node in the untaken branch does not propagate. Unsupported nodes reached on the selected evaluation path propagate to dependents. Formula length/depth limit violations still mark the host cell unsupported at import. The app never shows a number it could not actually compute.
 7. **Resource guards, in stages** (see the limits tables below).
 8. **Worker lifecycle.** `WorkerClient` receives the worker constructor/factory as a constructor parameter (not a hard-coded import), so the production app supplies the Vite inline worker constructor and tests supply a fake. Cancelling calls `worker.terminate()` and calls the constructor again (no network). Each worker instance gets a `workerId` generated on the main thread and sent in an `init` message; the worker answers `ready` with the same `workerId`, and a `ready` from any other id is ignored. No request is sent before the current worker is ready. The **10-second ready timeout** applies to both initial startup (`starting` state) and restart after cancel or crash (`restarting` state). If the worker raises `error` or `messageerror` **at any time** (before or after `ready`) — or if `ready` does not arrive within 10 seconds — the client: (a) marks the active `workerId` and `requestId` as stale and discards any further messages from them; (b) terminates the failed worker; (c) attempts one automatic restart; (d) if the restart succeeds (new `ready` arrives within 10 seconds), returns to `ready`, surfaces the error reason as a visible inline message, and offers a user-controlled Retry action to re-submit the last request — it does **not** replay the analysis automatically; (e) if the restart also fails, enters the visible `failed` state with the reason and a Retry button. A protocol-level `{ kind: 'error'; requestId }` message in the worker protocol is distinct from a browser `Worker error` event: the former is a typed result for a specific request and transitions the client from `busy` back to `ready`; the latter is a worker-process crash and triggers the recovery sequence above. Every request carries a `requestId`; any message whose `requestId` is not the current one is discarded.
 9. **Licensing.** The project is MIT-licensed. Add only dependencies with permissive OSI licenses (MIT, Apache-2.0, BSD, ISC). Check the license before adding anything and record it in `docs/dependencies.md`. No copyleft formula engines.
@@ -43,6 +43,7 @@ inclusion: always
 | Before parsing, XLSX only (read from the ZIP End-of-Central-Directory record and central directory, inflating nothing) | Number of ZIP entries | 10,000 |
 | | Central directory size | 10 MB |
 | | Total declared uncompressed size of all entries | 200 MB |
+| Total actual decompressed bytes across all entries during preflight | 200 MB |
 | | Worksheet parts (`xl/worksheets/*.xml`) | 50 |
 | | ZIP64 archives, or an entry whose declared uncompressed size exceeds 200 MB | rejected |
 | Before parsing, CSV | File size | 50 MB |
@@ -70,7 +71,7 @@ inclusion: always
 - **IFERROR(v, alt):** returns `alt` only when `v` is an Excel error (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`). `Unsupported` is **not** an Excel error and is returned as `Unsupported`, because we cannot know whether Excel would have produced an error.
 - **ROUND(x, n):** rounds half away from zero, like Excel (`ROUND(2.5,0)=3`, `ROUND(-2.5,0)=-3`). Negative `n` rounds to tens, hundreds, etc.; non-integer `n` is truncated toward zero; non-numeric `n` gives `#VALUE!`.
 
-  **Supported numeric domain.** EXORCELL's ROUND accepts any finite IEEE 754 double as `x`. `NaN` and `Infinity` are not valid inputs and give `#VALUE!`. Results are always finite doubles, 0, or the Excel error `#NUM!` (returned when the mathematically rounded value exceeds the representable range). `Unsupported` and other non-numeric results are never returned for a syntactically valid numeric call.
+  **Excel worksheet numeric domain.** JavaScript's IEEE-754 domain is wider than Excel worksheet values. Excel worksheets do not support subnormal numbers; worksheet values below the minimum positive normal magnitude (`2.22507385850721E-308`) are converted to positive zero. EXORCELL SHALL canonicalize imported and computed worksheet numbers with `abs(x) < 2.22507385850721E-308` to `0` before detector or dependency use. ROUND outputs below this threshold are also canonicalized to `0`. `NaN` and `Infinity` are invalid inputs and give `#VALUE!`; a mathematically rounded result outside the maximum finite range gives `#NUM!`. This is an Excel worksheet compatibility rule, not generic IEEE-754 subnormal preservation. Negative zero is canonicalized to `0` for deterministic output.
 
   **Why floating-point scaling is not used.** A naive `x * 10^n` approach overflows to `Infinity` whenever `n ≥ 309` (because `10^309 > Number.MAX_VALUE`), even when the input `x` is tiny and the rounded result is perfectly representable — for example, `ROUND(1.2345678901234567E-300, 309)` has a valid result of `1.23456789E-300` but `x * 10^309 = Infinity`. Similarly, returning `x` unchanged when the final result overflows is incorrect — for example, `ROUND(1.7E+308, -308)` rounds mathematically to `2E+308`, which exceeds `Number.MAX_VALUE`; returning the original `1.7E+308` instead of `#NUM!` is wrong. The algorithm below avoids both problems by operating entirely on the decimal coefficient using BigInt.
 
@@ -159,15 +160,15 @@ inclusion: always
   *(k=2; ks="2", dk=1, exp10=(1−1)−(−308)=308; numStr="2e308"; Number("2e308")=Infinity → #NUM!.)*
 
   *Counterexample 3 — intermediate floating-point underflow in Step 7 (resolved in r2.5; string algorithm returns non-zero):*
-  `ROUND(1E-320,330)≈1E-320`
+  `ROUND(1E-320,330)=0`
   *(Actual JavaScript: `Math.abs(1E-320).toPrecision(15)` and `.toExponential(14)` both produce `"9.99988867182683e-321"`; therefore `M=999988867182683`, `E=−335`, `shift=−5`, `p=5`, `intPart=9999888671`, `firstDropDigit=8`, `k=9999888672`, `ks="9999888672"`, `dk=10`, `exp10=−321`, `numStr="9.999888672e-321"`; `Number(numStr)=1E-320`. Old Step 7 returned 0 — incorrect.)*
 
-  *Subnormal and near-MIN_VALUE cases (Step 7 string conversion):*
-  `ROUND(1E-320,324)≈1E-320`
+  *Excel worksheet underflow cases (canonicalized before evaluation):*
+  `ROUND(1E-320,324)=0`
   *(Actual `M=999988867182683`, `E=−335`, `shift=−11`, `p=11`, `intPart=9999`, `firstDropDigit=8`, `k=10000`, `ks="10000"`, `exp10=−320`, `numStr="1.0000e-320"`; result `1E-320`.)*
-  `ROUND(5E-324,324)=5E-324`
+  `ROUND(5E-324,324)=0`
   *(d=4.94065645841247E-324; M=494065645841247, E=−338; shift=−14; firstDropDigit=9≥5; k=5; ks="5", dk=1, exp10=−324; numStr="5e-324"; Number("5e-324")=5E-324.)*
-  `ROUND(-1E-320,330)≈−1E-320`
+  `ROUND(-1E-320,330)=0`
   *(Same magnitude path as counterexample 3; `M=999988867182683`, `E=−335`, `shift=−5`, `k=9999888672`; sign=−1; result=−1E-320 ≠ −0.)*
 - **Cached values:** for cells outside the recompute cone, the evaluator uses the value cached in the file. Cells inside the cone are recomputed.
 - **Unsupported:** an unknown function, an array formula, a defined name, an external link, a cycle, or a formula over the formula limits yields `Unsupported(reason)`, which **propagates** to every dependent cell (except through the untaken branch of `IF`). It is never converted to 0 or a guess.

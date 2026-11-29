@@ -37,13 +37,14 @@ Rules for this plan:
   - _Requirements: 5.1_
 - [ ] 5. Import pipeline with guards
   - [ ] 5.1 `io/fileType.ts`: magic bytes (ZIP `50 4B 03 04` → xlsx; CFB `D0 CF 11 E0 A1 B1 1A E1` → xls); limits per container
-  - [ ] 5.2 `io/guards.ts` stage A (before SheetJS): compressed size; ZIP64 rejection; entry count; central-directory size; per-entry and total declared uncompressed size; worksheet-part count. Stage B (right after SheetJS): sheet count, non-empty cell count. **⚠️ Highest-risk task on Day 1.** The ZIP binary parser (EOCD location, ZIP64 detection, central-directory walk) is non-trivial. If it is not complete by end of Day 1, the import path remains **closed** — do not accept a file-size-only stub as a working state. Other modules (parser, model, detectors) can be developed against hand-built fixtures in the meantime. No XLSX file may reach SheetJS until all stage A checks pass.
+  - [ ] 5.2 `io/guards.ts` stage A (before SheetJS): compressed size; ZIP64 rejection; entry count; central-directory size; declared sizes; worksheet-part count; bounded streaming inflation with actual per-entry/aggregate byte accounting and CRC-32; reject malformed streams, size mismatch, overlapping entries, duplicate normalized names and path traversal. Stage B (right after SheetJS): sheet count, non-empty cell count. **⚠️ Highest-risk task on Day 1.** The ZIP binary parser (EOCD location, ZIP64 detection, central-directory walk) is non-trivial. If it is not complete by end of Day 1, the import path remains **closed** — do not accept a file-size-only stub as a working state. Other modules (parser, model, detectors) can be developed against hand-built fixtures in the meantime. No XLSX file may reach SheetJS until all stage A checks pass.
   - [ ] 5.3 Property 15 (stage-A guards stop the import before SheetJS; formula limits do not)
   - [ ] 5.4 `core/model.ts`: read-only `WorkbookModel` and `Sheet` classes with private `#cells`, frozen `CellModel`, `Overlay`
   - [ ] 5.5 `io/importWorkbook.ts`: SheetJS `read` with `cellFormula: true` → model with patterns, unsupported flags, lastRow/lastCol, SHA-256
   - [ ] 5.6 Property 10 (non-mutation through every public path, also in the production build configuration)
   - _Requirements: 1.1–1.6, 9.2_
 - [ ] 6. Range Ghost detector
+  - [ ] 6.0 Build reusable per-sheet data-block and aggregate indexes in one pass; avoid full-sheet rescan per aggregate candidate; add dense-formula benchmark.
   - [ ] 6.1 Data-block walk (numeric constants **and** numeric formulas; stop at overlapping aggregates), sibling check across the row/column per Requirement 4.3, suggested range, evidence
   - [ ] 6.2 Unit tests on hand-built models
   - [ ] 6.3 Properties 3, 4 and 5
@@ -77,7 +78,7 @@ Rules for this plan:
   - _Requirements: 11.1, 11.3–11.5_
 - [ ] 12. Network-silence browser test
   - [ ] 12.1 Playwright against `vite preview`, one test per flow, each starting from "ready" and failing on any request: (a) user file import + analysis; (b) each replica; (c) source CSV comparison; (d) fix preview; (e) JSON/Markdown export and replica download; (f) rule search (if Broken Rule ships; add when task 19 lands); (g) start a long analysis, cancel, analyze again; (h) simulate worker start-up failure via `page.addInitScript(() => { const orig = URL.createObjectURL; let n = 0; URL.createObjectURL = function(...a) { if (n++ === 0) throw new Error('simulated'); return orig.apply(this, a); }; })` before `page.goto` — verify: the app shows the failure reason and a Retry button; clicking Retry produces a working worker; the blocked fallback creates no network request; zero network requests throughout.
-  - [ ] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`)
+  - [ ] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`); assert zero CSP violations and no runtime inline style attributes/unapproved style blocks across flows.
   - Re-run 12.1 after tasks 15, 17, 19 and 21, since those add flows (c), (d), (f) and (e)
   - _Requirements: 2.1, 2.2, 2.5, 13.5, 13.6, 13.7_
 

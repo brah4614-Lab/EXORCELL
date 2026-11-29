@@ -29,3 +29,12 @@ Use only the claims below in the README, the UI and the demo video. Each claim l
 - Kiro property-based testing (Correctness): https://kiro.dev/docs/specs/correctness/
 
 Last verified: 2026-11-29.
+
+
+## Excel worksheet numeric behavior
+
+| Claim | Source |
+|---|---|
+| Excel worksheet evaluation does not support IEEE subnormal numbers; values below the minimum positive normal worksheet magnitude are converted to positive zero. | Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation |
+
+This source governs worksheet values only; do not generalize it to VBA Double or generic IEEE-754 arithmetic.
