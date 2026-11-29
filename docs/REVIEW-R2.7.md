@@ -3,7 +3,7 @@
 **Date:** 2026-11-30  
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
-**Latest reviewed correction commit:** `e9dc020401060ec6bad6d483e2577f4c8eebeae9`  
+**Latest reviewed correction commit:** `08db39fb58ee055ffb03ed43620799d412c0f634`  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
@@ -21,7 +21,7 @@ This is a specification-only review. No application code has been implemented, b
 
 ## Remaining specification consistency checks
 
-- Requirements 1.2 and 1.6 must match design, tech and tasks on document structure and actual ZIP integrity.
+- Requirements 1.2 and 1.6 now align with design, tech and tasks on document structure and actual ZIP integrity; verify through a final phrase-level scan.
 - Numeric boundary and ROUND semantics must agree across requirements, design, tech, oracle, tasks and sources.
 - Unsupported propagation must remain path-sensitive and preserve lazy IF across all normative descriptions.
 - Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
@@ -41,7 +41,7 @@ This is a specification-only review. No application code has been implemented, b
 | Baseline approval | Not granted |
 | Merge to main | Not performed |
 
-Correction commits: `994de11d54971a2dafda468c517831aaaef76ab8`, `235e7a577c5759480295d1b7ae49ba130a473464`, `1944d2474e2863f075b396ad22c06cab98aa6475`, and `e9dc020401060ec6bad6d483e2577f4c8eebeae9`.
+Correction commits: `994de11d54971a2dafda468c517831aaaef76ab8`, `235e7a577c5759480295d1b7ae49ba130a473464`, `1944d2474e2863f075b396ad22c06cab98aa6475`, `e9dc020401060ec6bad6d483e2577f4c8eebeae9`, and `08db39fb58ee055ffb03ed43620799d412c0f634`.
 
 ## Primary source
 

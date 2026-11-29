@@ -245,7 +245,7 @@ interface InputSpec { cell: string; min: number; max: number; integer?: boolean 
 - **Static check:** evaluate the rule on current values.
 - **Search:** fast-check `fc.assert(fc.property(arbitraries..., check), { seed, numRuns })`, with arbitraries built from `InputSpec`. For each sample: copy-on-write value overlay, recompute the dependency cone of the target with the evaluator, check the rule. Monotonic: sample a base vector and a positive delta for `input`, compare the two targets.
 - On failure, fast-check returns the shrunk counterexample, and the seed and path are stored in the evidence so the user can reproduce it.
-- Precondition: every cell in the target's dependency cone is supported; otherwise refuse with the list of unsupported cells and functions.
+- Precondition: every node reached along the target's evaluated dependency path is supported; an unsupported node exclusively in an untaken lazy `IF` branch is not reached and does not block the search. Otherwise refuse with the list of reached unsupported cells and functions.
 
 ### Fix preview (`worker`, `ui/FixPreview.tsx`)
 Build an overlay model (copy-on-write map over the original), apply `suggestedFix`, recompute affected cells, return `CellChange[]`. Re-run the originating detector on the overlay to confirm the finding disappears (Requirement 9.3). Stretch: write a patched copy via SheetJS `writeFile`.
