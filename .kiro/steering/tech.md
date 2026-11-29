@@ -61,10 +61,10 @@ inclusion: always
 - **Literals:** numbers, strings, booleans. **References:** `A1`, `$A$1`, mixed, ranges, same-workbook sheet references `Sheet2!A1`.
 - **Operators:** `+ - * / ^ &`, unary `-`, `%`, comparisons `= <> < > <= >=`.
 - **Functions:** `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `IF`, `IFERROR`, `ROUND`, `ABS`, `AND`, `OR`, `NOT`.
-- **Blank cells:** 0 in arithmetic, `""` in `&`. Ignored by `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT` and `COUNTA` when inside a range.
+- **Blank cells:** 0 in arithmetic, "" in `&`. Ignored by `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT` and `COUNTA` when inside a range.
 - **Text:** in arithmetic, numeric text (e.g. `"3"`) is converted to a number; any other text gives `#VALUE!`. Text inside a range is ignored by `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT`, and counted by `COUNTA`.
 - **Booleans:** `TRUE` = 1 and `FALSE` = 0 in direct arithmetic. Ignored inside ranges by `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT`.
-- **Comparisons:** numbers < text < booleans when types differ; text comparison is case-insensitive; blank compares as 0 against numbers and as `""` against text.
+- **Comparisons:** numbers < text < booleans when types differ; text comparison is case-insensitive; blank compares as 0 against numbers and as "" against text.
 - **Errors:** errors in operands propagate (leftmost first). `AVERAGE` with no numeric values gives `#DIV/0!`.
 - **IF(cond, a, b):** evaluates `cond` first; an error or `Unsupported` in `cond` is returned as is. Otherwise only the chosen branch is evaluated (lazy), so an unsupported or erroring cell in the other branch does not affect the result. A missing `b` gives `FALSE`. A non-zero number is TRUE; text in `cond` gives `#VALUE!`.
 - **IFERROR(v, alt):** returns `alt` only when `v` is an Excel error (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`). `Unsupported` is **not** an Excel error and is returned as `Unsupported`, because we cannot know whether Excel would have produced an error.
@@ -164,7 +164,7 @@ inclusion: always
 
   *Subnormal and near-MIN_VALUE cases (Step 7 string conversion):*
   `ROUND(1E-320,324)≈1E-320`
-  *(Actual `M=999988867182683`, `E=−335`, `shift=−11`, `p=11`, `intPart=9999`, `firstDropDigit=8`, `k=10000`, `ks="10000"`, `dk=5`, `exp10=−320`, `numStr="1.0000e-320"`; result `1E-320`.)*
+  *(Actual `M=999988867182683`, `E=−335`, `shift=−11`, `p=11`, `intPart=9999`, `firstDropDigit=8`, `k=10000`, `ks="10000"`, `exp10=−320`, `numStr="1.0000e-320"`; result `1E-320`.)*
   `ROUND(5E-324,324)=5E-324`
   *(d=4.94065645841247E-324; M=494065645841247, E=−338; shift=−14; firstDropDigit=9≥5; k=5; ks="5", dk=1, exp10=−324; numStr="5e-324"; Number("5e-324")=5E-324.)*
   `ROUND(-1E-320,330)≈−1E-320`
