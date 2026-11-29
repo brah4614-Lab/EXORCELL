@@ -2,6 +2,8 @@
 
 ## r2.7 (2026-11-30): independent engineering review corrections
 
+Additional correction: preserve IEEE negative zero separately from subnormal underflow; Microsoft documents negative zero support in worksheet values. Update oracle and signed-zero test coverage.
+
 Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision corrects Excel worksheet subnormal handling, lazy Unsupported propagation, ZIP actual-decompression preflight, Range Ghost indexing, container identification and CSP test requirements. Specification changes only; no implementation or runtime validation is implied.
 
 | Finding | Correction | Files |

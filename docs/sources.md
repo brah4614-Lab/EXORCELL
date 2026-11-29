@@ -38,3 +38,5 @@ Last verified: 2026-11-29.
 | Excel worksheet evaluation does not support IEEE subnormal numbers; values below the minimum positive normal worksheet magnitude are converted to positive zero. | Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation |
 
 This source governs worksheet values only; do not generalize it to VBA Double or generic IEEE-754 arithmetic.
+
+| IEEE negative zero is supported by Excel worksheets and can be returned by a DLL function; it is distinct from subnormal values, which are converted to positive zero. | Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation |

@@ -312,10 +312,10 @@ Build an overlay model (copy-on-write map over the original), apply `suggestedFi
 The property is defined in terms of the **independent oracle** (see below). Every sub-property is a universally quantified claim over inputs in the stated domain; the fast-check generator supplies them.
 
 - **Core domain** (BigInt oracle, closed-form): for any finite `x` with `|x| < 1e15` and integer `n` in `[-15, 15]`, `ROUND(x, n)` equals the oracle output. The oracle is applied to the 15-sig-digit normalisation of `x`, not to the raw double.
-- **Extreme positive n** (tiny x, n > 15): for any finite `x` with `|x| < 1e15` and any integer `n > 15`, the result is either a finite non-negative Number (when the rounded value is representable) or `0` (when all 15 significant digits fall below the rounding position, i.e. `shift ≤ -16`), and is never `NaN`, `Infinity` or `-0`. Specifically: `ROUND(1E-20,16)=0` (shift=−18, Case B); `ROUND(1.2345678901234567E-300,309)=1.23456789E-300` (shift=−5, Case D — the oracle verifies this; the floating-point algorithm cannot).
+- **Extreme positive n** (tiny x, n > 15): for any finite `x` with `|x| < 1e15` and any integer `n > 15`, the result is either a finite non-negative Number (when the rounded value is representable) or `0` (when all 15 significant digits fall below the rounding position, i.e. `shift ≤ -16`), and is never `NaN` or `Infinity`. Specifically: `ROUND(1E-20,16)=0` (shift=−18, Case B); `ROUND(1.2345678901234567E-300,309)=1.23456789E-300` (shift=−5, Case D — the oracle verifies this; the floating-point algorithm cannot).
 - **Extreme negative n** (large x, n < -15): for any finite `x` and any integer `n < -15` where `|x| ≥ 1e15` does not apply (i.e. guard Step 2 is not taken): the result is either a finite Number (when the rounded value fits in IEEE 754), `#NUM!` (when it overflows), or `0` (when x is negligible relative to `10^|n|`). Specifically: `ROUND(1E+300,-16)=1E+300` (shift=270, Case A); `ROUND(1.7E+308,-308)=#NUM!` (k=2 overflows; must be `#NUM!`, never `x`).
 - **Large-integer guard**: for any finite `x` with `|x| ≥ 1e15` and `n ≥ 0`, result equals `x` unchanged. This is the only case where returning `x` is correct.
-- **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, or `#NUM!`. Never `NaN`, never `-0`, never `Infinity`, never `x` returned as a fallback for overflow.
+- **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, or `#NUM!`. Never `NaN`, never `Infinity`, never `x` returned as a fallback for overflow. Preserve a negative-zero result where the signed input and ROUND path produce it.
 - **`#NUM!` propagation**: `#NUM!` from ROUND is an Excel error and propagates through dependent cells exactly like `#DIV/0!` or `#VALUE!`.
 - **Excel worksheet underflow**: inputs or computed worksheet results with absolute magnitude below `2.22507385850721E-308` are canonicalized to positive zero before evaluation or dependency use. JavaScript subnormal values such as `5E-324` and `1E-320` therefore enter the worksheet model as zero; they are not valid non-zero Excel worksheet values.
 - **15-significant-digit tie normalization**: exact binary64 inputs whose 15-digit normalization is exactly halfway between two decimal coefficients use the ECMAScript `toPrecision` tie rule (choose the larger coefficient for the positive magnitude). Required regressions: `ROUND(1234567890123445,-1)=1234567890123450` and `ROUND(1000000000000005,-1)=1000000000000010`.
@@ -397,7 +397,7 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
     const firstDropped = (coefficient / (10n ** (p - 1n))) % 10n;
     k = firstDropped >= 5n ? intPart + 1n : intPart;
   }
-  if (k === 0n) return 0;
+  if (k === 0n) return sign < 0 ? -0 : 0;
 
   const digits = k.toString();
   const sig = digits.length === 1 ? digits : digits[0] + '.' + digits.slice(1);
@@ -405,7 +405,7 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
   const value = Number(sig + 'e' + exp.toString());
   if (!Number.isFinite(value)) return '#NUM!';
   const result = sign * value;
-  return Object.is(result, -0) ? 0 : result;
+  return result;
 }
 ```
 

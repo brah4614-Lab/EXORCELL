@@ -18,11 +18,12 @@ This is a specification-only review. No application code has been implemented, b
 | EXR-004 | P1 | Range Ghost could repeatedly scan sheet-wide formulas | Per-sheet pre-indexing and dense-formula benchmark requirement added | Benchmark implementation; no complexity/performance claim yet |
 | EXR-005 | P1 | ZIP/CFB magic bytes do not prove Excel document type | OOXML package / CFB Workbook-or-Book + BIFF BOF validation added | Positive and negative container fixtures |
 | EXR-006 | P2 | CSP could conflict with inline styling | CSP violation and runtime inline-style checks added to task 12.2 | Playwright run against production preview |
+| EXR-007 | P1 | Negative zero was incorrectly normalized to positive zero alongside subnormal values | Corrected: preserve IEEE negative-zero sign; only subnormal magnitudes flush to positive zero | Verify imported/computed signed-zero behavior and add regression tests |
 
 ## Remaining specification consistency checks
 
 - Requirements 1.2 and 1.6 now align with design, tech and tasks on document structure and actual ZIP integrity; verify through a final phrase-level scan.
-- Numeric boundary and ROUND semantics must agree across requirements, design, tech, oracle, tasks and sources.
+- Numeric boundary, signed-zero and ROUND semantics must agree across requirements, design, tech, oracle, tasks and sources.
 - Unsupported propagation must remain path-sensitive and preserve lazy IF across all normative descriptions.
 - Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.
