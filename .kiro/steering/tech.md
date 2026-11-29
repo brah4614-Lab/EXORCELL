@@ -4,7 +4,7 @@ inclusion: always
 
 # Tech stack and engineering rules
 
-**Revision:** r2.6 (2026-11-30), see `docs/spec-changelog.md`
+**Revision:** r2.7 (2026-11-30), see `docs/spec-changelog.md`
 
 ## Stack
 - **Build:** Vite **5.x** (pin the exact patch version at project setup; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that exact version before relying on the CSP). React + TypeScript (`strict: true`).
@@ -73,7 +73,7 @@ inclusion: always
 - **IFERROR(v, alt):** returns `alt` only when `v` is an Excel error (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`). `Unsupported` is **not** an Excel error and is returned as `Unsupported`, because we cannot know whether Excel would have produced an error.
 - **ROUND(x, n):** rounds half away from zero, like Excel (`ROUND(2.5,0)=3`, `ROUND(-2.5,0)=-3`). Negative `n` rounds to tens, hundreds, etc.; non-integer `n` is truncated toward zero; non-numeric `n` gives `#VALUE!`.
 
-  **Excel worksheet numeric domain.** JavaScript's IEEE-754 domain is wider than Excel worksheet values. Excel worksheets do not support subnormal numbers; worksheet values below the minimum positive normal magnitude (`2.22507385850721E-308`) are converted to positive zero. EXORCELL SHALL canonicalize imported and computed worksheet numbers with `abs(x) < 2.22507385850721E-308` to `0` before detector or dependency use. ROUND outputs below this threshold are also canonicalized to `0`. `NaN` and `Infinity` are invalid inputs and give `#VALUE!`; a mathematically rounded result outside the maximum finite range gives `#NUM!`. This is an Excel worksheet compatibility rule, not generic IEEE-754 subnormal preservation. Preserve the IEEE negative-zero sign where present; do not conflate `-0` with subnormal underflow.
+  **Excel worksheet numeric domain.** JavaScript's IEEE-754 domain is wider than Excel worksheet values. Excel worksheets do not support subnormal numbers; worksheet values below the minimum positive normal magnitude (`2.22507385850721E-308`) are converted to positive zero. EXORCELL SHALL canonicalize non-zero imported and computed worksheet numbers with `0 < abs(x) < 2.22507385850721E-308` to positive `0` before detector or dependency use; exact IEEE negative zero (`-0`) is preserved. ROUND outputs below this threshold are also canonicalized to `0`. `NaN` and `Infinity` are invalid inputs and give `#VALUE!`; a mathematically rounded result outside the maximum finite range gives `#NUM!`. This is an Excel worksheet compatibility rule, not generic IEEE-754 subnormal preservation. Preserve the IEEE negative-zero sign where present; do not conflate `-0` with subnormal underflow.
 
   **Why floating-point scaling is not used.** A naive `x * 10^n` approach overflows to `Infinity` whenever `n ≥ 309` (because `10^309 > Number.MAX_VALUE`), even when the input `x` is tiny and the rounded result is perfectly representable — for example, `ROUND(1.2345678901234567E-300, 309)` has a valid result of `1.23456789E-300` but `x * 10^309 = Infinity`. Similarly, returning `x` unchanged when the final result overflows is incorrect — for example, `ROUND(1.7E+308, -308)` rounds mathematically to `2E+308`, which exceeds `Number.MAX_VALUE`; returning the original `1.7E+308` instead of `#NUM!` is wrong. The algorithm below avoids both problems by operating entirely on the decimal coefficient using BigInt.
 
@@ -87,7 +87,7 @@ inclusion: always
   - If `|x| ≥ 1e15` and `n ≥ 0`: return `x` unchanged. (Excel's 15-significant-digit display means these values have no meaningful sub-integer digits; ROUND(..., n ≥ 0) is a no-op.)
 
   *Step 3 — 15-significant-digit normalisation.*
-  - Let `d = Number(Math.abs(x).toPrecision(15))`. All subsequent arithmetic is on `d`, not on `x`. Work with the sign separately: let `sign = x < 0 ? -1 : 1`.
+  - Let `d = Number(Math.abs(x).toPrecision(15))`. All subsequent arithmetic is on `d`, not on `x`. Work with the sign separately: let `sign = (x < 0 || Object.is(x, -0)) ? -1 : 1`.
   - The 15-significant-digit conversion follows the current ECMAScript `Number.prototype.toPrecision` rule: choose the closest decimal coefficient; if two are equally close, choose the larger coefficient for the positive magnitude. The independent oracle MUST reproduce this rule from the exact binary64 rational, without calling `toPrecision` or `toExponential`.
 
   *Step 4 — Extract decimal coefficient `M` and exponent `E`.*
@@ -104,7 +104,7 @@ inclusion: always
 
   **Case A — `shift ≥ 0`:** `d × 10^n` is already an integer (all 15 significant digits are left of the rounding position). The rounded value equals `d`. Return `sign * d`.
 
-  **Case B — `shift ≤ -16`:** `|d × 10^n| = bigM × 10^shift < 10^15 × 10^-16 = 0.1`. The value is strictly less than 0.5, so it rounds to 0. Return `0`.
+  **Case B — `shift ≤ -16`:** `|d × 10^n| = bigM × 10^shift < 10^15 × 10^-16 = 0.1`. The value is strictly less than 0.5, so it rounds to zero. Return signed zero: `sign < 0 ? -0 : 0`.
 
   **Case C — `shift = -15`:** `bigM × 10^-15 ∈ [0.1, 1.0)`. The rounding decision depends only on the most-significant digit of `bigM`: let `leadDigit = bigM / 10n**14n`. If `leadDigit ≥ 5n`, then `k = 1n`; else `k = 0n`. Proceed to Step 7.
 
@@ -115,7 +115,7 @@ inclusion: always
   Proceed to Step 7.
 
   *Step 7 — Convert `k` to a Number using an exact decimal string (no floating-point power of ten).*
-  - If `k = 0n`: return `0`.
+  - If `k = 0n`: return signed zero: `sign < 0 ? -0 : 0`.
   - Let `ks = k.toString()` (the decimal string of `k`; always ≥ 1 digit, no leading zeros, since `k ≥ 1`).
   - Let `dk = ks.length`.
   - Let `exp10 = (dk − 1) − n` (the base-10 exponent when `k` is written in normalised scientific notation, i.e. one digit before the decimal point).
@@ -123,8 +123,7 @@ inclusion: always
   - Let `numStr = sig + 'e' + exp10.toString()`. This is an exact decimal scientific-notation string for `k × 10^(−n)`. No floating-point intermediate is computed; in particular, `Math.pow(10, −n)` is never called, which prevents intermediate underflow to zero when `n` is large and positive (e.g. `n = 330`).
   - Let `result_abs = Number(numStr)`. Per ECMAScript §7.1.4.1 this is the nearest representable IEEE 754 double to the exact decimal value of `numStr`. The conversion is correctly rounded (nearest, ties to even).
   - If `result_abs` is not finite: return `#NUM!` (the rounded value exceeds `Number.MAX_VALUE`). Do **not** return `x` or any substitute value.
-  - If `result_abs = 0`: return `0`. This occurs when `k × 10^(−n)` is positive but smaller than half the smallest representable positive double (~2.47×10^-324); the nearest IEEE 754 double is 0, which is correct.
-  - If `sign × result_abs = −0`: return `0`.
+  - If `result_abs = 0`: return positive `0`. This is binary64 conversion underflow; worksheet-boundary canonicalization flushes a non-zero subnormal result to positive zero. This differs from exact signed zero produced when `k` is zero.
   - Return `sign × result_abs`.
 
   **BigInt size bound.** `bigM` has at most 15 decimal digits. `10n**p` for `p ≤ 15` has at most 16 digits. `k` has at most 16 decimal digits (`intPart + 1` when all digits round up). All BigInt operands are ≤ 16 decimal digits; every operation is O(1) in practice. `ks` is therefore at most 16 characters; `numStr` is at most ~20 characters; no large allocations occur.

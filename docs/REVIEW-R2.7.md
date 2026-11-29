@@ -18,7 +18,8 @@ This is a specification-only review. No application code has been implemented, b
 | EXR-004 | P1 | Range Ghost could repeatedly scan sheet-wide formulas | Per-sheet pre-indexing and dense-formula benchmark requirement added | Benchmark implementation; no complexity/performance claim yet |
 | EXR-005 | P1 | ZIP/CFB magic bytes do not prove Excel document type | OOXML package / CFB Workbook-or-Book + BIFF BOF validation added | Positive and negative container fixtures |
 | EXR-006 | P2 | CSP could conflict with inline styling | CSP violation and runtime inline-style checks added to task 12.2 | Playwright run against production preview |
-| EXR-007 | P1 | Negative zero was incorrectly normalized to positive zero alongside subnormal values | Corrected: preserve IEEE negative-zero sign; only subnormal magnitudes flush to positive zero | Verify imported/computed signed-zero behavior and add regression tests |
+| EXR-007 | P1 | Negative zero was incorrectly normalized to positive zero alongside subnormal values | Initial correction recorded; EXR-008 closes remaining algorithm/oracle contradictions | See EXR-008 |
+| EXR-008 | P1 | The `< minimum-normal` predicate also matched exact `-0`; ROUND and oracle zero exits returned `+0` | Corrected: preserve exact signed zero, canonicalize only non-zero subnormals, and add explicit tests | Execute fixtures before approval |
 
 ## Remaining specification consistency checks
 

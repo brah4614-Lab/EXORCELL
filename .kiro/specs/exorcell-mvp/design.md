@@ -1,6 +1,6 @@
 # Design Document: EXORCELL MVP
 
-**Revision:** r2.6 (2026-11-30), see `docs/spec-changelog.md`
+**Revision:** r2.7 (2026-11-30), see `docs/spec-changelog.md`
 
 ## Overview
 
@@ -190,7 +190,7 @@ The Stage-A ZIP preflight uses a bounded streaming inflater before SheetJS. It v
 - The evaluator interprets the AST against a value lookup `(sheet, row, col) → Value`, where `Value = number | string | boolean | Blank | ExcelError | Unsupported`. It follows the semantics table in `.kiro/steering/tech.md` exactly.
 - It recomputes only the dependency cone of the cells it is asked about, memoized, with cycle detection. Cells outside the cone use the cached value from the file.
 - `Unsupported(reason)` is a value, not an exception. Ordinary operations propagate it when evaluated; lazy `IF` evaluates only its condition and selected branch, so an `Unsupported` node in the untaken branch is never evaluated or propagated. The UI renders reached Unsupported values as "cannot evaluate: <reason>", never as a number.
-- **Worksheet numeric boundary:** immediately after import and whenever a computed value enters the workbook value model, canonicalize finite values with `abs(x) < 2.22507385850721e-308` to positive zero. Apply this before detector and formula-dependency use. This implements the documented Excel worksheet numeric domain.
+- **Worksheet numeric boundary:** immediately after import and whenever a computed value enters the workbook value model, canonicalize non-zero finite values with `0 < abs(x) < 2.22507385850721e-308` to positive zero; preserve exact IEEE `-0` unchanged. Apply this before detector and formula-dependency use. This implements the documented Excel worksheet numeric domain.
 - **ROUND implementation.** ROUND uses the BigInt decimal coefficient algorithm defined in full in `tech.md`. The evaluator never uses `Number(k) * Math.pow(10, -n)` for ROUND; instead it constructs the exact decimal scientific-notation string for `k × 10^(-n)` from `k.toString()` and `n`, then calls `Number(numStr)` for a single correctly-rounded conversion. This prevents both intermediate overflow (addressed in r2.4) and intermediate underflow to zero when `Math.pow(10, -n) = 0` for large positive `n` (addressed in r2.5). If `Number(numStr)` is not finite, ROUND returns the Excel error `#NUM!`, which propagates as an Excel error (not `Unsupported`). Returning `x` unchanged on any overflow or underflow condition is not permitted.
 - **Calibration:** at import, for every supported formula cell that has a cached value, compare evaluator output with the cached value (relative tolerance 1e-9; strings and booleans exact; `#NUM!` matches the cached `#NUM!` error). The agreement rate per sheet is shown in a diagnostics panel. Below 99%, impact numbers and rule searches on that sheet are labeled "low confidence".
 
@@ -315,9 +315,10 @@ The property is defined in terms of the **independent oracle** (see below). Ever
 - **Extreme positive n** (tiny x, n > 15): for any finite `x` with `|x| < 1e15` and any integer `n > 15`, the result is either a finite non-negative Number (when the rounded value is representable) or `0` (when all 15 significant digits fall below the rounding position, i.e. `shift ≤ -16`), and is never `NaN` or `Infinity`. Specifically: `ROUND(1E-20,16)=0` (shift=−18, Case B); `ROUND(1.2345678901234567E-300,309)=1.23456789E-300` (shift=−5, Case D — the oracle verifies this; the floating-point algorithm cannot).
 - **Extreme negative n** (large x, n < -15): for any finite `x` and any integer `n < -15` where `|x| ≥ 1e15` does not apply (i.e. guard Step 2 is not taken): the result is either a finite Number (when the rounded value fits in IEEE 754), `#NUM!` (when it overflows), or `0` (when x is negligible relative to `10^|n|`). Specifically: `ROUND(1E+300,-16)=1E+300` (shift=270, Case A); `ROUND(1.7E+308,-308)=#NUM!` (k=2 overflows; must be `#NUM!`, never `x`).
 - **Large-integer guard**: for any finite `x` with `|x| ≥ 1e15` and `n ≥ 0`, result equals `x` unchanged. This is the only case where returning `x` is correct.
-- **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, or `#NUM!`. Never `NaN`, never `Infinity`, never `x` returned as a fallback for overflow. Preserve a negative-zero result where the signed input and ROUND path produce it.
+- **Signed-zero invariant**: `ROUND(-0,n)` returns `-0`; `ROUND(+0,n)` returns `+0`. A negative non-zero input that rounds mathematically to zero returns `-0`; a positive input returns `+0`. Non-zero subnormal inputs and subnormal final results are canonicalized to positive zero at the worksheet boundary.
+- **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, `-0`, or `#NUM!`. Never `NaN`, never `Infinity`, never `x` returned as a fallback for overflow.
 - **`#NUM!` propagation**: `#NUM!` from ROUND is an Excel error and propagates through dependent cells exactly like `#DIV/0!` or `#VALUE!`.
-- **Excel worksheet underflow**: inputs or computed worksheet results with absolute magnitude below `2.22507385850721E-308` are canonicalized to positive zero before evaluation or dependency use. JavaScript subnormal values such as `5E-324` and `1E-320` therefore enter the worksheet model as zero; they are not valid non-zero Excel worksheet values.
+- **Excel worksheet underflow**: non-zero inputs or computed results with `0 < abs(x) < 2.22507385850721E-308` are canonicalized to positive zero before evaluation or dependency use. Exact IEEE `-0` is preserved and is not a subnormal. JavaScript subnormal values such as `5E-324` and `1E-320` enter the worksheet model as positive zero.
 - **15-significant-digit tie normalization**: exact binary64 inputs whose 15-digit normalization is exactly halfway between two decimal coefficients use the ECMAScript `toPrecision` tie rule (choose the larger coefficient for the positive magnitude). Required regressions: `ROUND(1234567890123445,-1)=1234567890123450` and `ROUND(1000000000000005,-1)=1000000000000010`.
 - All required test cases in `tech.md` pass, including all counterexample and tie-normalization cases.
 
@@ -330,7 +331,7 @@ The oracle and production necessarily share only the final ECMAScript decimal-st
 ```ts
 function decodeBinary64(absX: number): { num: bigint; den: bigint } {
   // Excel worksheet subnormals are flushed to positive zero before oracle decoding.
-  if (absX < 2.22507385850721e-308) return { num: 0n, den: 1n };
+  if (absX !== 0 && absX < 2.22507385850721e-308) return { num: 0n, den: 1n };
   // Read the exact IEEE 754 binary64 representation, big-endian.
   const buffer = new ArrayBuffer(8);
   const view = new DataView(buffer);
@@ -371,10 +372,10 @@ function normalizeTo15SigDigits(num: bigint, den: bigint) {
 
 function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
   if (!Number.isFinite(x) || !Number.isFinite(nInput)) return '#VALUE!';
-  if (x === 0) return 0;
+  if (x === 0) return x; // Preserve +0 versus -0.
   const n = Math.trunc(nInput);
   if (Math.abs(x) >= 1e15 && n >= 0) return x;
-  const sign = x < 0 ? -1 : 1;
+  const sign = (x < 0 || Object.is(x, -0)) ? -1 : 1;
   const { num, den } = decodeBinary64(Math.abs(x));
   const { coefficient, decimalExponent } = normalizeTo15SigDigits(num, den);
   const shift = decimalExponent + n;
@@ -419,7 +420,8 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
 - Random finite doubles in the Excel worksheet numeric domain, plus explicit just-below/at/just-above boundary cases around `2.22507385850721E-308`. JavaScript subnormal inputs are separately generated to assert worksheet canonicalization to zero.
 - Integer n in `[-400, 400]` (covers all possible shift values for any finite double).
 - Focused generation around decimal exponent boundaries: n in `{-340 to -300, -20 to -15, -1 to 1, 299 to 340}` to exercise Cases A/B/C/D after worksheet-value canonicalization.
-- Both positive and negative x; zero handled by the guard.
+- Both positive and negative x; generate exact `+0` and `-0` separately and assert `Object.is` preservation through import, evaluator and ROUND.
+- Negative normal inputs that round to zero (e.g. `ROUND(-0.1,0)`) and positive counterparts; assert signed-zero output separately from non-zero subnormal-input canonicalization.
 - JavaScript subnormal values (fc.double near `Number.MIN_VALUE = 5E-324`) as explicit inputs that MUST canonicalize to positive zero at the worksheet-value boundary.
 - Values near `MAX_VALUE` with negative n (to trigger the `#NUM!` path).
 - Values near `1E-320` with n in `[319, 335]` to assert worksheet canonicalization to zero rather than IEEE subnormal preservation.
