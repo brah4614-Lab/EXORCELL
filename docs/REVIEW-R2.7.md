@@ -79,14 +79,14 @@ With `style-src 'self'`, inline style attributes and style blocks are not genera
 | Microsoft worksheet numeric behavior checked against primary documentation | Complete |
 | Findings recorded | Complete |
 | r2.7 specification edits | Not performed |
-| Cross-document consistency validation | Pending |
+| Branch commit and changed-file verification | Complete |
+| Cross-document consistency validation | Partial; residual review pass required |
 | Application implementation/build/tests | Not started |
 | Baseline approval | Not granted |
 | Merge to main | Not performed |
 
 ## Sources
 
-1. Microsoft Learn — *Excel Worksheet and Expression Evaluation*: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
-2. Microsoft Support — *Floating-point arithmetic may give inaccurate results in Excel*: https://support.microsoft.com/en-us/office/floating-point-arithmetic-may-give-inaccurate-results-in-excel-17d8b4c7-6f7d-4e5a-9c3c-8d5e5f8f9c8a
+1. Microsoft Learn — *Excel Worksheet and Expression Evaluation*, Numbers section. It states that Excel worksheets do not support subnormal values and convert subnormal and smaller-than-minimum-positive-normal values to positive zero: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
 
-Microsoft Learn is the controlling source for the worksheet subnormal behavior in EXR-001.
+Correction commits: `994de11d54971a2dafda468c517831aaaef76ab8` and `235e7a577c5759480295d1b7ae49ba130a473464` on `spec/r2.7-review`.

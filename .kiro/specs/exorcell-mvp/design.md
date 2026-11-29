@@ -418,11 +418,11 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
 **Property-based generation strategy.** The fast-check generator for Property 17 covers:
 - Random finite doubles in the Excel worksheet numeric domain, plus explicit just-below/at/just-above boundary cases around `2.22507385850721E-308`. JavaScript subnormal inputs are separately generated to assert worksheet canonicalization to zero.
 - Integer n in `[-400, 400]` (covers all possible shift values for any finite double).
-- Focused generation around decimal exponent boundaries: n in `{-340 to -300, -20 to -15, -1 to 1, 299 to 340}` to exercise Cases A/B/C/D and the subnormal range.
+- Focused generation around decimal exponent boundaries: n in `{-340 to -300, -20 to -15, -1 to 1, 299 to 340}` to exercise Cases A/B/C/D after worksheet-value canonicalization.
 - Both positive and negative x; zero handled by the guard.
-- Subnormal values (fc.double near `Number.MIN_VALUE = 5E-324`).
+- JavaScript subnormal values (fc.double near `Number.MIN_VALUE = 5E-324`) as explicit inputs that MUST canonicalize to positive zero at the worksheet-value boundary.
 - Values near `MAX_VALUE` with negative n (to trigger the `#NUM!` path).
-- Values near `1E-320` with n in `[319, 335]` (to exercise the r2.5 fix specifically).
+- Values near `1E-320` with n in `[319, 335]` to assert worksheet canonicalization to zero rather than IEEE subnormal preservation.
 - Exact binary64 integer halfway cases around 15-significant-digit normalization boundaries, including `1234567890123445` and `1000000000000005`, to distinguish ECMAScript's larger-coefficient tie rule from ties-to-even.
 
 *Validates: Requirement 14.6*
