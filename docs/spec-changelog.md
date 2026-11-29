@@ -2,7 +2,7 @@
 
 ## r2.7 (2026-11-30): independent engineering review corrections
 
-Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions.
+Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions. EXR-009 clarifies signed-zero versus final binary64 underflow outcomes and removes a non-negative-result wording contradiction.
 
 Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision corrects Excel worksheet subnormal handling, lazy Unsupported propagation, ZIP actual-decompression preflight, Range Ghost indexing, container identification and CSP test requirements. Specification changes only; no implementation or runtime validation is implied.
 
@@ -16,6 +16,7 @@ Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision 
 | EXR-006 (P2) | Require CSP violation and inline-style browser checks. | design, tasks |
 | EXR-007 (P1) | Preserve IEEE negative zero independently from subnormal underflow. | design, tech, tasks, sources |
 | EXR-008 (P1) | Exclude exact zero from subnormal flushing; preserve signed zero through ROUND early exits and oracle. | requirements, design, tech, tasks |
+| EXR-009 (P1) | Requirements conflated exact decimal rounding-to-zero with non-zero decimal values that underflow during final binary64 conversion; Property 17 described negative outputs as non-negative. | Distinguish signed zero from positive-zero underflow and state sign-preserving finite outputs. | requirements, design |
 
 # Spec changelog
 

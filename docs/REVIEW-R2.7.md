@@ -3,7 +3,7 @@
 **Date:** 2026-11-30  
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
-**Latest specification correction commit:** `daa7364f7a446dbd0aefcf5702b9e629e7be029a`  
+**Latest specification correction commit:** `4856f3d0bda0b885e0e5b0c3bed687327d34361c`  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
@@ -20,11 +20,12 @@ This is a specification-only review. No application code has been implemented, b
 | EXR-006 | P2 | CSP could conflict with inline styling | CSP violation and runtime inline-style checks added to task 12.2 | Playwright run against production preview |
 | EXR-007 | P1 | Negative zero was incorrectly normalized to positive zero alongside subnormal values | Initial correction recorded; EXR-008 closes remaining algorithm/oracle contradictions | See EXR-008 |
 | EXR-008 | P1 | The `< minimum-normal` predicate also matched exact `-0`; ROUND and oracle zero exits returned `+0` | Corrected: preserve exact signed zero, canonicalize only non-zero subnormals, and add explicit tests | Execute fixtures before approval |
+| EXR-009 | P1 | Requirements conflated exact decimal rounding-to-zero with non-zero final-conversion underflow; Property 17 implied negative results were non-negative | Corrected: exact decimal zero retains sign; final binary64 underflow becomes worksheet `+0`; finite non-zero outputs retain sign | Execute fixtures before approval |
 
 ## Remaining specification consistency checks
 
 - Requirements 1.2 and 1.6 align with design, tech and tasks on document structure and actual ZIP integrity; targeted phrase-level scan completed.
-- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`. Executable tests remain pending.
+- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`; exact decimal zero and final conversion underflow are now distinguished in requirements. Executable tests remain pending.
 - Unsupported propagation is path-sensitive and preserves lazy IF across requirements, design, tech, tasks and rule-search preconditions.
 - Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.
