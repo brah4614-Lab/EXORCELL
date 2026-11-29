@@ -159,17 +159,9 @@ inclusion: always
   `ROUND(1.7E+308,-308)=#NUM!`
   *(k=2; ks="2", dk=1, exp10=(1−1)−(−308)=308; numStr="2e308"; Number("2e308")=Infinity → #NUM!.)*
 
-  *Counterexample 3 — intermediate floating-point underflow in Step 7 (resolved in r2.5; string algorithm returns non-zero):*
-  `ROUND(1E-320,330)=0`
-  *(Actual JavaScript: `Math.abs(1E-320).toPrecision(15)` and `.toExponential(14)` both produce `"9.99988867182683e-321"`; therefore `M=999988867182683`, `E=−335`, `shift=−5`, `p=5`, `intPart=9999888671`, `firstDropDigit=8`, `k=9999888672`, `ks="9999888672"`, `dk=10`, `exp10=−321`, `numStr="9.999888672e-321"`; `Number(numStr)=1E-320`. Old Step 7 returned 0 — incorrect.)*
+  *Counterexample 3 — JavaScript subnormal input versus Excel worksheet value:*
+  JavaScript can represent `1E-320` and `5E-324` as non-zero IEEE subnormal doubles. Excel worksheet values do not preserve these numbers: the worksheet boundary canonicalizes them to positive zero before formula evaluation. Therefore `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, and `ROUND(-1E-320,330)=0`. The JavaScript decimal-string conversion examples above describe the host language only and MUST NOT be used as Excel worksheet expected results.
 
-  *Excel worksheet underflow cases (canonicalized before evaluation):*
-  `ROUND(1E-320,324)=0`
-  *(Actual `M=999988867182683`, `E=−335`, `shift=−11`, `p=11`, `intPart=9999`, `firstDropDigit=8`, `k=10000`, `ks="10000"`, `exp10=−320`, `numStr="1.0000e-320"`; result `1E-320`.)*
-  `ROUND(5E-324,324)=0`
-  *(d=4.94065645841247E-324; M=494065645841247, E=−338; shift=−14; firstDropDigit=9≥5; k=5; ks="5", dk=1, exp10=−324; numStr="5e-324"; Number("5e-324")=5E-324.)*
-  `ROUND(-1E-320,330)=0`
-  *(Same magnitude path as counterexample 3; `M=999988867182683`, `E=−335`, `shift=−5`, `k=9999888672`; sign=−1; result=−1E-320 ≠ −0.)*
 - **Cached values:** for cells outside the recompute cone, the evaluator uses the value cached in the file. Cells inside the cone are recomputed.
 - **Unsupported:** an unknown function, an array formula, a defined name, an external link, a cycle, or a formula over the formula limits yields `Unsupported(reason)`, which **propagates** to every dependent cell (except through the untaken branch of `IF`). It is never converted to 0 or a guess.
 
