@@ -1,92 +1,49 @@
-# EXORCELL r2.6 Independent Engineering Review
+# EXORCELL r2.7 Independent Engineering Review
 
 **Date:** 2026-11-30  
-**Reviewed commit:** 84ba627edf07cb5696bdbdb7394f23deea352372  
-**Review branch:** spec/r2.7-review  
-**Disposition:** NOT APPROVED as implementation baseline.
+**Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
+**Review branch:** `spec/r2.7-review`  
+**Latest reviewed correction commit:** `e9dc020401060ec6bad6d483e2577f4c8eebeae9`  
+**Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
-This is a specification review only. No application code has been implemented, built, tested, certified, or deployed by this review. Keep r2.6 unchanged; corrections belong on the isolated review branch. Do not merge to main or start implementation until cross-document validation and owner approval.
+This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
 
-## Findings
+## Findings and disposition
 
-### EXR-001 — Excel worksheet subnormal behavior conflicts with ROUND
-**Severity: P0 — blocks approval**  
-**Files:** tech.md, requirements R14.6, design Property 17, tasks 13.2b–13.3, sources.md.
+| ID | Severity | Finding | Specification disposition | Evidence still required |
+|---|---|---|---|---|
+| EXR-001 | P0 | Excel worksheet subnormal behavior conflicted with ROUND examples | Corrected: imported/computed worksheet values below `2.22507385850721E-308` canonicalize to positive zero; ROUND expectations updated | Verify exact boundary semantics against Microsoft source and add executable boundary tests |
+| EXR-002 | P1 | Eager Unsupported marking conflicted with lazy IF | Corrected in parser/evaluator/search language and Property 14 | Implement and run lazy-branch regressions |
+| EXR-003 | P1 | ZIP preflight relied on declared sizes | Specification now requires bounded streaming inflate, actual-byte limits, CRC-32, size equality and structural checks before SheetJS | Select and audit exact inflater version; adversarial ZIP tests and memory-bound evidence |
+| EXR-004 | P1 | Range Ghost could repeatedly scan sheet-wide formulas | Per-sheet pre-indexing and dense-formula benchmark requirement added | Benchmark implementation; no complexity/performance claim yet |
+| EXR-005 | P1 | ZIP/CFB magic bytes do not prove Excel document type | OOXML package / CFB Workbook-or-Book + BIFF BOF validation added | Positive and negative container fixtures |
+| EXR-006 | P2 | CSP could conflict with inline styling | CSP violation and runtime inline-style checks added to task 12.2 | Playwright run against production preview |
 
-r2.6 accepts every finite IEEE-754 double and requires non-zero results for `ROUND(1E-320,330)`, `ROUND(1E-320,324)`, and `ROUND(5E-324,324)`. Microsoft's Excel worksheet evaluation documentation states that worksheet subnormal numbers are not supported and values below the minimum positive normal worksheet magnitude (approximately `2.22507385850721E-308`) are converted to positive zero. Therefore the current cases contradict the claimed Excel worksheet compatibility.
+## Remaining specification consistency checks
 
-**Required correction:** canonicalize imported/computed worksheet values with absolute magnitude below `2.22507385850721E-308` to zero before detector/evaluator dependency use; apply the same rule to ROUND outputs; change the three subnormal regression expectations to zero; update Property 17 oracle/generators and add just-below/at/just-above boundary cases. Explicitly scope this to Excel worksheet values, not VBA Double or generic IEEE arithmetic.
-
-Primary source: Microsoft Learn, *Excel Worksheet and Expression Evaluation*, “Numbers”:  
-https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
-
-### EXR-002 — Eager Unsupported marking conflicts with lazy IF
-**Severity: P1 — correctness blocker**  
-**Files:** Requirement 1.5, 7.5, 14.2–14.3; tech rule 6; design parser/evaluator; Property 14; tasks 3 and 13.
-
-The parser description marks a host cell unsupported at import when an unknown function occurs anywhere in its formula. This conflicts with lazy IF. For `=IF(TRUE,1,UNKNOWN())`, the untaken branch should not affect the result.
-
-**Required correction:** retain unknown functions as typed Unsupported AST nodes; do not mark the host formula unsupported solely because an unsupported node exists in an untaken branch; propagate Unsupported only when evaluation reaches it. Keep eager rejection for formula length/depth limits and unparseable syntax. Rule-search refusal applies only to unsupported nodes on the evaluated dependency path. Add fixed/property tests for `IF(TRUE,1,UNKNOWN())=1` and `IF(FALSE,UNKNOWN(),2)=2`.
-
-### EXR-003 — ZIP preflight trusts declared sizes
-**Severity: P1 — security blocker**  
-**Files:** tech resource guards, design Resource guards, task 5.2, dependency/license list.
-
-Central-directory declared sizes alone do not prove actual decompressed size or integrity. Malformed deflate streams and mismatched local-header/central-directory metadata must not reach SheetJS.
-
-**Required correction:** before SheetJS, use a bounded streaming inflater to count actual decompressed bytes per entry and in aggregate; enforce the 200 MB budgets during inflation; verify CRC-32 and declared-versus-actual sizes; reject malformed/truncated streams, local-header disagreement, overlapping compressed-data ranges, duplicate normalized entry names and path traversal names. Stop immediately on budget exceedance and do not retain inflated payloads. If fflate is selected, pin its exact runtime version and record its MIT license; verify bounded-memory streaming behavior before implementation.
-
-### EXR-004 — Range Ghost may repeatedly scan sheet-wide formulas
-**Severity: P1 — performance risk**  
-**Files:** design Detector 1, tasks 6, benchmark strategy.
-
-The sibling check can be implemented as a fresh scan of the used range for each candidate formula, creating near-quadratic work on dense formula sheets.
-
-**Required correction:** pre-index numeric data-block boundaries and aggregate formulas once per sheet, keyed by orientation, anchor row/column and range start. Reuse indexes. Add dense-formula benchmarks; measure complexity/runtime against both non-empty cell count and aggregate formula count. O(C + F log F) is a target to validate, not a performance claim until measured.
-
-### EXR-005 — Magic bytes do not uniquely identify XLS/XLSX
-**Severity: P1 — import correctness/security risk**  
-**Files:** Requirement 1.2, design fileType/guards, task 5.1.
-
-CFB and ZIP are general container formats. Magic bytes identify the outer container, not the Excel document type.
-
-**Required correction:** for CFB, inspect directory and require a Workbook or Book stream with a valid BIFF BOF record; for ZIP, require `[Content_Types].xml`, `xl/workbook.xml`, and workbook relationships before classifying XLSX. Add positive and negative fixtures.
-
-### EXR-006 — CSP may conflict with runtime inline styling
-**Severity: P2 — conditional integration risk**  
-**Files:** tech CSP, UI design, tasks 1 and 12.
-
-With `style-src 'self'`, inline style attributes and style blocks are not generally allowed. Dynamic grid layout/glow effects could accidentally rely on them.
-
-**Required correction:** use external stylesheet classes; do not weaken CSP with `unsafe-inline`; add Playwright checks for CSP violations and runtime inline styles across flows.
-
-## Cross-document approval gates
-
-- Requirements, design, tech, tasks, tests and sources agree on Excel numeric behavior.
-- Lazy IF semantics agree across parser, evaluator, rule search and properties.
-- ZIP Stage A enforces actual decompression limits before SheetJS.
-- XLS/XLSX classification validates document structure, not just magic bytes.
-- Range Ghost indexing is benchmarked on dense formula sheets.
-- CSP browser tests report zero violations.
-- Runtime dependencies are pinned, licensed and documented.
-- No implementation/security/production-readiness claims are made without evidence.
+- Requirements 1.2 and 1.6 must match design, tech and tasks on document structure and actual ZIP integrity.
+- Numeric boundary and ROUND semantics must agree across requirements, design, tech, oracle, tasks and sources.
+- Unsupported propagation must remain path-sensitive and preserve lazy IF across all normative descriptions.
+- Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
+- Range Ghost indexing and CSP requirements are specifications only until measured/tested.
 
 ## Verification status
 
 | Item | Status |
 |---|---|
-| r2.6 files inspected from GitHub | Complete |
-| Microsoft worksheet numeric behavior checked against primary documentation | Complete |
-| Findings recorded | Complete |
-| r2.7 specification edits | Not performed |
-| Branch commit and changed-file verification | Complete |
-| Cross-document consistency validation | Partial; residual review pass required |
+| r2.6 source baseline inspected | Complete |
+| Six findings recorded | Complete |
+| Normative r2.7 corrections in requirements/design/tech/tasks/sources/changelog | Complete, subject to this final consistency pass |
+| Branch commits and ref state | Verified |
+| Residual cross-document consistency | In progress |
 | Application implementation/build/tests | Not started |
+| Security/performance/browser validation | Not run |
 | Baseline approval | Not granted |
 | Merge to main | Not performed |
 
-## Sources
+Correction commits: `994de11d54971a2dafda468c517831aaaef76ab8`, `235e7a577c5759480295d1b7ae49ba130a473464`, `1944d2474e2863f075b396ad22c06cab98aa6475`, and `e9dc020401060ec6bad6d483e2577f4c8eebeae9`.
 
-1. Microsoft Learn — *Excel Worksheet and Expression Evaluation*, Numbers section. It states that Excel worksheets do not support subnormal values and convert subnormal and smaller-than-minimum-positive-normal values to positive zero: https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
+## Primary source
 
-Correction commits: `994de11d54971a2dafda468c517831aaaef76ab8` and `235e7a577c5759480295d1b7ae49ba130a473464` on `spec/r2.7-review`.
+Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers section:  
+https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation

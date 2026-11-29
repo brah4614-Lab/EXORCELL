@@ -32,11 +32,11 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 #### Acceptance Criteria
 
 1. WHEN the user drops or selects a file with extension `.xlsx` or `.xls` THEN EXORCELL SHALL parse it locally and build a workbook model containing every sheet's cell values and formulas.
-2. WHEN a file is imported THEN EXORCELL SHALL detect its container type from its magic bytes (ZIP for XLSX, CFB for legacy XLS) and record it in the workbook model, independently of the file extension.
+2. WHEN a file is imported THEN EXORCELL SHALL use magic bytes to identify the outer ZIP or CFB container, then validate the document structure before classifying it as XLSX or legacy XLS. XLSX requires `[Content_Types].xml`, `xl/workbook.xml`, and workbook relationships; XLS requires a CFB `Workbook` or `Book` stream with a valid BIFF BOF record. Generic ZIP/CFB files SHALL be rejected.
 3. IF the file exceeds any **file limit** in `.kiro/steering/tech.md` THEN EXORCELL SHALL stop the import, discard any partial model, and show a plain-language message naming the limit.
 4. IF the file cannot be parsed THEN EXORCELL SHALL show a plain-language error and SHALL NOT show partial findings.
 5. WHEN a formula exceeds a **formula limit** (length, nesting depth) THEN EXORCELL SHALL still import the workbook and SHALL mark only that cell as `unsupported`, with the reason. Unsupported functions and constructs SHALL remain typed AST nodes and SHALL affect evaluation only when the evaluated path reaches them; an unsupported node in an untaken lazy `IF` branch SHALL NOT make the host formula unsupported.
-6. THE "before parsing" file limits (compressed size; for XLSX the ZIP entry count, central-directory size, total declared uncompressed size, worksheet-part count, and ZIP64 rejection) SHALL be checked before SheetJS is called. The "after parsing" limits (sheet count, non-empty cell count) SHALL be checked immediately after SheetJS returns and before any detector runs.
+6. THE "before parsing" file limits SHALL be checked before SheetJS is called. For XLSX this includes compressed size, ZIP64 rejection, entry count, central-directory size, declared per-entry and aggregate uncompressed sizes, worksheet-part count, actual per-entry and aggregate decompressed bytes, CRC-32, declared-versus-actual size equality, valid deflate streams, local-header/central-directory consistency, non-overlapping entry data, unique normalized names, and path-traversal rejection. The "after parsing" limits (sheet count, non-empty cell count) SHALL be checked immediately after SheetJS returns and before any detector runs.
 
 ### Requirement 2: Privacy and local processing
 

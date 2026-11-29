@@ -25,8 +25,8 @@ inclusion: always
 │   │   ├── evaluator/        # AST interpreter for the supported subset
 │   │   └── deps.ts           # dependency graph (precedents / dependents)
 │   ├── io/
-│   │   ├── fileType.ts       # magic-byte detection: XLSX (zip) vs legacy XLS (CFB)
-│   │   ├── guards.ts         # resource limits, incl. ZIP central-directory size check
+│   │   ├── fileType.ts       # ZIP/CFB container + XLSX OOXML / XLS BIFF structure validation
+│   │   ├── guards.ts         # staged limits + bounded ZIP inflate, CRC and structural checks
 │   │   ├── importWorkbook.ts # SheetJS -> WorkbookModel
 │   │   └── sourceCsv.ts      # source-file parsing for truncation comparison
 │   ├── findings/

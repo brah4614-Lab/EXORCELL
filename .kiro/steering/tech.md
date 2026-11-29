@@ -40,12 +40,14 @@ inclusion: always
 | Stage | Limit | Value |
 |---|---|---|
 | Before parsing | File size (compressed) | 25 MB |
-| Before parsing, XLSX only (read from the ZIP End-of-Central-Directory record and central directory, inflating nothing) | Number of ZIP entries | 10,000 |
+| Before parsing, XLSX only (EOCD/central-directory preflight plus bounded streaming validation) | Number of ZIP entries | 10,000 |
 | | Central directory size | 10 MB |
+| | Declared uncompressed size per entry | 200 MB |
 | | Total declared uncompressed size of all entries | 200 MB |
-| Total actual decompressed bytes across all entries during preflight | 200 MB |
+| | Actual decompressed bytes per entry | 200 MB |
+| | Total actual decompressed bytes across all entries | 200 MB |
 | | Worksheet parts (`xl/worksheets/*.xml`) | 50 |
-| | ZIP64 archives, or an entry whose declared uncompressed size exceeds 200 MB | rejected |
+| | ZIP64 archives, malformed/truncated deflate, CRC mismatch, declared/actual size mismatch, local-header disagreement, overlapping entry data, duplicate normalized names, or path traversal | rejected |
 | Before parsing, CSV | File size | 50 MB |
 | After parsing (SheetJS already ran; the model is discarded) | Sheets | 50 |
 | | Non-empty cells | 2,000,000 |
@@ -163,7 +165,7 @@ inclusion: always
   JavaScript can represent `1E-320` and `5E-324` as non-zero IEEE subnormal doubles. Excel worksheet values do not preserve these numbers: the worksheet boundary canonicalizes them to positive zero before formula evaluation. Therefore `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, and `ROUND(-1E-320,330)=0`. The JavaScript decimal-string conversion examples above describe the host language only and MUST NOT be used as Excel worksheet expected results.
 
 - **Cached values:** for cells outside the recompute cone, the evaluator uses the value cached in the file. Cells inside the cone are recomputed.
-- **Unsupported:** an unknown function, an array formula, a defined name, an external link, a cycle, or a formula over the formula limits yields `Unsupported(reason)`, which **propagates** to every dependent cell (except through the untaken branch of `IF`). It is never converted to 0 or a guess.
+- **Unsupported:** an unknown function, array formula, defined name, external link, cycle, or formula over formula limits yields a typed `Unsupported(reason)` node/value. It propagates only along evaluated dependency paths; lazy `IF` does not evaluate or propagate a node in its untaken branch. It is never converted to 0 or a guess.
 
 ## Commands
 - `npm run dev`: local dev server
