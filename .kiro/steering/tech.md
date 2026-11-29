@@ -80,7 +80,7 @@ inclusion: always
   **Algorithm (BigInt decimal coefficient approach):**
 
   *Step 1 — Early exits.*
-  - `x = 0` → return `0`.
+  - `x = 0` → return `x` unchanged, preserving exact `-0`.
   - Truncate `n` toward zero to integer `n`.
 
   *Step 2 — Large-integer guard.*

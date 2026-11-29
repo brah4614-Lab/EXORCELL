@@ -2,9 +2,7 @@
 
 ## r2.7 (2026-11-30): independent engineering review corrections
 
-Additional correction EXR-008: exclude exact signed zero from subnormal canonicalization; preserve the sign through ROUND zero exits and the independent oracle; add explicit signed-zero regressions.
-
-Additional correction: preserve IEEE negative zero separately from subnormal underflow; Microsoft documents negative zero support in worksheet values. Update oracle and signed-zero test coverage.
+Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions.
 
 Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision corrects Excel worksheet subnormal handling, lazy Unsupported propagation, ZIP actual-decompression preflight, Range Ghost indexing, container identification and CSP test requirements. Specification changes only; no implementation or runtime validation is implied.
 
@@ -16,6 +14,8 @@ Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision 
 | EXR-004 (P1) | Pre-index Range Ghost structures and benchmark dense formula cases. | design, tasks |
 | EXR-005 (P1) | Validate CFB/BIFF and XLSX package structure beyond magic bytes. | design, tasks |
 | EXR-006 (P2) | Require CSP violation and inline-style browser checks. | design, tasks |
+| EXR-007 (P1) | Preserve IEEE negative zero independently from subnormal underflow. | design, tech, tasks, sources |
+| EXR-008 (P1) | Exclude exact zero from subnormal flushing; preserve signed zero through ROUND early exits and oracle. | requirements, design, tech, tasks |
 
 # Spec changelog
 

@@ -3,7 +3,7 @@
 **Date:** 2026-11-30  
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
-**Latest reviewed correction commit:** `1e1f88d9e30a4611cd59bef5e6262fc84a4c5c24`  
+**Latest specification correction commit:** `daa7364f7a446dbd0aefcf5702b9e629e7be029a`  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
@@ -12,7 +12,7 @@ This is a specification-only review. No application code has been implemented, b
 
 | ID | Severity | Finding | Specification disposition | Evidence still required |
 |---|---|---|---|---|
-| EXR-001 | P0 | Excel worksheet subnormal behavior conflicted with ROUND examples | Corrected: imported/computed worksheet values below `2.22507385850721E-308` canonicalize to positive zero; ROUND expectations updated | Verify exact boundary semantics against Microsoft source and add executable boundary tests |
+| EXR-001 | P0 | Excel worksheet subnormal behavior conflicted with ROUND examples | Corrected: non-zero imported/computed worksheet values below `2.22507385850721E-308` canonicalize to positive zero; exact `-0` is preserved | Verify exact boundary semantics against Microsoft source and add executable boundary tests |
 | EXR-002 | P1 | Eager Unsupported marking conflicted with lazy IF | Corrected in parser/evaluator/search language and Property 14 | Implement and run lazy-branch regressions |
 | EXR-003 | P1 | ZIP preflight relied on declared sizes | Specification now requires bounded streaming inflate, actual-byte limits, CRC-32, size equality and structural checks before SheetJS | Select and audit exact inflater version; adversarial ZIP tests and memory-bound evidence |
 | EXR-004 | P1 | Range Ghost could repeatedly scan sheet-wide formulas | Per-sheet pre-indexing and dense-formula benchmark requirement added | Benchmark implementation; no complexity/performance claim yet |
@@ -24,7 +24,7 @@ This is a specification-only review. No application code has been implemented, b
 ## Remaining specification consistency checks
 
 - Requirements 1.2 and 1.6 align with design, tech and tasks on document structure and actual ZIP integrity; targeted phrase-level scan completed.
-- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; executable tests remain pending.
+- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`. Executable tests remain pending.
 - Unsupported propagation is path-sensitive and preserves lazy IF across requirements, design, tech, tasks and rule-search preconditions.
 - Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.

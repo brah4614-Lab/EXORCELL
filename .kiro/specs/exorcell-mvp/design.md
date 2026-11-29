@@ -387,7 +387,7 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
     const value = Number(sig + 'e' + exp.toString());
     return Number.isFinite(value) ? sign * value : '#NUM!';
   }
-  if (shift <= -16) return 0;
+  if (shift <= -16) return sign < 0 ? -0 : 0;
 
   let k: bigint;
   if (shift === -15) {
