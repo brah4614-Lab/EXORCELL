@@ -189,7 +189,8 @@ The Stage-A ZIP preflight uses a bounded streaming inflater before SheetJS. It v
 - Unknown function → typed AST node `Unsupported(name)`. The host formula is not marked unsupported solely because this node exists in an untaken lazy branch; propagate `Unsupported` only if evaluation reaches it. Formula length/depth limit violations remain import-time cell-level Unsupported.
 - The evaluator interprets the AST against a value lookup `(sheet, row, col) → Value`, where `Value = number | string | boolean | Blank | ExcelError | Unsupported`. It follows the semantics table in `.kiro/steering/tech.md` exactly.
 - It recomputes only the dependency cone of the cells it is asked about, memoized, with cycle detection. Cells outside the cone use the cached value from the file.
-- `Unsupported(reason)` is a value, not an exception: any operation with an `Unsupported` operand returns `Unsupported` (propagation has priority over Excel errors). The UI renders it as "cannot evaluate: <reason>", never as a number.
+- `Unsupported(reason)` is a value, not an exception. Ordinary operations propagate it when evaluated; lazy `IF` evaluates only its condition and selected branch, so an `Unsupported` node in the untaken branch is never evaluated or propagated. The UI renders reached Unsupported values as "cannot evaluate: <reason>", never as a number.
+- **Worksheet numeric boundary:** immediately after import and whenever a computed value enters the workbook value model, canonicalize finite values with `abs(x) < 2.22507385850721e-308` to positive zero. Apply this before detector and formula-dependency use. This implements the documented Excel worksheet numeric domain.
 - **ROUND implementation.** ROUND uses the BigInt decimal coefficient algorithm defined in full in `tech.md`. The evaluator never uses `Number(k) * Math.pow(10, -n)` for ROUND; instead it constructs the exact decimal scientific-notation string for `k × 10^(-n)` from `k.toString()` and `n`, then calls `Number(numStr)` for a single correctly-rounded conversion. This prevents both intermediate overflow (addressed in r2.4) and intermediate underflow to zero when `Math.pow(10, -n) = 0` for large positive `n` (addressed in r2.5). If `Number(numStr)` is not finite, ROUND returns the Excel error `#NUM!`, which propagates as an Excel error (not `Unsupported`). Returning `x` unchanged on any overflow or underflow condition is not permitted.
 - **Calibration:** at import, for every supported formula cell that has a cached value, compare evaluator output with the cached value (relative tolerance 1e-9; strings and booleans exact; `#NUM!` matches the cached `#NUM!` error). The agreement rate per sheet is shown in a diagnostics panel. Below 99%, impact numbers and rule searches on that sheet are labeled "low confidence".
 
@@ -300,9 +301,9 @@ Build an overlay model (copy-on-write map over the original), apply `suggestedFi
 
 **Property 13: No network (unit level).** For any analysis run in the test environment, spies on `fetch`, `XMLHttpRequest`, `WebSocket` and `navigator.sendBeacon` record zero calls. The browser-level guarantee is the Playwright test in Requirement 2.5. *Validates: Requirement 2.1*
 
-**Property 14: Unsupported propagates.** For any generated dependency chain in which at least one cell is unsupported, every cell downstream of it evaluates to `Unsupported`, and no downstream result is a number. *Validates: Requirement 14.2, 14.3*
+**Property 14: Unsupported propagates only on evaluated paths.** For any evaluated dependency chain that reaches an unsupported node, downstream results are `Unsupported` and never numbers. An unsupported node in an untaken lazy `IF` branch does not propagate; fixed regressions include `IF(TRUE,1,UNKNOWN())=1` and `IF(FALSE,UNKNOWN(),2)=2`. *Validates: Requirement 14.2, 14.3*
 
-**Property 15: Guards reject before parsing; formula limits do not.** For any ZIP whose central directory declares a total uncompressed size, an entry size, an entry count or a central-directory size above its limit (or that is ZIP64), the import fails with `LimitExceeded { stage: 'A' }` and SheetJS is never called. For any workbook within the file limits that contains a formula longer than 8,192 characters or nested deeper than 64, the import succeeds and only that cell is `Unsupported`. *Validates: Requirement 1.3, 1.5, 1.6*
+**Property 15: Guards reject before parsing; formula limits do not.** For any ZIP with an entry count, central-directory size or declared/actual decompressed-byte count above its limit (or that is ZIP64), with a CRC mismatch, malformed/truncated stream, local-header disagreement, overlapping entry data, duplicate normalized name or traversal path, import fails with `LimitExceeded { stage: 'A' }` or a typed invalid-archive error and SheetJS is never called. For any workbook within the file limits that contains a formula longer than 8,192 characters or nested deeper than 64, the import succeeds and only that cell is `Unsupported`. *Validates: Requirement 1.3, 1.5, 1.6*
 
 **Property 16: Worker lifecycle is safe.** For any interleaving of requests, cancellations, worker recreations, start-up errors, post-ready crashes, timeouts and responses (simulated with a fake worker constructor injected into `WorkerClient`): (a) the UI state only reflects responses whose `requestId` equals the latest request; (b) no request is sent to a worker before a `ready` carrying that worker's own `workerId`; (c) a `ready` with any other `workerId` is ignored; (d) every start-up failure ends in `ready` (after the retry) or in `failed`, never in an indefinite wait; (e) a browser `Worker error` or `messageerror` event that fires after `ready` (in the `busy` state) terminates the worker, discards the active request, and follows the same recovery path: one restart attempt with the same 10-second timeout — success → `ready` with visible error reason and user Retry; failure → `failed`; (f) the 10-second timeout applies to both initial `starting` and `restarting` states; (g) a protocol-level `{ kind: 'error' }` message (not a browser event) transitions `busy` → `ready` without triggering a restart. *Validates: Requirements 13.3–13.7*
 
@@ -316,7 +317,7 @@ The property is defined in terms of the **independent oracle** (see below). Ever
 - **Large-integer guard**: for any finite `x` with `|x| ≥ 1e15` and `n ≥ 0`, result equals `x` unchanged. This is the only case where returning `x` is correct.
 - **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, or `#NUM!`. Never `NaN`, never `-0`, never `Infinity`, never `x` returned as a fallback for overflow.
 - **`#NUM!` propagation**: `#NUM!` from ROUND is an Excel error and propagates through dependent cells exactly like `#DIV/0!` or `#VALUE!`.
-- **Subnormal results**: when the rounded value is a valid positive subnormal (e.g. `ROUND(5E-324,324)=5E-324`, `ROUND(1E-320,330)≈1E-320`), the result is non-zero; the string conversion in Step 7 produces the correct subnormal.
+- **Excel worksheet underflow**: inputs or computed worksheet results with absolute magnitude below `2.22507385850721E-308` are canonicalized to positive zero before evaluation or dependency use. JavaScript subnormal values such as `5E-324` and `1E-320` therefore enter the worksheet model as zero; they are not valid non-zero Excel worksheet values.
 - **15-significant-digit tie normalization**: exact binary64 inputs whose 15-digit normalization is exactly halfway between two decimal coefficients use the ECMAScript `toPrecision` tie rule (choose the larger coefficient for the positive magnitude). Required regressions: `ROUND(1234567890123445,-1)=1234567890123450` and `ROUND(1000000000000005,-1)=1000000000000010`.
 - All required test cases in `tech.md` pass, including all counterexample and tie-normalization cases.
 
@@ -328,6 +329,8 @@ The oracle and production necessarily share only the final ECMAScript decimal-st
 
 ```ts
 function decodeBinary64(absX: number): { num: bigint; den: bigint } {
+  // Excel worksheet subnormals are flushed to positive zero before oracle decoding.
+  if (absX < 2.22507385850721e-308) return { num: 0n, den: 1n };
   // Read the exact IEEE 754 binary64 representation, big-endian.
   const buffer = new ArrayBuffer(8);
   const view = new DataView(buffer);
@@ -413,7 +416,7 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
 **Conversion error bound.** The final `Number(decimalString)` conversion is correctly rounded to the nearest binary64 value (ties to even), so its error is at most **0.5 ULP** relative to the exact decimal rational passed to it. The 15-significant-digit normalization is a separate intentional policy step and must not be folded into that final-conversion error claim.
 
 **Property-based generation strategy.** The fast-check generator for Property 17 covers:
-- Random finite doubles across the full range (fc.double with no restrictions).
+- Random finite doubles in the Excel worksheet numeric domain, plus explicit just-below/at/just-above boundary cases around `2.22507385850721E-308`. JavaScript subnormal inputs are separately generated to assert worksheet canonicalization to zero.
 - Integer n in `[-400, 400]` (covers all possible shift values for any finite double).
 - Focused generation around decimal exponent boundaries: n in `{-340 to -300, -20 to -15, -1 to 1, 299 to 340}` to exercise Cases A/B/C/D and the subnormal range.
 - Both positive and negative x; zero handled by the guard.

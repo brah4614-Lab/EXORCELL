@@ -199,7 +199,7 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 #### Acceptance Criteria
 
 1. THE evaluator SHALL implement the semantics for blanks, text, booleans, errors and cached values defined in `.kiro/steering/tech.md`.
-2. IF a cell's formula, or any cell it depends on within the recompute cone, is unsupported (unknown function, array formula, defined name, external link, cycle) THEN its evaluated result SHALL be `Unsupported(reason)`, and every dependent result SHALL also be `Unsupported`.
+2. IF a cell's formula, or any cell it depends on along the evaluated recompute path, reaches an unsupported construct (unknown function, array formula, defined name, external link, cycle) THEN its evaluated result SHALL be `Unsupported(reason)`, and dependent results SHALL also be `Unsupported` unless the dependency occurs exclusively in an untaken lazy `IF` branch.
 3. EXORCELL SHALL NOT display an `Unsupported` result as a number, and SHALL show the reason instead.
 4. WHEN a workbook is imported THEN EXORCELL SHALL compare the evaluator's output with the cached values of supported formula cells, and SHALL show the agreement rate in a diagnostics panel.
 5. IF the agreement rate on a sheet is below 99% THEN EXORCELL SHALL mark impact numbers and rule searches on that sheet as "low confidence".
