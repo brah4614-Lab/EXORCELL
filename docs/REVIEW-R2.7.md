@@ -3,7 +3,7 @@
 **Date:** 2026-11-30  
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
-**Latest specification correction:** EXR-009; see the current `spec/r2.7-review` branch head.  
+**Latest specification correction:** EXR-011; see the current `spec/r2.7-review` branch head.  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
@@ -22,13 +22,14 @@ This is a specification-only review. No application code has been implemented, b
 | EXR-008 | P1 | The `< minimum-normal` predicate also matched exact `-0`; ROUND and oracle zero exits returned `+0` | Corrected: preserve exact signed zero, canonicalize only non-zero subnormals, and add explicit tests | Execute fixtures before approval |
 | EXR-009 | P1 | Requirements conflated exact decimal rounding-to-zero with non-zero final-conversion underflow; Property 17 implied negative results were non-negative | Corrected: exact decimal zero retains sign; final binary64 underflow becomes worksheet `+0`; finite non-zero outputs retain sign | Execute fixtures before approval |
 | EXR-010 | P1 | ROUND's conversion step could return a non-zero binary64 subnormal with a negative sign instead of flushing it at the worksheet boundary | Corrected: all non-zero subnormal final conversions flush to positive zero; added a focused regression | Execute fixtures before approval |
+| EXR-011 | P1 | ZIP inflater dependency was unresolved and the integration contract did not establish bounded streaming, strict parsing, overlap coverage or nested-worker behavior | Selected `@zip.js/zip.js@2.25.1` as a candidate with strict API requirements; ZIP64 rejection remains in EXORCELL preflight | Adversarial archive fixtures, actual-byte budget tests, CRC/data-descriptor tests, memory-bound evidence and CSP/worker validation |
 
 ## Remaining specification consistency checks
 
 - Requirements 1.2 and 1.6 align with design, tech and tasks on document structure and actual ZIP integrity; targeted phrase-level scan completed.
 - Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`; exact decimal zero and final conversion underflow are distinguished. EXR-010 further clarifies that a non-zero subnormal binary64 conversion must flush to worksheet `+0`. Executable tests remain pending.
 - Unsupported propagation is path-sensitive and preserves lazy IF across requirements, design, tech, tasks and rule-search preconditions.
-- Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
+- ZIP candidate and exact version are now recorded; the implementation contract is specified, but security approval is pending adversarial archive fixtures, actual-byte budget tests and peak-memory evidence.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.
 
 ## Verification status
@@ -36,8 +37,8 @@ This is a specification-only review. No application code has been implemented, b
 | Item | Status |
 |---|---|
 | r2.6 source baseline inspected | Complete |
-| Six findings recorded | Complete |
-| Normative r2.7 corrections in requirements/design/tech/tasks/sources/changelog | Complete, subject to this final consistency pass |
+| Eleven findings recorded | Complete |
+| Normative r2.7 corrections in requirements/design/tech/tasks/sources/changelog | Complete, subject to final consistency and executable validation |
 | Branch commits and ref state | Verified |
 | Targeted cross-document consistency scan | Complete |
 | Full semantic validation against executable fixtures | Pending |

@@ -17,7 +17,7 @@ Rules for this plan:
 
 - [ ] 1. Scaffold the project
   - Vite **5.x** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest; fast-check; Playwright
-  - SheetJS from the official CDN tarball, **pinned to an exact version**; bounded streaming ZIP preflight inflater (candidate: `fflate`, MIT) pinned to an exact version after API/security review; commit `package-lock.json`
+  - SheetJS from the official CDN tarball, **pinned to an exact version**; ZIP validation candidate `@zip.js/zip.js@2.25.1` (BSD-3-Clause), subject to the strict integration and adversarial acceptance gates in `tech.md`; commit `package-lock.json`
   - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; fast-check listed if Broken Rule ships; Vite 5.x patch version listed), `docs/sources.md`, `docs/spec-changelog.md`
   - `.kiro/` committed, not in `.gitignore`
   - Production-only CSP meta tag exactly as in `tech.md` (including `connect-src 'none'`, `worker-src blob:`; do NOT add `data:` or `'unsafe-inline'` to `worker-src`)
