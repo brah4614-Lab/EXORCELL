@@ -21,11 +21,12 @@ This is a specification-only review. No application code has been implemented, b
 | EXR-007 | P1 | Negative zero was incorrectly normalized to positive zero alongside subnormal values | Initial correction recorded; EXR-008 closes remaining algorithm/oracle contradictions | See EXR-008 |
 | EXR-008 | P1 | The `< minimum-normal` predicate also matched exact `-0`; ROUND and oracle zero exits returned `+0` | Corrected: preserve exact signed zero, canonicalize only non-zero subnormals, and add explicit tests | Execute fixtures before approval |
 | EXR-009 | P1 | Requirements conflated exact decimal rounding-to-zero with non-zero final-conversion underflow; Property 17 implied negative results were non-negative | Corrected: exact decimal zero retains sign; final binary64 underflow becomes worksheet `+0`; finite non-zero outputs retain sign | Execute fixtures before approval |
+| EXR-010 | P1 | ROUND's conversion step could return a non-zero binary64 subnormal with a negative sign instead of flushing it at the worksheet boundary | Corrected: all non-zero subnormal final conversions flush to positive zero; added a focused regression | Execute fixtures before approval |
 
 ## Remaining specification consistency checks
 
 - Requirements 1.2 and 1.6 align with design, tech and tasks on document structure and actual ZIP integrity; targeted phrase-level scan completed.
-- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`; exact decimal zero and final conversion underflow are now distinguished in requirements. Executable tests remain pending.
+- Numeric boundary, signed-zero and ROUND semantics were cross-checked across requirements, design, tech, oracle, tasks and sources; the oracle's extreme-small negative branch was also corrected to return `-0`; exact decimal zero and final conversion underflow are distinguished. EXR-010 further clarifies that a non-zero subnormal binary64 conversion must flush to worksheet `+0`. Executable tests remain pending.
 - Unsupported propagation is path-sensitive and preserves lazy IF across requirements, design, tech, tasks and rule-search preconditions.
 - Dependency selection, exact version, license and bounded streaming behavior must be finalized before implementation.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.

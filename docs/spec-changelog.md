@@ -2,7 +2,7 @@
 
 ## r2.7 (2026-11-30): independent engineering review corrections
 
-Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions. EXR-009 clarifies signed-zero versus final binary64 underflow outcomes and removes a non-negative-result wording contradiction.
+Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions. EXR-009 clarifies signed-zero versus final binary64 underflow outcomes and removes a non-negative-result wording contradiction. EXR-010 closes a remaining gap: non-zero decimal results that convert to a non-zero binary64 subnormal must also flush to positive worksheet zero, not retain a negative subnormal sign.
 
 Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision corrects Excel worksheet subnormal handling, lazy Unsupported propagation, ZIP actual-decompression preflight, Range Ghost indexing, container identification and CSP test requirements. Specification changes only; no implementation or runtime validation is implied.
 
@@ -17,6 +17,7 @@ Candidate revision on `spec/r2.7-review`; r2.6 remains immutable. This revision 
 | EXR-007 (P1) | Preserve IEEE negative zero independently from subnormal underflow. | design, tech, tasks, sources |
 | EXR-008 (P1) | Exclude exact zero from subnormal flushing; preserve signed zero through ROUND early exits and oracle. | requirements, design, tech, tasks |
 | EXR-009 (P1) | Requirements conflated exact decimal rounding-to-zero with non-zero decimal values that underflow during final binary64 conversion; Property 17 described negative outputs as non-negative. | Distinguish signed zero from positive-zero underflow and state sign-preserving finite outputs. | requirements, design |
+| EXR-010 (P1) | ROUND's final conversion path flushed only a binary64 conversion that became exactly zero; a non-zero subnormal conversion could still escape with the input sign despite worksheet canonicalization. | Explicitly flush every non-zero subnormal final binary64 result to positive zero; clarify the Property 17 domain and add `ROUND(2.22507385850721E-308,308)=0` regression. | tech, requirements, design, tasks |
 
 # Spec changelog
 

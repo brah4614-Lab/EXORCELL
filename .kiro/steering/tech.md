@@ -123,8 +123,9 @@ inclusion: always
   - Let `numStr = sig + 'e' + exp10.toString()`. This is an exact decimal scientific-notation string for `k × 10^(−n)`. No floating-point intermediate is computed; in particular, `Math.pow(10, −n)` is never called, which prevents intermediate underflow to zero when `n` is large and positive (e.g. `n = 330`).
   - Let `result_abs = Number(numStr)`. Per ECMAScript §7.1.4.1 this is the nearest representable IEEE 754 double to the exact decimal value of `numStr`. The conversion is correctly rounded (nearest, ties to even).
   - If `result_abs` is not finite: return `#NUM!` (the rounded value exceeds `Number.MAX_VALUE`). Do **not** return `x` or any substitute value.
-  - If `result_abs = 0`: return positive `0`. This is binary64 conversion underflow; worksheet-boundary canonicalization flushes a non-zero subnormal result to positive zero. This differs from exact signed zero produced when `k` is zero.
-  - Return `sign × result_abs`.
+  - If `result_abs = 0`: return positive `0`. This is binary64 conversion underflow; it differs from exact signed zero produced when `k` is zero.
+  - If `0 < result_abs < 2.22507385850721E-308`: return positive `0`. The decimal result converted to a non-zero binary64 subnormal; Excel worksheet-boundary canonicalization flushes it to positive zero, regardless of the input sign.
+  - Otherwise return `sign × result_abs`. Only normal finite non-zero results retain the input sign.
 
   **BigInt size bound.** `bigM` has at most 15 decimal digits. `10n**p` for `p ≤ 15` has at most 16 digits. `k` has at most 16 decimal digits (`intPart + 1` when all digits round up). All BigInt operands are ≤ 16 decimal digits; every operation is O(1) in practice. `ks` is therefore at most 16 characters; `numStr` is at most ~20 characters; no large allocations occur.
 
@@ -161,7 +162,7 @@ inclusion: always
   *(k=2; ks="2", dk=1, exp10=(1−1)−(−308)=308; numStr="2e308"; Number("2e308")=Infinity → #NUM!.)*
 
   *Counterexample 3 — JavaScript subnormal input versus Excel worksheet value:*
-  JavaScript can represent `1E-320` and `5E-324` as non-zero IEEE subnormal doubles. Excel worksheet values do not preserve these numbers: the worksheet boundary canonicalizes them to positive zero before formula evaluation. Therefore `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, and `ROUND(-1E-320,330)=0`. The JavaScript decimal-string conversion examples above describe the host language only and MUST NOT be used as Excel worksheet expected results.
+  JavaScript can represent `1E-320` and `5E-324` as non-zero IEEE subnormal doubles. Excel worksheet values do not preserve these numbers: the worksheet boundary canonicalizes them to positive zero before formula evaluation. Therefore `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, `ROUND(-1E-320,330)=0`, and `ROUND(2.22507385850721E-308,308)=0` (the non-zero decimal result `2E-308` converts to a subnormal binary64 value and is flushed to positive zero). The JavaScript decimal-string conversion examples above describe the host language only and MUST NOT be used as Excel worksheet expected results.
 
 - **Cached values:** for cells outside the recompute cone, the evaluator uses the value cached in the file. Cells inside the cone are recomputed.
 - **Unsupported:** an unknown function, array formula, defined name, external link, cycle, or formula over formula limits yields a typed `Unsupported(reason)` node/value. It propagates only along evaluated dependency paths; lazy `IF` does not evaluate or propagate a node in its untaken branch. It is never converted to 0 or a guess.
