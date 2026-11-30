@@ -37,6 +37,10 @@ This is a specification-only review. No application code has been implemented, b
 - ZIP candidate and exact version are recorded. Pinned v2.25.1 declarations and source confirm the option scopes and native-core entry point. EXR-012 corrects option placement; EXR-013/015 pin Unicode filename canonicalization to versioned NFC → Default Case Folding → NFC; EXR-014 requires independent local-header/data-descriptor and occupied-range validation for every entry, including directories. Executable adversarial fixtures, actual-byte budget tests, peak-memory evidence and production network-silence validation remain pending.
 - Range Ghost indexing and CSP requirements are specifications only until measured/tested.
 
+## Delivery feasibility risk
+
+The five-day plan remains aggressive and is not yet supported by implementation-time evidence. Day 1 contains scaffolding, parser/addressing, pattern normalization, the highest-risk XLSX Stage-A guard, and the first detector; EXR-014/015 further expand the ZIP acceptance work to all-entry local-header/data-descriptor range validation and pinned Unicode canonicalization. This is a delivery risk, not proof that the plan is impossible. Protect the Stage-A security gate and the production network-silence/integration tests first. Keep Broken Rule (task 19) and patched-copy download (task 22) cuttable as already specified; do not reduce the import security gate or label an untested XLSX path usable. Reserve time for the full clean build/test/e2e gate (task 23) before deployment or submission, and retain the existing owner-approval gates.
+
 ## Verification status
 
 | Item | Status |
