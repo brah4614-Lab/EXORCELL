@@ -4,7 +4,7 @@
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
 **Latest specification corrections:** EXR-012 through EXR-015.  
-**Current review branch HEAD:** `0e6c13b2ee84c4f240275ccd9e1f12ca08d5224a`.  
+**Current review branch HEAD:** `c185535ea65643bc8f879c24ce0cfb4a71fe2ede`.  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
