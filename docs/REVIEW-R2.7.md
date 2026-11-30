@@ -3,7 +3,8 @@
 **Date:** 2026-11-30  
 **Reviewed baseline:** r2.6 at `84ba627edf07cb5696bdbdb7394f23deea352372`  
 **Review branch:** `spec/r2.7-review`  
-**Latest specification corrections:** EXR-012 through EXR-015; current branch head recorded below.  
+**Latest specification corrections:** EXR-012 through EXR-015.  
+**Current review branch HEAD:** `0e6c13b2ee84c4f240275ccd9e1f12ca08d5224a`.  
 **Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
 
 This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
@@ -53,7 +54,15 @@ This is a specification-only review. No application code has been implemented, b
 
 Correction commits include the earlier r2.7 fixes and the latest ZIP contract updates: `3377fefdf0d6f0b5b48f271f7dcc3ccfdeeaaf26`, `66e33344faef7ff2b5daaa05bfacf35353f495a1`, `b8c8432b739192ba2474aa3f09fcca6d4eaff60b`, and `b34ca7220410e0edf69d44d2c06364e84c3aa2a5`.
 
-## Primary source
+## Primary sources
 
-Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers section:  
-https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
+- Microsoft Learn, *Excel Worksheet and Expression Evaluation*, Numbers section:  
+  https://learn.microsoft.com/en-us/office/client-developer/excel/excel-worksheet-and-expression-evaluation
+- zip.js v2.25.1 package metadata (version, license, exports):  
+  https://raw.githubusercontent.com/gildas-lormeau/zip.js/v2.25.1/package.json
+- zip.js v2.25.1 public API declarations (`ZipReader`, `GetEntriesOptions`, `ZipReaderOptions`, `FileEntry`, `DirectoryEntry`):  
+  https://raw.githubusercontent.com/gildas-lormeau/zip.js/v2.25.1/index.d.ts
+- zip.js v2.25.1 reader implementation (filename normalization, duplicate detection, local-header validation, data descriptors and overlap ranges):  
+  https://raw.githubusercontent.com/gildas-lormeau/zip.js/v2.25.1/lib/core/zip-reader.js
+- zip.js v2.25.1 native core entry point:  
+  https://raw.githubusercontent.com/gildas-lormeau/zip.js/v2.25.1/lib/zip-core-native.js
