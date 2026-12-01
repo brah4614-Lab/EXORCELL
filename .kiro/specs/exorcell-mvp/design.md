@@ -11,7 +11,7 @@ EXORCELL is a static single-page app. At startup it creates the analysis Web Wor
                                                                               │
                          ┌───────────────┬──────────────┬─────────────┬───────┴────────┐
                          ▼               ▼              ▼             ▼                ▼
-                    rangeGhost     imposterCell     truncation     rules (fast-check)  deps/evaluator
+                    rangeGhost     imposterCell     truncation                    deps/evaluator
                          └───────────────┴──────┬───────┴─────────────┘
                                                 ▼
                                     Finding[] (sorted, deterministic IDs)
@@ -39,7 +39,6 @@ type ToWorker =
   | { kind: 'analyze'; fileName: string; bytes: ArrayBuffer; options: AnalyzeOptions }
   | { kind: 'compareSource'; sheet: string; csvText: string; hasHeader: boolean;
       sourceKeyColumn?: number; sheetKeyColumn?: number; sameScopeConfirmed: boolean }
-  | { kind: 'searchRule'; rule: Rule; inputs: InputSpec[]; runs: number; seed: number }
   | { kind: 'previewFix'; findingId: string }
 ));
 
@@ -94,7 +93,7 @@ The `WorkerClient` attaches `error` and `messageerror` listeners immediately aft
 
 **Start-up failure.** The client catches exceptions from the constructor call itself, and listens to `error` and `messageerror` from the moment the worker is constructed. If either fires before `ready`, or `ready` has not arrived after 10 seconds, the client terminates that worker, retries once with the same 10-second window, and on a second failure moves to `failed`: the UI shows the reason and a Retry button; all analysis actions are disabled. The same timeout and retry logic applies to the `restarting` state.
 
-`progress` messages are informational only (every ~10,000 cells or 50 fast-check runs). Cooperative cancellation was considered and rejected: it would require every long loop to yield to the event loop. Termination is guaranteed by the browser.
+`progress` messages are informational only (approximately every 10,000 processed cells). Cooperative cancellation was considered and rejected: it would require every long loop to yield to the event loop. Termination is guaranteed by the browser.
 
 **Vite inline worker and CSP.** When `new this.WorkerCtor()` runs (Vite `?worker&inline`), Vite's generated code creates a Blob URL from the code already decoded in the main bundle's memory, passes it to `new Worker(url)`, and immediately revokes it. No network request is made. `worker-src blob:` in the CSP covers this URL scheme. `data:` and `'unsafe-inline'` are not added to `worker-src`. If `URL.createObjectURL` fails (e.g., memory pressure), the Worker constructor throws, the error is caught as a startup failure, and the app enters the recovery path without making any network request. This behavior is verified by the Playwright test in R2.5(h). The pinned Vite 5.x patch version and the actual generated runtime for `?worker&inline` must be inspected at project setup to confirm Blob-URL behavior before relying on the CSP.
 
@@ -118,7 +117,7 @@ interface Limits { maxRows: number; maxCols: number }  // 65536/256 or 1048576/1
 // see "Immutability (all builds)" below. No Map, Set or mutable array is ever exposed.
 
 type Confidence = 'CONFIRMED' | 'HIGH' | 'MEDIUM' | 'NOTE';
-type DetectorId = 'range-ghost' | 'imposter-cell' | 'truncation' | 'broken-rule';
+type DetectorId = 'range-ghost' | 'imposter-cell' | 'truncation';
 
 interface Finding {
   id: string;               // deterministic: hash(detector, sheet, anchor cell, kind)
@@ -158,7 +157,7 @@ class WorkbookModel {
   sheets(): readonly Sheet[];                         // frozen copy
 }
 ```
-Every `CellModel` is created with `Object.freeze` (and its `value` object, if any) in every build. The model instance itself is frozen after construction. Fix previews and rule searches use `Overlay`, which wraps a `WorkbookModel` and a private `Map` of changed cells, exposing the same read API.
+Every `CellModel` is created with `Object.freeze` (and its `value` object, if any) in every build. The model instance itself is frozen after construction. Fix previews use `Overlay`, which wraps a `WorkbookModel` and a private `Map` of changed cells, exposing the same read API.
 
 ## Resource guards (`io/guards.ts`)
 Two kinds of limits, exactly as tabled in `.kiro/steering/tech.md`:
@@ -192,7 +191,7 @@ The Stage-A ZIP preflight uses `@zip.js/zip.js` 2.25.1 as the selected candidate
 - `Unsupported(reason)` is a value, not an exception. Ordinary operations propagate it when evaluated; lazy `IF` evaluates only its condition and selected branch, so an `Unsupported` node in the untaken branch is never evaluated or propagated. The UI renders reached Unsupported values as "cannot evaluate: <reason>", never as a number.
 - **Worksheet numeric boundary:** immediately after import and whenever a computed value enters the workbook value model, canonicalize non-zero finite values with `0 < abs(x) < 2.22507385850721e-308` to positive zero; preserve exact IEEE `-0` unchanged. Apply this before detector and formula-dependency use. This implements the documented Excel worksheet numeric domain.
 - **ROUND implementation.** ROUND uses the BigInt decimal coefficient algorithm defined in full in `tech.md`. The evaluator never uses `Number(k) * Math.pow(10, -n)` for ROUND; instead it constructs the exact decimal scientific-notation string for `k × 10^(-n)` from `k.toString()` and `n`, then calls `Number(numStr)` for a single correctly-rounded conversion. This prevents both intermediate overflow (addressed in r2.4) and intermediate underflow to zero when `Math.pow(10, -n) = 0` for large positive `n` (addressed in r2.5). If `Number(numStr)` is not finite, ROUND returns the Excel error `#NUM!`, which propagates as an Excel error (not `Unsupported`). Returning `x` unchanged on any overflow or underflow condition is not permitted.
-- **Calibration:** at import, for every supported formula cell that has a cached value, compare evaluator output with the cached value (relative tolerance 1e-9; strings and booleans exact; `#NUM!` matches the cached `#NUM!` error). The agreement rate per sheet is shown in a diagnostics panel. Below 99%, impact numbers and rule searches on that sheet are labeled "low confidence".
+- **Calibration:** at import, for every supported formula cell that has a cached value, compare evaluator output with the cached value (relative tolerance 1e-9; strings and booleans exact; `#NUM!` matches the cached `#NUM!` error). The agreement rate per sheet is shown in a diagnostics panel. Below 99%, impact numbers on that sheet are labeled "low confidence".
 
 ### Detector 1: Range Ghost (`detectors/rangeGhost.ts`)
 0. Pre-index each sheet once: build numeric data-block boundaries and aggregate-formula indexes keyed by orientation, anchor row/column and range start. Reuse these indexes for candidate formulas; do not rescan the used range for every aggregate candidate. Benchmark dense-formula sheets against non-empty cell count and aggregate formula count.
@@ -234,21 +233,8 @@ The Stage-A ZIP preflight uses `@zip.js/zip.js` 2.25.1 as the selected candidate
 
 Duplicate keys are no longer only a warning: the multiset comparison accounts for them, and the evidence shows the number of duplicated keys on each side.
 
-### Detector 4: Broken Rule (`detectors/rules.ts`)
-```ts
-type Rule =
-  | { type: 'bounds'; range: string; min?: number; max?: number }
-  | { type: 'equals'; target: string; expression: string; tolerance: number }
-  | { type: 'monotonic'; target: string; input: string; direction: 'nondecreasing' | 'nonincreasing' };
-interface InputSpec { cell: string; min: number; max: number; integer?: boolean }
-```
-- **Static check:** evaluate the rule on current values.
-- **Search:** fast-check `fc.assert(fc.property(arbitraries..., check), { seed, numRuns })`, with arbitraries built from `InputSpec`. For each sample: copy-on-write value overlay, recompute the dependency cone of the target with the evaluator, check the rule. Monotonic: sample a base vector and a positive delta for `input`, compare the two targets.
-- On failure, fast-check returns the shrunk counterexample, and the seed and path are stored in the evidence so the user can reproduce it.
-- Precondition: every node reached along the target's evaluated dependency path is supported; an unsupported node exclusively in an untaken lazy `IF` branch is not reached and does not block the search. Otherwise refuse with the list of reached unsupported cells and functions.
-
 ### Fix preview (`worker`, `ui/FixPreview.tsx`)
-Build an overlay model (copy-on-write map over the original), apply `suggestedFix`, recompute affected cells, return `CellChange[]`. Re-run the originating detector on the overlay to confirm the finding disappears (Requirement 9.3). Stretch: write a patched copy via SheetJS `writeFile`.
+Build an overlay model (copy-on-write map over the original), apply `suggestedFix`, recompute affected cells, return `CellChange[]`. Re-run the originating detector on the overlay to confirm the finding disappears (Requirement 9.3). The preview is non-destructive; the original workbook is never modified and patched-workbook download is outside the approved MVP scope.
 
 ### Replicas (`src/demo/replicas.ts`)
 - `buildRRReplica(): Uint8Array`: an XLSX built with SheetJS in memory. Header row, country rows 30–49 with growth values, a summary row with `AVERAGE(L30:L44)` in column L and sibling `AVERAGE(x30:x49)` formulas in the neighbouring columns. Values are illustrative, not the original data.
@@ -258,7 +244,7 @@ Build an overlay model (copy-on-write map over the original), apply `suggestedFi
 
 ### UI (`ui/`)
 - **Layout:** drop zone (first screen) → three panes: haunted grid (center), findings list (right), detail and preview drawer (bottom).
-- **Theme "Haunted Ledger":** near-black background, parchment-tinted text, cells as faint ledger lines. Possessed cells get a pulsing ember glow (static outline under reduced motion) plus an icon: 👻 Range Ghost, 🎭 Imposter, ✂️ Truncation, 🔮 Broken Rule. Confidence badges in text.
+- **Theme "Haunted Ledger":** near-black background, parchment-tinted text, cells as faint ledger lines. Possessed cells get a pulsing ember glow (static outline under reduced motion) plus an icon: 👻 Range Ghost, 🎭 Imposter, ✂️ Truncation. Confidence badges in text.
 - **Hero copy:** "Your spreadsheet is haunted. Let's prove it."
 - Local-processing badge always visible.
 - **Grid:** virtualized rows with fixed row height, column widths from the sheet when available.
@@ -289,9 +275,7 @@ Build an overlay model (copy-on-write map over the original), apply `suggestedFi
 - `tail-cut` is inferred **if and only if** the sheet key sequence is a strict prefix of the source key sequence. Must-hold cases: source `[A,B,C,D]`, sheet `[A,B]` → `tail-cut`; sheet `[B,A]` (reordered) → not `tail-cut`; sheet `[A,C]` (middle removed) → not `tail-cut`; source `[A,A,B]`, sheet `[A,A]` → `tail-cut`; source `[A,B,A]`, sheet `[A,A]` → not `tail-cut`. The cause is always labeled "inferred".
 *Validates: Requirement 6.3–6.11*
 
-**Property 8: Evaluator matches a reference.** For any randomly generated expression tree over the supported numeric operators and functions with finite inputs, the evaluator result equals a direct TypeScript reference implementation (or both are the same error). *Validates: Requirement 7.3*
-
-**Property 9: Counterexamples are real.** For any rule search that reports a counterexample, re-evaluating the model with the counterexample inputs violates the rule. *Validates: Requirement 7.4*
+**Property 8: Evaluator matches a reference.** For any randomly generated expression tree over the supported numeric operators and functions with finite inputs, the evaluator result equals a direct TypeScript reference implementation (or both are the same error). *Validates: Requirement 14.1*
 
 **Property 10: Non-mutation.** For any workbook, the input bytes' SHA-256 and a deep snapshot of the original model are unchanged after analysis and after any fix preview. In addition, for any sequence of attempted mutations through every public path (property assignment on the model, sheets and cells; calling `set`, `delete`, `clear`, `push`, `splice` on anything returned by the API), the snapshot is unchanged. This runs in the production build configuration as well. *Validates: Requirements 2, 9.2*
 
@@ -434,7 +418,7 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
 | Situation | Behavior |
 |---|---|
 | Unparseable file, or any resource limit exceeded | Plain message naming the limit, no partial findings |
-| Unsupported function | Cell marked unsupported; impact and searches skipped with explanation |
+| Unsupported function | Cell marked unsupported; affected impact calculations skipped with explanation |
 | Circular reference | Marked as cycle; excluded from evaluation; shown in diagnostics |
 | Worker crash, or cancellation | Worker terminated and recreated; stale results dropped; user can retry |
 | CSV parse problems | Show row number and reason; no comparison result |
@@ -442,16 +426,16 @@ function oracleRound(x: number, nInput: number): number | '#VALUE!' | '#NUM!' {
 ## Testing Strategy
 
 - **Unit tests:** A1/R1C1, parser, evaluator functions, each detector on hand-built small models.
-- **Property tests:** Properties 1–17 and 6b (`*.prop.test.ts`, fast-check, fixed seeds in CI and logged seeds locally). Written alongside each module, not at the end.
+- **Property tests:** Properties 1–8 and 10–17, plus 6b (`*.prop.test.ts`, fast-check as a development-only dependency, fixed seeds in CI and logged seeds locally). Property 9 is retired with Requirement 7; remaining property identifiers are intentionally preserved for traceability. Tests are written alongside each module, not at the end.
 - **Replica tests:** both replicas produce the expected findings (Requirement 11.4).
 - **Browser tests (Playwright, against `vite preview`):** network silence from "ready" through every flow, including cancel during a long analysis and re-analysis in the recreated worker (Requirement 2.5); CSP present in the built `index.html`; both replica flows end to end.
-- **Benchmark** (`bench/`): seeded generator, default 200 workbooks (50 clean, 150 with one to three planted bugs). It covers **every detector that ships**; Broken Rule cases (planted logic errors with a known violating input) are added only if Broken Rule ships. Ground truth = list of `(detector, sheet, cell)`. A finding is a true positive if detector and anchor cell match. Output: per-detector TP/FP/FN, precision, recall, seed and generator version, written to `docs/benchmark-results.md`.
+- **Benchmark** (`bench/`): seeded generator, default 200 workbooks (50 clean, 150 with one to three planted bugs) covering the three approved detectors. Ground truth = list of `(detector, sheet, cell)`. A finding is a true positive if detector and anchor cell match. Output: per-detector TP/FP/FN, precision, recall, seed and generator version, written to `docs/benchmark-results.md`.
 - **Honesty rules:** README numbers are copied from the benchmark output and always labeled "synthetic planted-bug benchmark". Detectors without benchmark results are not shipped, or are labeled "experimental, not measured". A detector is "done" only when its unit tests, property tests, benchmark run and replica test pass.
 
 ## Kiro usage plan (for the Devpost write-up)
 
 - **Specs:** this requirements/design/tasks set drives the build, with traceability from tasks to requirements.
-- **Correctness (PBT):** Properties 1–17 and 6b are derived from the EARS requirements and run as property-based tests.
+- **Correctness (PBT):** Properties 1–8 and 10–17 plus 6b are derived from the EARS requirements and run as property-based tests; Property 9 was retired with the removed Broken Rule feature.
 - **Steering:** product principles, tech rules and structure keep generated code consistent (local-only, no eval, pure detectors, licensing).
 - **Agent hooks** (create in the Kiro UI):
   1. On save of `src/detectors/**` or `src/core/**` → run the related unit and property tests.
