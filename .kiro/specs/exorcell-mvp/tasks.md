@@ -1,24 +1,26 @@
 # Implementation Plan: EXORCELL MVP
 
-**Revision:** r2.7 (2026-11-30), see `docs/spec-changelog.md`
+**Approved baseline:** r2.7 (owner approval recorded 2026-12-01); see `docs/spec-changelog.md` and `docs/STATUS-2026-12-01.md`.
 
 Target: submission-ready by **Dec 4, 2026, 18:00 Riyadh time** (official deadline Dec 4, 2:00 PM PT = Dec 5, 01:00 Riyadh).
 
-Rules for this plan:
-- Property tests are written **with** each module, never postponed to the end.
-- A detector is "done" only when its unit tests, property tests, benchmark run and (where applicable) replica test pass (Requirement 10.5).
-- If behind schedule, cut from the bottom of the day, and never cut the accuracy of detectors 1–3 to make room for detector 4.
-- Tasks marked **(optional)** can be cut.
-- **Critical path:** scaffold → import pipeline (stage A guards) → worker/client → evaluator. These are sequential; everything else can be developed in parallel or against hand-built fixtures.
-- **Parallelizable work:** core/a1, core/r1c1, formula parser, findings layer, imposter detector, UI components, and replicas can all be developed against hand-built fixtures while the import pipeline is in progress.
-- **Broken Rule go/no-go checkpoint:** decide at the end of Day 3 whether Broken Rule will ship, so Day 4 is not wasted on a module that will be cut. If in doubt, cut it.
+**Four-day execution window (Riyadh):** Dec 1–4, 2026. Day 1 foundations and ZIP guard implementation; Day 2 closes the hard XLSX security gate by 23:59; Day 3 evaluator, truncation, replicas and benchmark; Day 4 clean build/tests, documentation and preparation for owner-gated release. Internal target remains Dec 4, 18:00; official close remains Dec 5, 01:00.
 
-## Day 1 (Nov 30): safe foundation and the first ghost
+Rules for this plan:
+- Property tests are written **with** each module, never postponed to the end; `fast-check` is dev-only and never enters the production bundle.
+- A detector is "done" only when its unit tests, property tests, benchmark run and (where applicable) replica test pass (Requirement 10.5).
+- The approved product scope contains exactly three detectors: Range Ghost, Imposter Cell and Truncation Wraith. Broken Rule and patched-copy download were removed by the owner on 2026-12-01.
+- **Critical path:** task 1 scaffold → task 5 file-type and XLSX Stage-A preflight → task 5.3/5.5 guarded import and immutable model → task 9 worker/client → task 13 evaluator → task 18 benchmark → task 21 clean build/test/E2E. No XLSX reaches SheetJS before the full Stage-A gate passes.
+- **Parallelizable work:** core addressing, formula parsing, pattern normalization, detector fixtures, findings and UI can be developed against hand-built fixtures while the guarded import pipeline is in progress.
+- If behind schedule, cut from the bottom of the day, but never weaken the XLSX security gate, detector 1–3 accuracy, or required tests.
+- Task identifiers are contiguous after removing the former task 19 and task 22; former task numbers 20–29 are remapped to 19–27.
+
+## Day 1 — Tuesday, Dec 1: scaffold, core foundations and XLSX gate implementation
 
 - [ ] 1. Scaffold the project
-  - Vite **5.x** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest; fast-check; Playwright
+  - Vite **5.x** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest; `fast-check` as a **dev-only** property-testing dependency; Playwright
   - SheetJS from the official CDN tarball, **pinned to an exact version**; ZIP validation candidate `@zip.js/zip.js@2.25.1` (BSD-3-Clause), subject to the strict integration and adversarial acceptance gates in `tech.md`; commit `package-lock.json`
-  - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; fast-check listed if Broken Rule ships; Vite 5.x patch version listed), `docs/sources.md`, `docs/spec-changelog.md`
+  - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; record dev-only test tools separately; Vite 5.x patch version listed), `docs/sources.md`, `docs/spec-changelog.md`; `docs/kiro-usage.md` is pre-created as the mandatory session log
   - `.kiro/` committed, not in `.gitignore`
   - Production-only CSP meta tag exactly as in `tech.md` (including `connect-src 'none'`, `worker-src blob:`; do NOT add `data:` or `'unsafe-inline'` to `worker-src`)
   - Kiro hooks: (a) detector/core save → tests; (b) bench/detector save → `npm run bench`; (c) src/index.html save → network-API grep + CSP check; (d) package.json/package-lock.json save → reminder to update `docs/dependencies.md`
@@ -37,7 +39,7 @@ Rules for this plan:
   - _Requirements: 5.1_
 - [ ] 5. Import pipeline with guards
   - [ ] 5.1 `io/fileType.ts`: magic bytes identify only ZIP/CFB containers; classify XLSX only after required OOXML package parts and relationships are validated; classify XLS only after a CFB directory `Workbook`/`Book` stream and valid BIFF BOF record are found; reject generic ZIP/CFB files.
-  - [ ] 5.2 `io/guards.ts` stage A (before SheetJS): enforce compressed size; independently locate EOCD and walk the bounded central directory; reject ZIP64; enforce entry count, central-directory size, declared per-entry/aggregate sizes and worksheet-part count. Use `@zip.js/zip.js/lib/zip-core-native.js` from `@zip.js/zip.js@2.25.1` (not the root WASM/ZipFS entry point). Construct `ZipReader` with `useWebWorkers: false`; call `getEntries()` with `strictness: 'strict'`, `filenameValidation: 'strict'`, `checkAmbiguity: true` and a deterministic `normalizeFilename` callback (Unicode NFC, then the Unicode Default Case Folding mapping from a pinned Unicode version, then NFC again (NFC → Default Case Folding → NFC); use the default non-Turkic mapping; do not substitute locale-sensitive `toLocaleLowerCase()` or assume JavaScript `toLowerCase()` is full case folding). `checkAmbiguity: true` is required to reject duplicate names after normalization; the callback alone does not reject collisions. For each regular file entry call `getData()` with `useWebWorkers: false`, `strictness: 'strict'`, `checkCrc32: true` and `checkOverlappingEntry: true`; process every regular file entry sequentially and stream its output into a custom bounded `WritableStream` with actual per-entry/aggregate accounting (200 MB each), compare actual and declared sizes, and retain no inflated payloads. Never use in-memory `Uint8ArrayWriter`/`BlobWriter` or concurrent extraction. Independently parse and validate local headers and data descriptors for every central-directory entry, including directories; compute each complete occupied byte range from local-header start through data descriptor and reject out-of-bounds or overlapping ranges across all entries. Directory entries MUST have zero compressed/uncompressed sizes and no data-descriptor flag; reject otherwise. This independent pass is mandatory because the public TypeScript `DirectoryEntry` type does not expose `getData()`. For every regular file entry, additionally call `getData()` sequentially with `checkOverlappingEntry: true` as defense in depth. Reject traversal, local-header/data-descriptor disagreement (both descriptor forms: with and without signature), overlapping data, CRC mismatch, malformed/truncated streams and size mismatch. Stage-B limits run immediately after SheetJS: sheet count and non-empty cell count. Tests MUST include ZIP64, entry/central-directory/declared/actual size limits, malformed deflate, CRC mismatch, data-descriptor mismatch, local-header mismatch, overlapping entries (including overlaps involving directory entries), directory entries with non-zero data or data-descriptor flags, exact and normalized duplicate names (including multi-code-point folds, sigma variants and canonically equivalent combining sequences), traversal, cancellation on budget exceedance, no retained inflated payloads, and a production-build network-silence check proving no WASM/worker asset is fetched. **⚠️ Highest-risk task on Day 1.** If the complete gate is not implemented and adversarially tested, the import path remains **closed** — no file-size-only stub is acceptable. Other modules may be developed against hand-built fixtures. No XLSX file may reach SheetJS until all stage-A checks pass.
+  - [ ] 5.2 `io/guards.ts` stage A (before SheetJS): enforce compressed size; independently locate EOCD and walk the bounded central directory; reject ZIP64; enforce entry count, central-directory size, declared per-entry/aggregate sizes and worksheet-part count. Use `@zip.js/zip.js/lib/zip-core-native.js` from `@zip.js/zip.js@2.25.1` (not the root WASM/ZipFS entry point). Construct `ZipReader` with `useWebWorkers: false`; call `getEntries()` with `strictness: 'strict'`, `filenameValidation: 'strict'`, `checkAmbiguity: true` and a deterministic `normalizeFilename` callback (Unicode NFC, then the Unicode Default Case Folding mapping from a pinned Unicode version, then NFC again (NFC → Default Case Folding → NFC); use the default non-Turkic mapping; do not substitute locale-sensitive `toLocaleLowerCase()` or assume JavaScript `toLowerCase()` is full case folding). `checkAmbiguity: true` is required to reject duplicate names after normalization; the callback alone does not reject collisions. For each regular file entry call `getData()` with `useWebWorkers: false`, `strictness: 'strict'`, `checkCrc32: true` and `checkOverlappingEntry: true`; process every regular file entry sequentially and stream its output into a custom bounded `WritableStream` with actual per-entry/aggregate accounting (200 MB each), compare actual and declared sizes, and retain no inflated payloads. Never use in-memory `Uint8ArrayWriter`/`BlobWriter` or concurrent extraction. Independently parse and validate local headers and data descriptors for every central-directory entry, including directories; compute each complete occupied byte range from local-header start through data descriptor and reject out-of-bounds or overlapping ranges across all entries. Directory entries MUST have zero compressed/uncompressed sizes and no data-descriptor flag; reject otherwise. This independent pass is mandatory because the public TypeScript `DirectoryEntry` type does not expose `getData()`. For every regular file entry, additionally call `getData()` sequentially with `checkOverlappingEntry: true` as defense in depth. Reject traversal, local-header/data-descriptor disagreement (both descriptor forms: with and without signature), overlapping data, CRC mismatch, malformed/truncated streams and size mismatch. Stage-B limits run immediately after SheetJS: sheet count and non-empty cell count. Tests MUST include ZIP64, entry/central-directory/declared/actual size limits, malformed deflate, CRC mismatch, data-descriptor mismatch, local-header mismatch, overlapping entries (including overlaps involving directory entries), directory entries with non-zero data or data-descriptor flags, exact and normalized duplicate names (including multi-code-point folds, sigma variants and canonically equivalent combining sequences), traversal, cancellation on budget exceedance, no retained inflated payloads, and a production-build network-silence check proving no WASM/worker asset is fetched. **⚠️ Highest-risk task.** Start on Dec 1 and complete by the end-of-day Dec 2 XLSX Security Gate checkpoint below. If the complete gate is not implemented and adversarially tested, the XLSX import path remains **closed** — no file-size-only stub is acceptable. Other modules may be developed against hand-built fixtures. No XLSX file may reach SheetJS until all stage-A checks pass.
   - [ ] 5.3 Property 15 (stage-A guards stop the import before SheetJS; formula limits do not)
   - [ ] 5.4 `core/model.ts`: read-only `WorkbookModel` and `Sheet` classes with private `#cells`, frozen `CellModel`, `Overlay`
   - [ ] 5.5 `io/importWorkbook.ts`: SheetJS `read` with `cellFormula: true` → model with patterns, unsupported flags, lastRow/lastCol, SHA-256
@@ -50,9 +52,9 @@ Rules for this plan:
   - [ ] 6.3 Properties 3, 4 and 5
   - _Requirements: 4.1–4.6_
 
-## Day 2 (Dec 1): second ghost, worker, first UI, first replica
+## Day 2 — Wednesday, Dec 2: worker, first UI, replicas and XLSX security-gate decision
 
-> ⚠️ Kiro credit requests close **Dec 1, 12:00 PM PT = 23:00 Riyadh**. Request them before then if not done yet.
+> ⚠️ Kiro credit request cutoff: **Tuesday, Dec 1, 2026 at 23:00 Riyadh time**. Submit the request before this cutoff if credits are still needed.
 
 - [ ] 7. Imposter Cell detector
   - [ ] 7.1 Run segmentation, majority pattern, inconsistent and hard-coded kinds, expected formula, de-duplication
@@ -79,10 +81,18 @@ Rules for this plan:
 - [ ] 12. Network-silence browser test
   - [ ] 12.1 Playwright against `vite preview`, one test per flow, each starting from "ready" and failing on any request: (a) user file import + analysis; (b) each replica; (c) source CSV comparison; (d) fix preview; (e) JSON/Markdown export and replica download; (f) rule search (if Broken Rule ships; add when task 19 lands); (g) start a long analysis, cancel, analyze again; (h) simulate worker start-up failure via `page.addInitScript(() => { const orig = URL.createObjectURL; let n = 0; URL.createObjectURL = function(...a) { if (n++ === 0) throw new Error('simulated'); return orig.apply(this, a); }; })` before `page.goto` — verify: the app shows the failure reason and a Retry button; clicking Retry produces a working worker; the blocked fallback creates no network request; zero network requests throughout.
   - [ ] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`); assert zero CSP violations and no runtime inline style attributes/unapproved style blocks across flows.
-  - Re-run 12.1 after tasks 15, 17, 19 and 21, since those add flows (c), (d), (f) and (e)
+  - Re-run 12.1 after tasks 15, 17 and 20, since those add source comparison, fix preview and export flows
   - _Requirements: 2.1, 2.2, 2.5, 13.5, 13.6, 13.7_
 
-## Day 3 (Dec 2): evaluator, truncation, previews
+### XLSX Security Gate — hard checkpoint, Wednesday Dec 2, 23:59 Riyadh
+
+**PASS only when all conditions are evidenced:** (1) EOCD/central-directory and ZIP64 checks pass; (2) every entry, including directory entries, has validated local-header/data-descriptor ranges with no overlap or out-of-bounds range; (3) bounded sequential streaming enforces actual per-entry and aggregate byte budgets, declared/actual size equality and CRC-32; (4) strict zip.js integration and Unicode NFC → pinned Default Case Folding → NFC duplicate checks pass; (5) adversarial fixtures cover all cases listed in task 5.2; (6) tests prove SheetJS is never called on any failing or incomplete Stage-A input; and (7) evidence shows no extracted payload accumulation or unexpected network/WASM/worker fetch.
+
+**If PASS:** enable XLSX import only for this guarded code path and continue with the production-browser checks. Record the tested commit and evidence in `docs/kiro-usage.md` and `docs/STATUS-2026-12-01.md`.
+
+**If NOT PASS by the checkpoint:** keep `.xlsx` import completely disabled and ensure no XLSX bytes can reach SheetJS. Present the owner with the validated-scope fallback: demo/replica flows only where independently tested; `.xls` input only if its CFB/BIFF validation independently passes; otherwise no user-file import claim. Label the limitation visibly. Do not weaken ZIP limits, skip adversarial tests, bypass guards, or describe XLSX as supported/usable. The full XLSX gate remains a release blocker for any claim of XLSX support.
+
+## Day 3 — Thursday, Dec 3: evaluator, truncation, previews and measured accuracy
 
 - [ ] 13. Evaluator
   - [ ] 13.1 AST interpreter with the semantics table in `tech.md` (blanks, text, booleans, errors, cached values), memoized evaluated-path recompute, lazy `IF`, cycle detection, path-sensitive `Unsupported` propagation
@@ -107,35 +117,29 @@ Rules for this plan:
   - [ ] 17.2 Property 12
   - _Requirements: 9.1–9.3_
 
-## Day 4 (Dec 3): benchmark first, then rules, polish, deploy
+## Day 4 — Friday, Dec 4: final validation, documentation and owner-gated release decisions
 
-- [ ] 18. Benchmark for every shipped detector (before Broken Rule: measured accuracy matters more)
+- [ ] 18. Benchmark for the three shipped detectors
   - [ ] 18.1 Seeded generator with ground truth for detectors 1–3
   - [ ] 18.2 `bench/run.ts` → `docs/benchmark-results.md` (per-detector TP/FP/FN, precision, recall, seed, version)
   - [ ] 18.3 Fix weaknesses the benchmark reveals; re-run
   - _Requirements: 10.1–10.3, 10.5_
-- [ ] 19. Broken Rule detector **(optional, cut first if behind — decide go/no-go by end of Day 3)**
-  - [ ] 19.1 Rule editor (bounds, equals, monotonic) and static checks
-  - [ ] 19.2 fast-check search with seed, shrunk counterexample, unsupported-cone refusal, "no counterexample found in N runs" wording, cancellable through the worker client
-  - [ ] 19.3 Property 9
-  - [ ] 19.4 Add planted-logic-error cases to the benchmark generator and re-run `npm run bench`; update `docs/benchmark-results.md` to include Broken Rule results. **If 19.4 is not complete, Broken Rule does not ship, or ships labeled "experimental, not measured" everywhere it appears. The updated benchmark file is required before Broken Rule is considered shipped.**
-  - _Requirements: 7.1–7.6, 10.4_
-- [ ] 20. Haunted UI polish
+## Day 4 — Friday, Dec 4: final validation, documentation and owner-gated release decisions
+
+> **Owner-only release gates:** No GitHub visibility change, deployment/publication, public video upload, or Devpost submission without the owner's separate explicit approval. The repository remains private and `main` remains unchanged unless the owner later authorizes otherwise.
+
+- [ ] 19. Haunted UI polish
   - Theme, glow with reduced-motion fallback, icons and text labels, keyboard navigation, contrast check, diagnostics panel
   - _Requirements: 12.1–12.5, 14.4_
-- [ ] 21. Exports: findings as JSON and Markdown (generated locally, Blob download)
+- [ ] 20. Exports: findings as JSON and Markdown (generated locally, Blob download)
   - _Requirements: 8.4_
-- [ ] 22. Patched-copy download **(optional)**
-  - _Requirements: 9.4_
-- [ ] 23. Clean `npm ci && npm run build && npm test && npm run test:e2e`
+- [ ] 21. Clean `npm ci && npm run build && npm test && npm run test:e2e`
   - _Requirements: 15.3_
-- [ ] 24. Static deployment (**owner's explicit approval required before publishing**)
+- [ ] 22. Static deployment (**owner's explicit approval required before publishing**)
   - _Requirements: 13.2_
 
-## Day 5 (Dec 4): submission
-
-- [ ] 25. README: one-line differentiator first; problem; how to run; supported subset and limits; benchmark table labeled "synthetic planted-bug benchmark" (shipped detectors only); replica framing with references from `docs/sources.md`; privacy statement and CSP; license
-- [ ] 26. `docs/kiro-usage.md` → Devpost "How we used Kiro" (specs, Correctness/PBT, steering, hooks, concrete before/after examples, the r1 → r2 → r2.1 → r2.2 spec revisions)
-- [ ] 27. Demo video under 3 minutes (public YouTube, no copyrighted music): hook (≤ 20 s); Reinhart–Rogoff replica catch; PHE replica: suspicion → confirmed with keys and scope confirmation; benchmark numbers; network panel showing zero requests; Kiro workflow glimpse
-- [ ] 28. Final checks: public GitHub repo with visible MIT license, `.kiro/` at root, working app URL, all tests green, benchmark file current (**owner's approval before making the repo public**)
-- [ ] 29. Submit on Devpost **before 18:00 Riyadh** (**owner's approval before submitting**)
+- [ ] 23. README: one-line differentiator first; problem; how to run; supported subset and limits; benchmark table labeled "synthetic planted-bug benchmark" (three shipped detectors only); replica framing with references from `docs/sources.md`; privacy statement and CSP; license; explicitly state XLSX availability only if the Dec 2 gate passed
+- [ ] 24. Maintain `docs/kiro-usage.md` for **every Kiro work session**; prepare Devpost "How we used Kiro" from actual evidence (specs, Correctness/PBT, steering, hooks, concrete before/after examples, review corrections and task-level implementation sessions). Never invent prompts, tool actions, tests or results.
+- [ ] 25. Create a demo video under 3 minutes (do not publish/upload without owner's explicit approval; no copyrighted music): hook (≤ 20 s); validated replica flows; benchmark numbers; network panel showing zero requests; Kiro workflow glimpse; accurately disclose any disabled file format
+- [ ] 26. Final checks: source repository content, visible MIT license, `.kiro/` at root, validated app build, all required tests green, benchmark file current. Any repository visibility change or public app URL requires owner's explicit approval; do not perform either as part of this task.
+- [ ] 27. Submit on Devpost **before 18:00 Riyadh on Dec 4** (**owner's explicit approval before submitting**). No submission is authorized by completion of preceding tasks.
