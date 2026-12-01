@@ -6,7 +6,7 @@
 
 EXORCELL is a browser-based spreadsheet integrity auditor. A user drops an Excel workbook into the page; EXORCELL analyzes it locally and reports "possessed" cells: silent errors such as aggregate ranges that stop short of their data, formulas that break their neighbors' pattern, data cut off at file-format limits, and violations of user-defined rules. Every finding carries a confidence level and reproducible evidence. Nothing leaves the browser.
 
-This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is deliberately small: four detectors in priority order, a haunted-but-readable UI, a reproducible benchmark, and two illustrative replicas of real spreadsheet incidents.
+This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is deliberately small: three detectors (Range Ghost, Imposter Cell and Truncation Wraith), a haunted-but-readable UI, a reproducible benchmark, and two illustrative replicas of real spreadsheet incidents.
 
 ## Glossary
 
