@@ -5,9 +5,7 @@
 **Review branch:** `spec/r2.7-review`  
 **Latest specification corrections:** EXR-012 through EXR-015.  
 **Current review branch HEAD:** [live branch reference](https://github.com/brah4614-Lab/EXORCELL/tree/spec/r2.7-review).  
-**Disposition:** Corrections recorded; NOT APPROVED as an implementation baseline yet.
-
-This is a specification-only review. No application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Do not merge or start implementation until the remaining cross-document checks and owner approval are complete.
+**Disposition:** The owner approved r2.7 as the implementation baseline on 2026-12-01. This remains a specification approval only: no application code has been implemented, built, tested, certified, or deployed. r2.6 and `main` remain unchanged. Implementation is authorized only on the separate implementation branch; no merge to `main`, publication, deployment, visibility change or submission is authorized.
 
 ## Findings and disposition
 
@@ -39,7 +37,7 @@ This is a specification-only review. No application code has been implemented, b
 
 ## Delivery feasibility risk
 
-The five-day plan remains aggressive and is not yet supported by implementation-time evidence. Day 1 contains scaffolding, parser/addressing, pattern normalization, the highest-risk XLSX Stage-A guard, and the first detector; EXR-014/015 further expand the ZIP acceptance work to all-entry local-header/data-descriptor range validation and pinned Unicode canonicalization. This is a delivery risk, not proof that the plan is impossible. Protect the Stage-A security gate and the production network-silence/integration tests first. Keep Broken Rule (task 19) and patched-copy download (task 22) cuttable as already specified; do not reduce the import security gate or label an untested XLSX path usable. Reserve time for the full clean build/test/e2e gate (task 23) before deployment or submission, and retain the existing owner-approval gates.
+The four-day plan (Dec 1–4) is highly compressed and has no implementation-time evidence yet. The owner removed Broken Rule and patched-copy download from scope; the remaining plan has 27 tasks. EXR-014/015 expand the ZIP acceptance work to all-entry local-header/data-descriptor range validation and pinned Unicode canonicalization. The hard XLSX security-gate checkpoint is Dec 2 at 23:59 Riyadh. If it fails, XLSX stays disabled; do not weaken the Stage-A gate or label an untested XLSX path usable. Reserve Dec 4 for the clean build/test/E2E gate, evidence capture and owner-gated release decisions.
 
 ## Verification status
 
@@ -53,8 +51,8 @@ The five-day plan remains aggressive and is not yet supported by implementation-
 | Full semantic validation against executable fixtures | Pending |
 | Application implementation/build/tests | Not started |
 | Security/performance/browser validation | Not run |
-| Baseline approval | Not granted |
-| Merge to main | Not performed |
+| Baseline approval | Owner-approved 2026-12-01; implementation baseline only |
+| Merge to main | Not performed; separate owner approval required |
 
 Correction commits include the earlier r2.7 fixes and the latest ZIP contract updates: `3377fefdf0d6f0b5b48f271f7dcc3ccfdeeaaf26`, `66e33344faef7ff2b5daaa05bfacf35353f495a1`, `b8c8432b739192ba2474aa3f09fcca6d4eaff60b`, and `b34ca7220410e0edf69d44d2c06364e84c3aa2a5`.
 
