@@ -20,16 +20,14 @@ Anyone who makes decisions from spreadsheets: analysts, finance and administrati
 6. **Spooky but functional.** The Halloween theme serves comprehension. Every color cue has a text and icon equivalent, and motion respects `prefers-reduced-motion`.
 
 ## Voice
-- Finding titles may use the spooky names (Range Ghost, Imposter Cell, Truncation Wraith, Broken Rule).
+- Finding titles may use the spooky names (Range Ghost, Imposter Cell, Truncation Wraith).
 - Explanations are plain, short English a non-programmer understands.
 
-## The four detectors (MVP priority order)
+## The three detectors (approved MVP priority order)
 1. **Range Ghost**: an aggregate (SUM/AVERAGE/...) whose range stops short of adjacent data.
 2. **Imposter Cell**: a formula that breaks the pattern of its neighbors, or a hard-coded number sitting inside a run of formulas.
 3. **Truncation Wraith**: data that stops exactly at a file-format limit (suspicion), or is proven missing by comparison with a source file (confirmed).
-4. **Broken Rule**: user-defined rules (bounds, totals, monotonicity) checked directly and by property-based testing with shrunk counterexamples.
-
-If time runs short, cut from the bottom of this list. Three precise detectors beat four shallow ones.
+The approved MVP contains exactly these three detectors. Property-based testing remains part of their correctness validation; it is not a shipped fourth detector.
 
 ## Historical cases: required framing
 Sources are listed in `docs/sources.md`. Use only claims that appear there.
