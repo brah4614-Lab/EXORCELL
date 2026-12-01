@@ -30,7 +30,7 @@ EXORCELL is a static single-page app. At startup it creates the analysis Web Wor
 | `worker/` | Orchestration, progress messages, cancellation | No (worker messaging) |
 | `ui/` | React components, theme, accessibility | No |
 
-**Worker protocol** (every message carries `requestId`)
+**Worker protocol.** Every operation request and its corresponding response carry `requestId`. The initialization handshake is the explicit exception: `init` and `ready` carry `workerId` only and do not carry `requestId`.
 
 ```ts
 type ToWorker =
