@@ -36,7 +36,6 @@ inclusion: always
 │   │   ├── rangeGhost.ts
 │   │   ├── imposterCell.ts
 │   │   ├── truncation.ts
-│   │   ├── rules.ts          # Broken Rule: static checks + fast-check search
 │   │   └── index.ts          # runs all detectors, sorts findings deterministically
 │   ├── worker/
 │   │   ├── analyze.worker.ts # imported with ?worker&inline; self-contained, posts { kind: 'ready' }
@@ -48,7 +47,6 @@ inclusion: always
 │       ├── FindingList.tsx
 │       ├── FindingCard.tsx
 │       ├── FixPreview.tsx
-│       ├── RuleEditor.tsx
 │       ├── SourceCompare.tsx
 │       └── theme.css
 ├── bench/
