@@ -30,7 +30,7 @@ EXORCELL is a static single-page app. At startup it creates the analysis Web Wor
 | `worker/` | Orchestration, progress messages, cancellation | No (worker messaging) |
 | `ui/` | React components, theme, accessibility | No |
 
-**Worker protocol** (every message carries `requestId`)
+**Worker protocol** (every work message carries `requestId`; the `init` → `ready` handshake is the only exception and carries `workerId` instead)
 
 ```ts
 type ToWorker =
@@ -304,12 +304,12 @@ Build an overlay model (copy-on-write map over the original), apply `suggestedFi
 The property is defined in terms of the **independent oracle** (see below). Every sub-property is a universally quantified claim over inputs in the stated domain; the fast-check generator supplies them.
 
 - **Core domain** (BigInt oracle, closed-form): for any finite `x` with `|x| < 1e15` and integer `n` in `[-15, 15]`, `ROUND(x, n)` equals the oracle output. The oracle is applied to the 15-sig-digit normalisation of `x`, not to the raw double.
-- **Extreme positive n** (tiny x, n > 15): for any finite `x` with `|x| < 1e15` and any integer `n > 15`, the result is either a finite non-negative Number (when the rounded value is representable) or `0` (when all 15 significant digits fall below the rounding position, i.e. `shift ≤ -16`), and is never `NaN`, `Infinity` or `-0`. Specifically: `ROUND(1E-20,16)=0` (shift=−18, Case B); `ROUND(1.2345678901234567E-300,309)=1.23456789E-300` (shift=−5, Case D — the oracle verifies this; the floating-point algorithm cannot).
+- **Extreme positive n** (tiny x, n > 15): for any finite `x` with `|x| < 1e15` and any integer `n > 15`, the result is either a finite Number whose sign equals the sign of `x` (when the rounded value is representable) or `0` (when all 15 significant digits fall below the rounding position, i.e. `shift ≤ -16`), and is never `NaN`, `Infinity` or `-0`. Negative inputs give negative results in this range (for example `ROUND(-1E-320,330)≈-1E-320`); a property that requires a non-negative result here is wrong. Specifically: `ROUND(1E-20,16)=0` (shift=−18, Case B); `ROUND(1.2345678901234567E-300,309)=1.23456789E-300` (shift=−5, Case D — the oracle verifies this; the floating-point algorithm cannot).
 - **Extreme negative n** (large x, n < -15): for any finite `x` and any integer `n < -15` where `|x| ≥ 1e15` does not apply (i.e. guard Step 2 is not taken): the result is either a finite Number (when the rounded value fits in IEEE 754), `#NUM!` (when it overflows), or `0` (when x is negligible relative to `10^|n|`). Specifically: `ROUND(1E+300,-16)=1E+300` (shift=270, Case A); `ROUND(1.7E+308,-308)=#NUM!` (k=2 overflows; must be `#NUM!`, never `x`).
 - **Large-integer guard**: for any finite `x` with `|x| ≥ 1e15` and `n ≥ 0`, result equals `x` unchanged. This is the only case where returning `x` is correct.
 - **Safety invariant** (all finite `x`, all integer `n`): result is always a finite Number, `0`, or `#NUM!`. Never `NaN`, never `-0`, never `Infinity`, never `x` returned as a fallback for overflow.
 - **`#NUM!` propagation**: `#NUM!` from ROUND is an Excel error and propagates through dependent cells exactly like `#DIV/0!` or `#VALUE!`.
-- **Subnormal results**: when the rounded value is a valid positive subnormal (e.g. `ROUND(5E-324,324)=5E-324`, `ROUND(1E-320,330)≈1E-320`), the result is non-zero; the string conversion in Step 7 produces the correct subnormal.
+- **Subnormal results**: when the rounded value is a valid subnormal of either sign (e.g. `ROUND(5E-324,324)=5E-324`, `ROUND(1E-320,330)≈1E-320`, `ROUND(-1E-320,330)≈-1E-320`), the result is non-zero and keeps the sign of `x`; the string conversion in Step 7 produces the correct subnormal.
 - **15-significant-digit tie normalization**: exact binary64 inputs whose 15-digit normalization is exactly halfway between two decimal coefficients use the ECMAScript `toPrecision` tie rule (choose the larger coefficient for the positive magnitude). Required regressions: `ROUND(1234567890123445,-1)=1234567890123450` and `ROUND(1000000000000005,-1)=1000000000000010`.
 - All required test cases in `tech.md` pass, including all counterexample and tie-normalization cases.
 

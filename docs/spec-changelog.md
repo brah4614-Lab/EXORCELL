@@ -1,5 +1,14 @@
 # Spec changelog
 
+## r2.6.1 (2026-12-01): documentation fixes from the 2026-12-01 audit (no design change)
+
+| # | Issue in r2.6 | Change in r2.6.1 | Files |
+|---|---|---|---|
+| P1 | Property 17 ("Extreme positive n") required a non-negative result, contradicting the required case `ROUND(-1E-320,330)≈-1E-320` | Result must keep the sign of `x` (or be `0`), never `-0`; the negative subnormal case is named in the property and in "Subnormal results" | design.md Property 17 |
+| P2 | Worker protocol heading said every message carries `requestId`, but `init`/`ready` carry `workerId` | Heading states the handshake exception explicitly | design.md |
+| P1 | Status records and the r2.6 spec README still showed the file transfer as incomplete | New `docs/STATUS-2026-12-01.md` records the verified 9/9 transfer at `84ba627`; the 2026-11-30 status is marked historical; the spec README checklist is updated | docs/STATUS-2026-12-01.md, docs/STATUS-2026-11-30.md, docs/specifications/r2.6/README.md |
+| P2 | The guide warned against the old spec-review message for Kiro but still contained it | Old message removed; one current implementation message kept, usable only after owner approval | دليل-الحزمة.md |
+
 ## r2.6 (2026-11-30): independent ROUND oracle and corrected subnormal derivations
 
 Source: audit of the uploaded r2.5 workspace and execution of its three audit scripts under Node.js v22.16.0.

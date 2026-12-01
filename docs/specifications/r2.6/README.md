@@ -1,6 +1,6 @@
 # EXORCELL r2.6 specification candidate
 
-**Status:** Candidate only — not owner-approved and not implementation authorization.  
+**Status:** Candidate (r2.6.1 documentation fixes applied) — transfer complete and verified; awaiting owner approval. Not implementation authorization. Current status: `docs/STATUS-2026-12-01.md`.  
 **Source package SHA-256:** `cb62fea098888816dfe3bef6289592ef732ee51d6c5440269bc99d797274c45c`  
 **Source archive:** 9 Markdown files; ZIP CRC/integrity verified locally on 2026-11-30.
 
@@ -23,7 +23,7 @@ The r2.6 archive contains:
 - [x] r2.6 technical steering transferred to this candidate branch.
 - [x] Independent audit report transferred to `docs/audits/r2.6-audit-report.md`.
 - [x] Independent ROUND audit oracle transferred to `docs/audits/r2.6-audit-oracle.mjs`.
-- [ ] Remaining eight package files to be transferred and verified.
+- [x] Remaining eight package files transferred; all nine blob hashes verified at commit `84ba627` (2026-12-01).
 - [ ] Owner review and explicit approval of r2.6.
 - [ ] Only after approval: implementation-readiness review.
 
