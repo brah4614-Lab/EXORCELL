@@ -44,11 +44,11 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 
 #### Acceptance Criteria
 
-1. AFTER the application reports "ready" (all page scripts loaded AND the worker has posted `{ kind: 'ready' }`) THEN EXORCELL SHALL make zero network requests, including same-origin requests, during import, analysis, comparison, rule search, preview, export, replica loading, cancellation, and re-analysis in a recreated worker.
+1. AFTER the application reports "ready" (all page scripts loaded AND the worker has posted `{ kind: 'ready' }`) THEN EXORCELL SHALL make zero network requests, including same-origin requests, during import, analysis, comparison, preview, export, replica loading, cancellation, and re-analysis in a recreated worker.
 2. THE production build SHALL ship the Content Security Policy defined in `.kiro/steering/tech.md`, including `connect-src 'none'`, and SHALL load no remote fonts, scripts or assets.
 3. THE interface SHALL display a visible "Processed locally: nothing uploaded" statement.
 4. THE application SHALL NOT store workbook contents in localStorage, IndexedDB or cookies.
-5. A Playwright test running against the production build SHALL record every network request from "ready" through **each** of these flows, and SHALL fail if any request is recorded: (a) import and analysis of a user file; (b) loading each replica; (c) source CSV comparison; (d) fix preview; (e) JSON and Markdown export and replica download; (f) a rule search, if Broken Rule ships; (g) cancelling a running analysis and analyzing again; (h) a worker start-up failure followed by Retry (simulated by patching `URL.createObjectURL` to throw on the first call via `page.addInitScript`, then verifying the app shows the failure reason and Retry button, Retry produces a working worker, the blocked fallback creates no network request, and zero network requests occur throughout).
+5. A Playwright test running against the production build SHALL record every network request from "ready" through **each** of these flows, and SHALL fail if any request is recorded: (a) import and analysis of a user file; (b) loading each enabled replica; (c) source CSV comparison; (d) fix preview; (e) JSON and Markdown export and replica download; (f) cancelling a running analysis and analyzing again; (g) a worker start-up failure followed by Retry (simulated by patching `URL.createObjectURL` to throw on the first call via `page.addInitScript`, then verifying the app shows the failure reason and Retry button, Retry produces a working worker, the blocked fallback creates no network request, and zero network requests occur throughout).
 
 ### Requirement 3: Workbook view
 
@@ -106,18 +106,9 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 10. IF no key has `missing > 0` (key comparison) or the counts are equal (count-only) THEN EXORCELL SHALL show "no loss detected" (stating which method was used) and report no truncation finding.
 11. WITHOUT a key comparison AND a same-scope confirmation, EXORCELL SHALL NOT describe records as confirmed missing.
 
-### Requirement 7: Broken Rule detector
+### Requirement 7 — RETIRED (reserved identifier)
 
-**User Story:** As a model owner, I want to state rules my spreadsheet must always obey and have the tool hunt for inputs that break them, so that hidden logic errors surface before someone relies on the model.
-
-#### Acceptance Criteria
-
-1. THE rule editor SHALL support three rule types: **Bounds** (every cell in a range lies within [min, max]), **Equals** (a target cell equals an expression over other cells, within a tolerance), and **Monotonic** (a target cell does not decrease when an input cell increases, all else fixed).
-2. WHEN a Bounds or Equals rule is evaluated on the current values and fails THEN EXORCELL SHALL report a Broken Rule finding with confidence `CONFIRMED` and the failing cells and values.
-3. WHEN the user declares input cells with numeric ranges and runs a search THEN EXORCELL SHALL use fast-check with a recorded seed to generate input values, recompute the dependent cells with the evaluator, and check the rule.
-4. IF the search finds a violation THEN EXORCELL SHALL report a Broken Rule finding with confidence `CONFIRMED` containing the shrunk (minimal) counterexample inputs, the resulting values, and the seed needed to reproduce it.
-5. IF any formula in the rule's evaluated dependency path is unsupported THEN EXORCELL SHALL refuse the search and state which cells and functions are unsupported. Unsupported nodes exclusively inside untaken lazy `IF` branches SHALL NOT block the search.
-6. THE search SHALL stop after a configurable number of runs (default 500) and report "no counterexample found in N runs", never "rule proven".
+The former Broken Rule detector requirement was removed from the approved MVP scope by the project owner on 2026-12-01. Requirement identifier 7 is intentionally reserved and later requirement numbers remain unchanged to preserve traceability.
 
 ### Requirement 8: Findings report
 
@@ -140,7 +131,6 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 1. WHEN a finding has a suggested fix THEN EXORCELL SHALL offer an "Exorcise (preview)" action showing the cell's current and proposed formula and, where evaluable, the before/after values of affected cells.
 2. Previewing a fix SHALL NOT modify the original file or the original workbook model. In every build, the model SHALL expose only read methods (no `Map`, `Set` or mutable array reachable by callers) and its cell objects SHALL be frozen. A test SHALL attempt to mutate the model through every public path (assigning properties, calling any reachable `set`/`delete`/`clear`/`push`, modifying returned collections) and SHALL verify that the original model is unchanged.
 3. WHEN a fix is previewed THEN re-running the same detector on the preview model SHALL report no finding for that cell.
-4. (Stretch) WHEN the user requests it THEN EXORCELL SHALL download a separate copy of the workbook with the selected fixes applied, named `<original>-exorcised.xlsx`.
 
 ### Requirement 10: Benchmark and measured accuracy
 
@@ -186,7 +176,7 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 
 1. Analysis SHALL run in a Web Worker, and the UI SHALL show progress and remain interactive.
 2. FOR a workbook with up to 300,000 non-empty cells, detectors 1–3 SHOULD complete within 10 seconds on a typical laptop.
-3. THE user SHALL be able to cancel any running analysis or rule search at any time. Cancellation SHALL terminate the worker immediately via `worker.terminate()` and start a fresh **inline** worker (created from code in the main bundle, without any network request), regardless of whether the worker is busy. New work SHALL be sent only after the new worker posts `{ kind: 'ready' }`. Cancellation SHALL remain immediate; no cancel message is sent to the worker (a synchronous computation cannot process incoming messages).
+3. THE user SHALL be able to cancel any running analysis at any time. Cancellation SHALL terminate the worker immediately via `worker.terminate()` and start a fresh **inline** worker (created from code in the main bundle, without any network request), regardless of whether the worker is busy. New work SHALL be sent only after the new worker posts `{ kind: 'ready' }`. Cancellation SHALL remain immediate; no cancel message is sent to the worker (a synchronous computation cannot process incoming messages).
 4. EVERY worker request SHALL carry a `requestId`. Results whose `requestId` does not match the latest request SHALL be discarded. Any message whose `workerId` does not match the current worker instance SHALL also be discarded.
 5. Each worker instance SHALL receive a `workerId` in an `init` message and SHALL answer `ready` with that `workerId`. A `ready` carrying any other `workerId` SHALL be ignored, and no request SHALL be sent before the current worker is ready.
 6. IF the worker raises `error` or `messageerror` **before** `ready`, OR `ready` does not arrive within 10 seconds, THEN EXORCELL SHALL retry once automatically and, if that fails, SHALL show a visible failure state with the reason and a Retry button, and SHALL NOT wait indefinitely.
@@ -202,7 +192,7 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 2. IF a cell's formula, or any cell it depends on along the evaluated recompute path, reaches an unsupported construct (unknown function, array formula, defined name, external link, cycle) THEN its evaluated result SHALL be `Unsupported(reason)`, and dependent results SHALL also be `Unsupported` unless the dependency occurs exclusively in an untaken lazy `IF` branch.
 3. EXORCELL SHALL NOT display an `Unsupported` result as a number, and SHALL show the reason instead.
 4. WHEN a workbook is imported THEN EXORCELL SHALL compare the evaluator's output with the cached values of supported formula cells, and SHALL show the agreement rate in a diagnostics panel.
-5. IF the agreement rate on a sheet is below 99% THEN EXORCELL SHALL mark impact numbers and rule searches on that sheet as "low confidence".
+5. IF the agreement rate on a sheet is below 99% THEN EXORCELL SHALL mark impact numbers on that sheet as "low confidence".
 6. `IF` SHALL evaluate lazily (only the chosen branch), `IFERROR` SHALL catch only Excel errors and SHALL NOT turn `Unsupported` into its fallback, and `ROUND` SHALL implement the BigInt decimal coefficient algorithm defined in `.kiro/steering/tech.md`: it normalises `x` to 15 significant digits using the ECMAScript `toPrecision` tie rule (nearest coefficient; exact ties choose the larger coefficient for the positive magnitude), extracts the integer coefficient `M` and exponent `E`, computes `shift = E + n`, performs the rounding split entirely in BigInt (Cases A–D), then converts the rounded coefficient to a Number using the exact decimal scientific-notation string in `tech.md` and `Number(numStr)` — never by multiplying `Number(k) * Math.pow(10, -n)`, which underflows to zero when `n` is large and positive. The result is `#NUM!` if `Number(numStr)` is not finite. If the decimal rounding coefficient is exactly zero, preserve signed zero (`sign < 0 ? -0 : +0`). If a non-zero decimal result converts to either zero or a non-zero binary64 subnormal (`0 < abs(Number(numStr)) < 2.22507385850721E-308`), return positive zero at the worksheet boundary, regardless of input sign. Only normal finite non-zero results return `sign × Number(numStr)`. Returning `x` unchanged on any overflow condition is not permitted. All required test cases in tech.md, including `ROUND(1.2345678901234567E-300,309)=1.23456789E-300`, `ROUND(1.7E+308,-308)=#NUM!`, `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, and `ROUND(-1E-320,330)=0`, `ROUND(2.22507385850721E-308,308)=0` (non-zero decimal result converts to a subnormal and is flushed to positive zero), `ROUND(1234567890123445,-1)=1234567890123450`, and `ROUND(1000000000000005,-1)=1000000000000010`, SHALL pass. Before evaluating worksheet values, EXORCELL SHALL canonicalize non-zero finite numeric values with `0 < abs(x) < 2.22507385850721E-308` to positive zero. This canonicalization SHALL apply to imported values and computed formula results. EXORCELL SHALL preserve the IEEE negative-zero sign when present; negative zero is distinct from subnormal underflow. The independent oracle SHALL decode binary64 inputs to exact rationals and perform 15-digit normalization using BigInt quotient/remainder arithmetic; it SHALL NOT call `toPrecision` or `toExponential`.
 
 ### Requirement 15: Reproducible build
@@ -212,5 +202,5 @@ This MVP targets the Kiroween 2026 hackathon (Frankenstein category). Scope is d
 #### Acceptance Criteria
 
 1. ALL dependencies SHALL be pinned to exact versions, and `package-lock.json` SHALL be committed with integrity hashes.
-2. `docs/dependencies.md` SHALL list every **runtime dependency** (any package bundled into the production build) with its version and license. Dev-only dependencies (Vitest, Playwright, TypeScript, the Vite build toolchain) are excluded unless they are also used in the production bundle. `fast-check` counts as a runtime dependency if Broken Rule ships in the production build. The file SHALL be updated whenever a dependency is added, removed, or version-bumped; the implemented Kiro hook on `package.json`/`package-lock.json` save SHALL remind the developer to update it.
+2. `docs/dependencies.md` SHALL list every **runtime dependency** (any package bundled into the production build) with its version and license. Dev-only dependencies (Vitest, Playwright, TypeScript, the Vite build toolchain) are excluded unless they are also used in the production bundle. `fast-check` SHALL remain a development-only property-testing dependency and SHALL NOT be bundled into the production build. The file SHALL be updated whenever a dependency is added, removed, or version-bumped; the implemented Kiro hook on `package.json`/`package-lock.json` save SHALL remind the developer to update it.
 3. A clean `npm ci && npm run build && npm test` SHALL succeed on the submitted commit.
