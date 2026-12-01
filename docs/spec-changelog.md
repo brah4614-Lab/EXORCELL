@@ -10,7 +10,7 @@
 - Kept `fast-check` as a development-only property-testing dependency; it must not be imported by runtime code or bundled into production.
 - Reset the implementation calendar to Dec 1–4, 2026. Added a hard XLSX Stage-A adversarial security-gate checkpoint for Dec 2, 23:59 Riyadh. If it fails, XLSX import remains disabled; no security reduction or unsupported-use claim is permitted.
 - Added `docs/kiro-usage.md` as the factual log for every Kiro IDE session and `docs/KIRO-START-TASK-1.md` as the approved task-1-only kickoff prompt.
-- The approved baseline is to be preserved on a dedicated snapshot branch, with implementation isolated on a separate branch. No merge to `main` has been made.
+- The approved baseline is preserved on `baseline/r2.7-approved-2026-12-01` at commit `1859d9f57456ffcb508b9d269a1b3684871afbaa`; implementation is isolated on `implementation/mvp-2026-12-01`, created from that same commit. No merge to `main` has been made.
 
 
 ## 2026-12-01 review-maintenance follow-up
