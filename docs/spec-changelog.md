@@ -1,5 +1,18 @@
 # Specification changelog
 
+## 2026-12-01 — owner approval, scope freeze and four-day execution plan
+
+- The project owner approved r2.7 as the implementation baseline on 2026-12-01. This approval is specification-only; no merge to `main`, deployment, publication, repository-visibility change or Devpost submission is authorized.
+- The approved MVP scope is exactly three detectors: Range Ghost, Imposter Cell and Truncation Wraith.
+- Removed the former Requirement 7 / Property 9 / Broken Rule feature, including `searchRule`, `rules.ts`, `RuleEditor.tsx`, the related detector/UI/icon, benchmark cases and rule-search E2E flow. Requirement 7 and Property 9 identifiers are reserved rather than reused; later IDs remain unchanged for traceability.
+- Removed the former Requirement 9.4 patched-workbook download stretch feature and its design/task references. The non-destructive fix preview remains in scope.
+- Removed former implementation task 19 (Broken Rule) and task 22 (patched-copy download). To keep the active task list contiguous, former tasks 20–21 and 23–29 were renumbered to 19–20 and 21–27, respectively.
+- Kept `fast-check` as a development-only property-testing dependency; it must not be imported by runtime code or bundled into production.
+- Reset the implementation calendar to Dec 1–4, 2026. Added a hard XLSX Stage-A adversarial security-gate checkpoint for Dec 2, 23:59 Riyadh. If it fails, XLSX import remains disabled; no security reduction or unsupported-use claim is permitted.
+- Added `docs/kiro-usage.md` as the factual log for every Kiro IDE session and `docs/KIRO-START-TASK-1.md` as the approved task-1-only kickoff prompt.
+- The approved baseline is to be preserved on a dedicated snapshot branch, with implementation isolated on a separate branch. No merge to `main` has been made.
+
+
 ## 2026-12-01 review-maintenance follow-up
 
 - Clarified the Worker protocol summary in `.kiro/specs/exorcell-mvp/design.md`: operation messages carry `requestId`; the `init`/`ready` handshake carries `workerId` only.
