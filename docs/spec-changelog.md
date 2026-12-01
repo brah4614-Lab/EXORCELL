@@ -1,5 +1,12 @@
 # Specification changelog
 
+## 2026-12-01 review-maintenance follow-up
+
+- Clarified the Worker protocol summary in `.kiro/specs/exorcell-mvp/design.md`: operation messages carry `requestId`; the `init`/`ready` handshake carries `workerId` only.
+- Retired the obsolete r2.2 `SPECIFICATION-ONLY REVIEW` prompt from `دليل-الحزمة.md`; retained a concise notice that no implementation prompt is approved yet.
+- Added `docs/STATUS-2026-12-01.md` as the current repository, transfer, and approval-gate record. The earlier `docs/STATUS-2026-11-30.md` remains an immutable historical snapshot and is explicitly marked as superseded.
+
+
 ## r2.7 (2026-11-30): independent engineering review corrections
 
 Additional corrections EXR-007/008: preserve exact IEEE negative zero independently from non-zero subnormal values; ensure every ROUND early exit and oracle branch preserves the sign; add explicit signed-zero regressions. EXR-009 clarifies signed-zero versus final binary64 underflow outcomes and removes a non-negative-result wording contradiction. EXR-010 closes a remaining gap: non-zero decimal results that convert to a non-zero binary64 subnormal must also flush to positive worksheet zero, not retain a negative subnormal sign.
