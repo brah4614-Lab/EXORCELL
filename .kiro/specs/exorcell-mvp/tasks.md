@@ -117,7 +117,7 @@ Rules for this plan:
   - [ ] 17.2 Property 12
   - _Requirements: 9.1–9.3_
 
-## Day 4 — Friday, Dec 4: final validation, documentation and owner-gated release decisions
+### Day 3 milestone — benchmark, Thursday Dec 3
 
 - [ ] 18. Benchmark for the three shipped detectors
   - [ ] 18.1 Seeded generator with ground truth for detectors 1–3
