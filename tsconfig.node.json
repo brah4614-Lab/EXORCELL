@@ -8,6 +8,7 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
+    "types": ["node"],
 
     /* skipLibCheck: external declaration files in vite, rolldown, and
        @rolldown/pluginutils require @types/node to fully type-check their own

@@ -10,13 +10,10 @@ This file records all direct dependencies: version, license, source, and integri
 
 These are the packages listed under `dependencies` in `package.json`. Being listed as a runtime dependency means the package is installed and available, not that it is currently imported by the application build.
 
-**Currently included in the Task 1 application bundle:**
-- `react` and `react-dom` are imported by `src/main.tsx` and `src/App.tsx` and are present in the production bundle.
-
-**Declared but not yet imported by the Task 1 scaffold:**
-- `xlsx` (`SheetJS`) and `@zip.js/zip.js` are declared as runtime dependencies but are not imported by any source file in the current scaffold. They are therefore not included in the Task 1 production bundle. They will be imported when the import pipeline is implemented in later tasks (Tasks 5–6 per the approved plan).
-
-The production analysis Worker is not implemented in Task 1; only an isolated Vite 8.4.0 `?worker&inline` fixture was built and inspected to confirm Blob URL embedding behaviour.
+**Included in the production bundle (implementation on branch `claude/mvp`):**
+- `react`, `react-dom`: the UI (`src/main.tsx`, `src/ui/`).
+- `xlsx` (SheetJS): imported only by the analysis worker (`src/worker/analyze.worker.ts`), which is inlined into the main bundle with `?worker&inline`. It reads workbooks only after the Stage-A gate passes and writes the in-browser replicas.
+- `@zip.js/zip.js`: imported by `src/io/guards.ts` from `@zip.js/zip.js/lib/zip-core-native.js` (native core, `useWebWorkers: false`), so no WASM or nested worker asset is used.
 
 ### react `18.3.1`
 - **License:** MIT
@@ -76,6 +73,11 @@ These are used for type-checking, testing, and building only. They are absent fr
 - **License:** MIT
 - **Source:** npm registry (DefinitelyTyped)
 - **Notes:** TypeScript type definitions for React DOM 18.
+
+### @types/node `24.19.4`
+- **License:** MIT
+- **Source:** npm registry (DefinitelyTyped); depends on `undici-types` `7.24.6` (MIT).
+- **Notes:** **Dev-only** Node type definitions for `tsconfig.node.json` (Vite/Playwright configs, `scripts/`, `bench/`). `tsconfig.json` restricts browser code to `vite/client` types. Added 2026-12-02 by Claude; the lockfile change was limited to these two entries.
 
 ### vitest `5.1.2`
 - **License:** MIT
