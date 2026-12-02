@@ -32,7 +32,7 @@ These are architectural requirements and design goals; they are not yet claims a
 | Architecture | Defined for the current MVP |
 | Task 1: scaffold and toolchain | Established — `package.json`, Vite 8.4.0 config, TypeScript, React scaffold, four Kiro hooks |
 | Application source code | Not yet implemented — detectors, Worker, XLSX import, and UI are Task 2 and later |
-| Automated application tests | No application test files yet — `--passWithNoTests` is not application test coverage |
+| Automated application tests | Guard-script regression tests only (`tests/scripts/`); no application tests yet |
 | Playwright E2E | Not run — not applicable until application is implemented |
 | Runtime browser network silence | Not verified — deferred to Task 12 |
 | Deployment | Not deployed |

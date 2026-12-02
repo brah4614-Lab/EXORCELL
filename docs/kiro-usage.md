@@ -209,3 +209,18 @@ A third correction pass applied 2026-12-02 per owner instruction. HEAD before th
 - Playwright E2E: NOT RUN
 - Runtime browser network silence: NOT VERIFIED — deferred to Task 12
 - `/hooks`: NOT INVOKABLE by agent; discovery and trigger execution NOT OBSERVED
+
+#### Correction commit — Task 1 C4 (Claude, not a Kiro session)
+
+**Author:** Claude (Anthropic), acting under the owner's 2026-12-02 autonomous engineering directive. This pass was **not** performed by Kiro and is recorded here only to keep the Task 1 history complete. HEAD before this commit: `bb3da37b2eec58baebd27512ad78ef94b871d031`.
+
+**Changes:**
+- `scripts/kiro-hooks/check-network-csp.sh`:
+  - XML namespace allowlist now uses bash literal string replacement of the exact quoted token (`"ns"`, `'ns'`, `` `ns` ``). The previous `sed` pattern treated `.` as a regex wildcard, so a near-miss host such as `http://wwwXw3Xorg/2000/svg` was silently allowed.
+  - The symlink `find` scan now fails closed on any non-zero exit (previously `2>/dev/null || true`).
+  - `srcset` values are inspected when quoted or unquoted (including protocol-relative candidates); `data-srcset` is excluded.
+  - Meta-refresh detection accepts quoted, single-quoted and unquoted `http-equiv`/`content` values in any attribute order; `\r` is included when flattening.
+- `tests/scripts/checkNetworkCsp.test.ts`: 21 focused regression cases that run the real guard against isolated `REPO_ROOT` trees. Five of them fail on the C3 script and all pass on C4. The unreadable-subdirectory case is skipped when the test runs as root (permissions do not apply to root); it was verified separately as an unprivileged user (`find` exit 1 → `SCAN ERROR`, exit 1).
+- `README.md`: tests row updated.
+
+**Validation:** `npx vitest run tests/scripts` → 20 passed, 1 skipped (root). Guard on the working tree → PASS.

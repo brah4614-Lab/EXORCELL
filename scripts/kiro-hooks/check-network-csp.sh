@@ -93,8 +93,14 @@ elif [ ! -r "$INDEX_HTML" ]; then
 fi
 
 # Detect symlinked source files (symlinks are suspect — they may point outside src/)
-_symlinks=$(find "$SRC_DIR" -type l 2>/dev/null) || true
-if [ -n "$_symlinks" ]; then
+# Any non-zero find exit (unreadable subdirectory, I/O error) fails closed.
+_symlinks="" _find_exit=0
+_symlinks=$(find "$SRC_DIR" -type l 2>&1) || _find_exit=$?
+if [ "$_find_exit" -ne 0 ]; then
+  echo "SCAN ERROR [symlink scan]: find exited with code $_find_exit"
+  echo "$_symlinks"
+  FAIL=1; PRE_PASS=0
+elif [ -n "$_symlinks" ]; then
   echo "FAIL: symlinked files found in src/ — symlinks are not permitted in runtime source:"
   echo "$_symlinks"
   FAIL=1; PRE_PASS=0
@@ -181,19 +187,13 @@ elif [ "$_raw_url_exit" -eq 0 ] && [ -n "$_raw_url_out" ]; then
   # Lines with URLs found — apply allowlist token removal.
   _filtered="$_raw_url_out"
   for _ns in "${_NS_ALLOWLIST[@]}"; do
-    # Strip the exact token in double-quotes, then single-quotes.
-    # sed -e removes "token" then 'token'. Only exact matches are removed;
-    # a prefix, suffix, or additional URL on the same line survives.
-    _sed_exit=0
-    _filtered=$(echo "$_filtered" \
-      | sed -e "s|\"${_ns}\"|__NS_REMOVED__|g" \
-            -e "s|'${_ns}'|__NS_REMOVED__|g" 2>&1) \
-      || _sed_exit=$?
-    if [ "$_sed_exit" -ne 0 ]; then
-      echo "SCAN ERROR [namespace filter sed]: sed exited with $_sed_exit"
-      FAIL=1; SRC_PASS=0
-      break
-    fi
+    # Strip only the exact quoted token ("ns", 'ns' or `ns`) using bash literal
+    # string replacement (quoted patterns are matched literally, never as a
+    # regex or glob: '.' in the namespace is not a wildcard). A prefix, suffix,
+    # near-miss host or any additional URL on the same line survives.
+    _filtered="${_filtered//"\"${_ns}\""/__NS_REMOVED__}"
+    _filtered="${_filtered//"'${_ns}'"/__NS_REMOVED__}"
+    _filtered="${_filtered//"\`${_ns}\`"/__NS_REMOVED__}"
   done
   # Re-check for any surviving http(s):// (case-insensitive) in the filtered output.
   _residual="" _res_exit=0
@@ -235,7 +235,7 @@ fi
 # 2b. Flatten index.html (collapse newlines) for multi-line attribute scanning.
 # This catches attributes split across lines.
 _flat_html="" _flat_exit=0
-_flat_html=$(tr -s ' \t\n' ' ' < "$INDEX_HTML" 2>&1) || _flat_exit=$?
+_flat_html=$(tr -s ' \t\r\n' ' ' < "$INDEX_HTML" 2>&1) || _flat_exit=$?
 if [ "$_flat_exit" -ne 0 ]; then
   echo "SCAN ERROR [flatten index.html]: tr exited with $_flat_exit"
   FAIL=1; HTML_PASS=0
@@ -292,7 +292,8 @@ if [ "$HTML_PASS" -eq 1 ] || [ -n "$_flat_html" ]; then
   # 2d. srcset: inspect every candidate URL in srcset attribute values.
   # Flatten: collect all srcset="..." values, split by comma, check each candidate.
   # Detects: http://, https://, protocol-relative (//host) in any candidate.
-  _SRCSET_VAL_PAT='srcset\s*=\s*["\'"'"'][^"'"'"']*["\'"'"']'
+  # Quoted ("..." or '...') and unquoted values; data-srcset is excluded.
+  _SRCSET_VAL_PAT='(?<![a-z0-9_-])srcset\s*=\s*(?:"[^"]*"|'"'"'[^'"'"']*'"'"'|[^\s"'"'"'>]+)'
   _srcset_raw="" _srcset_exit=0
   _srcset_raw=$(echo "$_flat_html" | grep -iPo "$_SRCSET_VAL_PAT" 2>&1) || _srcset_exit=$?
   if [ "$_srcset_exit" -gt 1 ]; then
@@ -316,7 +317,9 @@ if [ "$HTML_PASS" -eq 1 ] || [ -n "$_flat_html" ]; then
   # Covers: http://, https://, protocol-relative, and HTML-encoded schemes
   # (e.g., https&#58;// or https&#x3A;//).
   # This is a static check of root index.html only.
-  _META_REFRESH_PAT='<\s*meta\s[^>]*http-equiv\s*=\s*["\'"'"']\s*refresh\s*["\'"'"'][^>]*>'
+  # http-equiv value may be double-quoted, single-quoted or unquoted, in any
+  # attribute order; content= may likewise be quoted or unquoted.
+  _META_REFRESH_PAT='<\s*meta\b[^>]*(?<![a-z0-9_-])http-equiv\s*=\s*(?:"\s*refresh\s*"|'"'"'\s*refresh\s*'"'"'|refresh(?=[\s/>]))[^>]*>'
   _SCHEME_PAT='(https?://|//[^/]|https?&#[x0-9][^;]*;)'
 
   _meta_raw="" _meta_exit=0
@@ -327,7 +330,7 @@ if [ "$HTML_PASS" -eq 1 ] || [ -n "$_flat_html" ]; then
   elif [ "$_meta_exit" -eq 0 ] && [ -n "$_meta_raw" ]; then
     # Found meta refresh tags — check their content= values for external URLs
     _meta_ext="" _meta_ext_exit=0
-    _meta_ext=$(echo "$_meta_raw" | grep -iPo 'content\s*=\s*["\'"'"'][^"'"'"']*["\'"'"']' 2>&1) \
+    _meta_ext=$(echo "$_meta_raw" | grep -iPo '(?<![a-z0-9_-])content\s*=\s*(?:"[^"]*"|'"'"'[^'"'"']*'"'"'|[^\s"'"'"'>]+)' 2>&1) \
       || _meta_ext_exit=$?
     if [ "$_meta_ext_exit" -gt 1 ]; then
       echo "SCAN ERROR [meta refresh content extract]: grep exited $_meta_ext_exit"
