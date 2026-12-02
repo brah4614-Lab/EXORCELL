@@ -1,0 +1,1 @@
+{ "version": "v1", "hooks": [ { "name": "dependency-docs-reminder", "trigger": "PostFileSave", "matcher": "(^|/)(package\\.json|package-lock\\.json)$", "action": { "type": "command", "command": "echo 'REMINDER: Update docs/dependencies.md and verify licenses for every dependency added, removed, or version-bumped.'" }, "timeout": 10, "enabled": true } ] }

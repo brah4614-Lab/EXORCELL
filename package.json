@@ -1,0 +1,32 @@
+{
+  "name": "exorcell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test",
+    "bench": "tsx bench/run.ts",
+    "replicas": "tsx scripts/makeReplicas.ts"
+  },
+  "dependencies": {
+    "@zip.js/zip.js": "2.25.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/react": "18.3.17",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "6.3.0",
+    "fast-check": "3.23.2",
+    "typescript": "5.7.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -18,9 +18,9 @@ Rules for this plan:
 ## Day 1 — Tuesday, Dec 1: scaffold, core foundations and XLSX gate implementation
 
 - [ ] 1. Scaffold the project
-  - Vite **5.x** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest; `fast-check` as a **dev-only** property-testing dependency; Playwright
+  - Vite **8.4.0** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest **5.1.2**; `fast-check` as a **dev-only** property-testing dependency; Playwright
   - SheetJS from the official CDN tarball, **pinned to an exact version**; ZIP validation candidate `@zip.js/zip.js@2.25.1` (BSD-3-Clause), subject to the strict integration and adversarial acceptance gates in `tech.md`; commit `package-lock.json`
-  - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; record dev-only test tools separately; Vite 5.x patch version listed), `docs/sources.md`, `docs/spec-changelog.md`; `docs/kiro-usage.md` is pre-created as the mandatory session log
+  - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; record dev-only test tools separately; Vite **8.4.0** version listed), `docs/sources.md`, `docs/spec-changelog.md`; `docs/kiro-usage.md` is pre-created as the mandatory session log
   - `.kiro/` committed, not in `.gitignore`
   - Production-only CSP meta tag exactly as in `tech.md` (including `connect-src 'none'`, `worker-src blob:`; do NOT add `data:` or `'unsafe-inline'` to `worker-src`)
   - Kiro hooks: (a) detector/core save → tests; (b) bench/detector save → `npm run bench`; (c) src/index.html save → network-API grep + CSP check; (d) package.json/package-lock.json save → reminder to update `docs/dependencies.md`
