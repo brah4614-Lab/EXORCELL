@@ -1,0 +1,83 @@
+// Tests that need the real SheetJS package. They run wherever `xlsx` is installed (CI);
+// they are skipped, never faked, where it is not.
+import { describe, it, expect } from 'vitest';
+import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
+import { buildPHEReplica, buildRRReplica, PHE_EXTRA_RECORDS, type SheetJsWriter } from '../../src/demo/replicas.ts';
+import { runDetectors } from '../../src/detectors/index.ts';
+import { compareSource } from '../../src/detectors/truncation.ts';
+import { parseCsv } from '../../src/io/sourceCsv.ts';
+import { previewFix } from '../../src/detectors/fixPreview.ts';
+import { calibrate } from '../../src/core/evaluator/calibration.ts';
+import { addr } from '../../src/core/a1.ts';
+
+let XLSX: (SheetJsLike & SheetJsWriter) | null = null;
+try {
+  XLSX = (await import('xlsx')) as unknown as SheetJsLike & SheetJsWriter;
+} catch {
+  XLSX = null;
+}
+const d = describe.skipIf(XLSX === null);
+
+d('SheetJS round trip through the full Stage-A gate', () => {
+  it('imports a SheetJS-written XLSX with formulas and cached values', async () => {
+    const x = XLSX!;
+    const ws = x.utils.aoa_to_sheet([['a', 'b'], [1, 2], [3, 4]]);
+    (ws as Record<string, unknown>).C2 = { t: 'n', v: 3, f: 'A2+B2' };
+    (ws as Record<string, unknown>)['!ref'] = 'A1:C3';
+    const wb = x.utils.book_new();
+    x.utils.book_append_sheet(wb, ws, 'Data');
+    const bytes = new Uint8Array(x.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+    const { model, stage } = await importWorkbook('rt.xlsx', bytes, x);
+    expect(stage.container).toBe('xlsx');
+    expect(model.sheet('Data')!.getCell(1, 2)).toMatchObject({ formula: 'A2+B2', value: 3 });
+  });
+});
+
+d('Reinhart–Rogoff-style replica (task 11.2)', () => {
+  it('Range Ghost HIGH with suggested range rows 30–49', async () => {
+    const bytes = buildRRReplica(XLSX!);
+    const { model } = await importWorkbook('rr.xlsx', bytes, XLSX!);
+    const findings = runDetectors(model);
+    const rg = findings.filter((f) => f.detector === 'range-ghost');
+    expect(rg).toHaveLength(1);
+    expect(rg[0]).toMatchObject({ confidence: 'HIGH', anchor: 'L51' });
+    expect(rg[0].evidence).toMatchObject({ rangeUsed: 'L30:L44', suggestedRange: 'L30:L49', excludedCount: 5 });
+    expect(rg[0].impact?.before).not.toBe(rg[0].impact?.after);
+    expect(previewFix(model, rg[0]).findingResolved).toBe(true);
+    const [cal] = calibrate(model, addr);
+    expect(cal.rate).toBe(1);
+  });
+  it('is deterministic', () => {
+    expect(Buffer.from(buildRRReplica(XLSX!)).equals(Buffer.from(buildRRReplica(XLSX!)))).toBe(true);
+  });
+});
+
+d('PHE-style replica (task 16.2)', () => {
+  it('HIGH without source; HIGH with keys but no scope; CONFIRMED with keys + scope', async () => {
+    const t0 = performance.now();
+    const { xls, csv } = buildPHEReplica(XLSX!);
+    const genMs = performance.now() - t0;
+    const t1 = performance.now();
+    const { model } = await importWorkbook('phe.xls', xls, XLSX!);
+    const importMs = performance.now() - t1;
+    console.log(`[measure] PHE replica generation ${genMs.toFixed(0)} ms, import ${importMs.toFixed(0)} ms (CI runner)`);
+    expect(model.container).toBe('xls');
+    const sheet = model.sheets()[0];
+    expect(sheet.lastRow + 1).toBe(65_536);
+
+    const limit = runDetectors(model).filter((f) => f.detector === 'truncation');
+    expect(limit).toHaveLength(1);
+    expect(limit[0]).toMatchObject({ confidence: 'HIGH', kind: 'limit-reached' });
+
+    const rows = parseCsv(csv);
+    const base = { sheet: sheet.name, csvRows: rows, hasHeader: true };
+    const noKeys = compareSource(model, { ...base, sameScopeConfirmed: true });
+    expect(noKeys.findings[0]).toMatchObject({ confidence: 'HIGH', kind: 'count-mismatch' });
+    const keysNoScope = compareSource(model, { ...base, sourceKeyColumn: 0, sheetKeyColumn: 0, sameScopeConfirmed: false });
+    expect(keysNoScope.findings[0].confidence).toBe('HIGH');
+    const confirmed = compareSource(model, { ...base, sourceKeyColumn: 0, sheetKeyColumn: 0, sameScopeConfirmed: true });
+    expect(confirmed.findings[0].confidence).toBe('CONFIRMED');
+    expect(confirmed.totalMissing).toBe(PHE_EXTRA_RECORDS);
+    expect(confirmed.inferredCause).toEqual(['tail-cut', 'limit-hit']);
+  }, 180_000);
+});

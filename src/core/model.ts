@@ -60,6 +60,8 @@ export interface CellInput {
   col: number;
   value: CellValue;
   formula?: string;
+  /** Import-time unsupported reasons not visible in the formula text (e.g. array formulas). */
+  extraUnsupported?: readonly string[];
 }
 
 const key = (row: number, col: number): number => row * MAX_COLS_XLSX + col;
@@ -84,7 +86,7 @@ export function makeCell(input: CellInput): CellModel {
     cell.formula = formula;
     cell.ast = deepFreeze(parsed.ast);
     cell.pattern = patternOf(parsed.ast, input.row, input.col);
-    const reasons = parsed.limit ? [parsed.limit] : collectUnsupported(parsed.ast);
+    const reasons = [...(parsed.limit ? [parsed.limit] : collectUnsupported(parsed.ast)), ...(input.extraUnsupported ?? [])];
     if (reasons.length > 0) cell.unsupported = Object.freeze([...new Set(reasons)]);
   }
   return Object.freeze(cell);
