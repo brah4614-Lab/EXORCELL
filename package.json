@@ -9,9 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test",
-    "bench": "tsx bench/run.ts",
-    "replicas": "tsx scripts/makeReplicas.ts"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@zip.js/zip.js": "2.25.1",

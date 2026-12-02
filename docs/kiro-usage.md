@@ -139,4 +139,11 @@ A blocked `data:` Worker is not a network request, but it may produce a browser 
 - `data:` fallback present: YES (blocked by CSP as intended)
 - Runtime network silence: NOT VERIFIED in Task 1; deferred to Task 12 Playwright evidence.
 
-### No implementation sessions recorded yet
+#### Correction commit — KIRO-20261202-01-C1
+
+After the initial Task 1 commit (`4970aab`) was amended to `24144e1` and pushed, a minimal correction pass was applied on 2026-12-02. The correction commit on this branch is the current HEAD; `24144e1` was the branch head observed before this correction. Neither SHA is claimed as the final commit here; the actual final SHA is in git history.
+
+Changes in correction pass:
+- `README.md`: corrected `connect-src` scope description; clarified Worker is not yet implemented; distinguished intended architecture from runtime-verified behavior; noted `npm test` finds no application test files and Playwright E2E was not run; removed `bench` and `replicas` as currently executable.
+- `package.json`: removed `bench` and `replicas` scripts (target files absent, `tsx` not in approved lockfile). The `benchmark-on-save` hook command uses `npm run --if-present bench` and is unaffected.
+- `docs/kiro-usage.md`: removed contradictory trailing "No implementation sessions recorded yet" line; added this correction record.

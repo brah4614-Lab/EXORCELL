@@ -62,10 +62,10 @@ SheetJS is installed from the official CDN tarball (`cdn.sheetjs.com`). The `pac
 | `npm run dev` | Local development server (Vite HMR; no CSP in dev mode) |
 | `npm run build` | Type-check and production build to `dist/` |
 | `npm run typecheck` | TypeScript type-check only (`tsc --noEmit`) |
-| `npm test` | Unit and property tests (Vitest) |
-| `npm run test:e2e` | Playwright E2E tests against `vite preview` (requires a production build first) |
-| `npm run bench` | Benchmark run (writes `docs/benchmark-results.md`) |
-| `npm run replicas` | Write demo replica files to `demo-files/` |
+| `npm test` | Unit and property tests (Vitest) — currently finds no application test files |
+| `npm run test:e2e` | Playwright E2E tests against `vite preview` — not yet applicable; requires application implementation |
+
+`npm run bench` and `npm run replicas` are planned commands defined in the specification. Their target source files (`bench/run.ts`, `scripts/makeReplicas.ts`) have not been created yet and these commands are not currently executable.
 
 ### Production build and CSP
 
@@ -76,14 +76,17 @@ The approved CSP:
 default-src 'self'; connect-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'
 ```
 
-`connect-src 'none'` blocks all network requests after the page loads. The analysis Web Worker is inlined into the main bundle as a Blob URL (`worker-src blob:`); no worker script is fetched.
+`connect-src 'none'` blocks fetch, XHR, WebSocket, and EventSource connections from page scripts. It does not govern worker script loading (covered by `worker-src`) or navigation. The analysis Web Worker is specified to be inlined into the main bundle as a Blob URL (`worker-src blob:`), so no worker script would be fetched from the network. **The application worker is not yet implemented**; only an isolated Vite 8.4.0 `?worker&inline` build fixture was inspected in Task 1 to confirm Blob URL embedding behavior.
 
 ### Architecture notes
 
-- All spreadsheet processing runs in the browser. No file is uploaded to a server.
-- The analysis Web Worker is embedded in the main bundle via Vite `?worker&inline`.
-- Demo replica workbooks are generated in the browser from code, never fetched.
-- `fast-check` (property-based testing) is a dev-only dependency and is never bundled into the production build.
+The following describes the **intended architecture** as specified. None of these behaviors have been runtime-verified; application implementation begins in later tasks.
+
+- All spreadsheet processing is designed to run in the browser. No file is uploaded to a server.
+- The analysis Web Worker is specified to be embedded in the main bundle via Vite `?worker&inline`. An isolated build fixture confirmed Blob URL embedding at the static bundle level in Task 1; the application worker itself is not implemented.
+- Demo replica workbooks are designed to be generated in the browser from code, never fetched.
+- `fast-check` (property-based testing) is a dev-only dependency and is verified absent from the production bundle.
+- `npm test` currently finds no application test files. `npm run test:e2e` (Playwright) was not run in Task 1.
 
 See `docs/dependencies.md` for the full dependency record and license information.
 
