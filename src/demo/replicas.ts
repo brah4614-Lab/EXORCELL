@@ -81,11 +81,12 @@ export function buildPHEReplica(xlsx: SheetJsWriter): { xls: Uint8Array; csv: st
   const total = PHE_SHEET_RECORDS + PHE_EXTRA_RECORDS;
   const header = ['TestId', 'SpecimenDate', 'Region', 'Result'];
   const regions = ['North', 'South', 'East', 'West', 'Central'];
-  const records: [string, string, string, string][] = [];
+  // Numeric test IDs keep the 65,536-row BIFF8 write fast (no 65k-entry shared-string table).
+  const records: [number, string, string, string][] = [];
   for (let i = 0; i < total; i++) {
     const day = 25 + Math.floor((i / total) * 8);
     const date = day <= 30 ? `2020-09-${String(day).padStart(2, '0')}` : `2020-10-${String(day - 30).padStart(2, '0')}`;
-    records.push([`T${String(i + 1).padStart(7, '0')}`, date, regions[Math.floor(rand() * regions.length)], 'POSITIVE']);
+    records.push([20_200_001 + i, date, regions[Math.floor(rand() * regions.length)], 'POSITIVE']);
   }
   const sheetRows: unknown[][] = [header, ...records.slice(0, PHE_SHEET_RECORDS)];
   const ws = xlsx.utils.aoa_to_sheet(sheetRows);

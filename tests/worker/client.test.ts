@@ -1,0 +1,221 @@
+// Property 16: worker lifecycle safety, using an injected fake worker constructor.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fc from 'fast-check';
+import { WorkerClient, RequestFailed } from '../../src/worker/client.ts';
+import type { FromWorker, ToWorker } from '../../src/worker/protocol.ts';
+
+type Behavior = {
+  ctorThrows?: boolean;
+  /** How the instance answers init. */
+  onInit?: 'ready' | 'wrong-id' | 'silent' | 'error' | 'messageerror';
+};
+
+class FakeWorker {
+  static plan: Behavior[] = [];
+  static instances: FakeWorker[] = [];
+  onmessage: ((ev: MessageEvent<FromWorker>) => void) | null = null;
+  onerror: ((ev: ErrorEvent) => void) | null = null;
+  onmessageerror: ((ev: MessageEvent) => void) | null = null;
+  terminated = false;
+  received: ToWorker[] = [];
+  readyId: string | null = null;
+  behavior: Behavior;
+  constructor() {
+    this.behavior = FakeWorker.plan.shift() ?? { onInit: 'ready' };
+    if (this.behavior.ctorThrows) throw new Error('simulated constructor failure');
+    FakeWorker.instances.push(this);
+  }
+  postMessage(msg: ToWorker): void {
+    if (this.terminated) return;
+    this.received.push(msg);
+    if (msg.kind === 'init') {
+      const b = this.behavior.onInit ?? 'ready';
+      queueMicrotask(() => {
+        if (this.terminated) return;
+        if (b === 'ready') { this.readyId = msg.workerId; this.emit({ kind: 'ready', workerId: msg.workerId }); }
+        if (b === 'wrong-id') this.emit({ kind: 'ready', workerId: 'someone-else' });
+        if (b === 'error') this.onerror?.({ message: 'boom', preventDefault() {} } as unknown as ErrorEvent);
+        if (b === 'messageerror') this.onmessageerror?.({} as MessageEvent);
+      });
+    }
+  }
+  emit(m: FromWorker): void { this.onmessage?.({ data: m } as MessageEvent<FromWorker>); }
+  crash(): void { this.onerror?.({ message: 'crashed', preventDefault() {} } as unknown as ErrorEvent); }
+  terminate(): void { this.terminated = true; }
+  lastRequestId(): string | undefined {
+    const r = [...this.received].reverse().find((m) => m.kind !== 'init') as { requestId?: string } | undefined;
+    return r?.requestId;
+  }
+}
+
+let ids = 0;
+const newClient = () => new WorkerClient(FakeWorker as unknown as new () => Worker, { readyTimeoutMs: 10_000, newId: () => `id${++ids}` });
+const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+beforeEach(() => { vi.useFakeTimers(); FakeWorker.plan = []; FakeWorker.instances = []; });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('WorkerClient lifecycle (unit)', () => {
+  it('starts, becomes ready only for its own workerId, and answers requests', async () => {
+    const c = newClient();
+    c.start();
+    expect(c.state.status).toBe('starting');
+    await flush();
+    expect(c.state.status).toBe('ready');
+    const w = FakeWorker.instances[0];
+    const p = c.request({ kind: 'replica', which: 'rr' });
+    expect(c.state.status).toBe('busy');
+    const rid = w.lastRequestId()!;
+    w.emit({ kind: 'progress', requestId: rid, stage: 's', pct: 10 });
+    w.emit({ kind: 'comparison', requestId: 'stale', comparison: {} as never });
+    w.emit({ kind: 'comparison', requestId: rid, comparison: { method: 'count' } as never });
+    await expect(p).resolves.toMatchObject({ kind: 'comparison' });
+    expect(c.state.status).toBe('ready');
+  });
+
+  it('ignores a ready with a foreign workerId and times out to a retry, then fails visibly', async () => {
+    FakeWorker.plan = [{ onInit: 'wrong-id' }, { onInit: 'silent' }];
+    const c = newClient();
+    c.start();
+    await flush();
+    expect(c.state.status).toBe('starting');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(FakeWorker.instances).toHaveLength(2);
+    expect(FakeWorker.instances[0].terminated).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(c.state.status).toBe('failed');
+    expect(c.state.failure).toMatch(/10 seconds/);
+    FakeWorker.plan = [{ onInit: 'ready' }];
+    c.retry();
+    await flush();
+    expect(c.state.status).toBe('ready');
+  });
+
+  it('treats constructor failure as a startup failure (simulated createObjectURL failure)', async () => {
+    FakeWorker.plan = [{ ctorThrows: true }, { onInit: 'ready' }];
+    const c = newClient();
+    c.start();
+    await flush();
+    expect(c.state.status).toBe('ready');
+  });
+
+  it('post-ready crash while busy: rejects the request, restarts once, shows the reason, no replay', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const p = c.request({ kind: 'replica', which: 'phe' });
+    FakeWorker.instances[0].crash();
+    expect(c.state.status).toBe('restarting');
+    expect(FakeWorker.instances[0].terminated).toBe(true);
+    await expect(p).rejects.toMatchObject({ reason: 'crash' });
+    await flush();
+    expect(c.state).toMatchObject({ status: 'ready', notice: expect.stringMatching(/crash/) });
+    const second = FakeWorker.instances[1];
+    expect(second.received.filter((m) => m.kind !== 'init')).toHaveLength(0); // not replayed
+  });
+
+  it('post-ready crash with a failing restart ends in failed', async () => {
+    const c = newClient();
+    FakeWorker.plan = [{ onInit: 'ready' }, { onInit: 'error' }];
+    c.start();
+    await flush();
+    c.request({ kind: 'replica', which: 'rr' }).catch(() => undefined);
+    FakeWorker.instances[0].crash();
+    await flush();
+    expect(c.state.status).toBe('failed');
+  });
+
+  it('a protocol error is a typed result: busy -> ready without restart', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const p = c.request({ kind: 'previewFix', findingId: 'x' });
+    const w = FakeWorker.instances[0];
+    w.emit({ kind: 'error', requestId: w.lastRequestId()!, message: 'Unknown finding.' });
+    await expect(p).rejects.toBeInstanceOf(RequestFailed);
+    expect(c.state.status).toBe('ready');
+    expect(FakeWorker.instances).toHaveLength(1);
+  });
+
+  it('cancel terminates immediately and recreates the worker; stale messages are dropped', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const p = c.request({ kind: 'replica', which: 'phe' });
+    const old = FakeWorker.instances[0];
+    const rid = old.lastRequestId()!;
+    c.cancel();
+    await expect(p).rejects.toMatchObject({ reason: 'cancelled' });
+    expect(old.terminated).toBe(true);
+    old.emit({ kind: 'comparison', requestId: rid, comparison: {} as never }); // late message from old instance
+    await flush();
+    expect(c.state.status).toBe('ready');
+    expect(FakeWorker.instances).toHaveLength(2);
+  });
+
+  it('refuses requests before ready', async () => {
+    const c = newClient();
+    c.start();
+    await expect(c.request({ kind: 'replica', which: 'rr' })).rejects.toMatchObject({ reason: 'not-ready' });
+  });
+});
+
+describe('Property 16: worker lifecycle is safe under any interleaving', () => {
+  const step = fc.oneof(
+    fc.constant({ t: 'request' as const }),
+    fc.constant({ t: 'respond' as const }),
+    fc.constant({ t: 'respondStale' as const }),
+    fc.constant({ t: 'protocolError' as const }),
+    fc.constant({ t: 'crash' as const }),
+    fc.constant({ t: 'cancel' as const }),
+    fc.constant({ t: 'tick' as const }),
+    fc.constant({ t: 'retry' as const }),
+  );
+  const behavior = fc.constantFrom<Behavior>(
+    { onInit: 'ready' }, { onInit: 'ready' }, { onInit: 'ready' }, { onInit: 'wrong-id' }, { onInit: 'silent' },
+    { onInit: 'error' }, { onInit: 'messageerror' }, { ctorThrows: true },
+  );
+  it('only current responses resolve; no request before own ready; never stuck waiting', async () => {
+    await fc.assert(fc.asyncProperty(fc.array(behavior, { maxLength: 30 }), fc.array(step, { maxLength: 25 }), async (plan, steps) => {
+      vi.clearAllTimers();
+      FakeWorker.plan = [...plan];
+      FakeWorker.instances = [];
+      const c = newClient();
+      const resolved: string[] = [];
+      let lastId: string | undefined;
+      c.start();
+      await flush();
+      for (const s of steps) {
+        const w = FakeWorker.instances[FakeWorker.instances.length - 1];
+        switch (s.t) {
+          case 'request':
+            if (c.state.status === 'ready') {
+              c.request({ kind: 'replica', which: 'rr' }).then((m) => resolved.push((m as { requestId: string }).requestId)).catch(() => undefined);
+              lastId = w?.lastRequestId();
+            }
+            break;
+          case 'respond': if (w && lastId) w.emit({ kind: 'comparison', requestId: lastId, comparison: {} as never }); break;
+          case 'respondStale': if (w) w.emit({ kind: 'comparison', requestId: 'stale-id', comparison: {} as never }); break;
+          case 'protocolError': if (w && lastId) w.emit({ kind: 'error', requestId: lastId, message: 'x' }); break;
+          case 'crash': if (w && !w.terminated) w.crash(); break;
+          case 'cancel': c.cancel(); break;
+          case 'tick': await vi.advanceTimersByTimeAsync(10_000); break;
+          case 'retry': c.retry(); break;
+        }
+        await flush();
+        // (b) every non-init message went to a worker after that worker's own ready.
+        for (const inst of FakeWorker.instances) {
+          const firstReq = inst.received.findIndex((m) => m.kind !== 'init');
+          if (firstReq >= 0) expect(inst.readyId).not.toBeNull();
+        }
+      }
+      // (a) only responses carrying a real request id ever resolved.
+      for (const r of resolved) expect(r).not.toBe('stale-id');
+      // (d) no indefinite wait: after enough time any startup ends in ready or failed.
+      await vi.advanceTimersByTimeAsync(30_000);
+      await flush();
+      expect(['ready', 'failed', 'busy']).toContain(c.state.status);
+      c.dispose();
+    }), { numRuns: 300 });
+  });
+});
