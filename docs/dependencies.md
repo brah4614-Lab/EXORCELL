@@ -8,7 +8,15 @@ This file records all direct dependencies: version, license, source, and integri
 
 ## Runtime dependencies
 
-These are shipped in the production bundle.
+These are the packages listed under `dependencies` in `package.json`. Being listed as a runtime dependency means the package is installed and available, not that it is currently imported by the application build.
+
+**Currently included in the Task 1 application bundle:**
+- `react` and `react-dom` are imported by `src/main.tsx` and `src/App.tsx` and are present in the production bundle.
+
+**Declared but not yet imported by the Task 1 scaffold:**
+- `xlsx` (`SheetJS`) and `@zip.js/zip.js` are declared as runtime dependencies but are not imported by any source file in the current scaffold. They are therefore not included in the Task 1 production bundle. They will be imported when the import pipeline is implemented in later tasks (Tasks 5–6 per the approved plan).
+
+The production analysis Worker is not implemented in Task 1; only an isolated Vite 8.4.0 `?worker&inline` fixture was built and inspected to confirm Blob URL embedding behaviour.
 
 ### react `18.3.1`
 - **License:** MIT

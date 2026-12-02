@@ -61,7 +61,5 @@ export default defineConfig({
 
   build: {
     target: 'es2022',
-    // Rolldown (Vite 8) uses rolldownOptions; rollupOptions is kept as a no-op
-    // placeholder comment for migration reference.
   },
 });

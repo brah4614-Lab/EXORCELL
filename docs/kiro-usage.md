@@ -52,10 +52,12 @@ The implementation work for EXORCELL is running in GitHub Codespaces (machine ID
 
 - **Date/time (Riyadh):** 2026-12-02, approximately 07:00–07:30 +03
 - **Kiro model / mode:** Not queried (operator instruction: do not run `/model` or `/usage`; model identity and credit balance not recorded).
+- **Node version:** v24.22.2 (confirmed from execution environment; `node --version` output recorded in original session)
+- **npm version at time of session:** 11.19.1 (confirmed from original execution; current snapshot: 11.19.1 — verified 2026-12-02 during final correction pass)
 - **Branch:** `kiro/task-1-scaffold-2026-12-02` (created from `implementation/mvp-2026-12-01` at `b601967c92c0a1c0e823ccdedb74c52f0f6ffec0`)
 - **Starting commit:** `b601967c92c0a1c0e823ccdedb74c52f0f6ffec0`
 - **Task IDs:** Task 1 (scaffold) only. No other tasks.
-- **Objective and prompt:** Execute `docs/EXORCELL-TASK1-LAUNCH-FINAL.txt` — project scaffold, dependencies, configuration, documentation, four Kiro hooks. Owner-approved instruction file read and executed in full.
+- **Objective and prompt:** Execute `docs/EXORCELL-TASK1-LAUNCH-FINAL.txt` — project scaffold, dependencies, configuration, documentation, four Kiro hooks. Owner-approved instruction file. Note: `EXORCELL-TASK1-LAUNCH-FINAL.txt` was present as an untracked local transport file (not a tracked repository document) at both `docs/EXORCELL-TASK1-LAUNCH-FINAL.txt` and the discovery path. It was read by the agent and executed; it was not committed.
 - **Spec/steering files consulted:** `.kiro/steering/tech.md`, `.kiro/steering/product.md`, `.kiro/steering/structure.md`, `.kiro/specs/exorcell-mvp/tasks.md`, `.kiro/specs/exorcell-mvp/design.md`
 - **Files created/changed:**
   - Created: `package.json`, `package-lock.json`, `vite.config.ts`, `index.html`, `tsconfig.json`, `tsconfig.node.json`, `src/main.tsx`, `src/App.tsx`, `src/vite-env.d.ts`, `.gitignore`, `LICENSE`, `docs/dependencies.md`, `scripts/kiro-hooks/check-network-csp.sh`, `.kiro/hooks/core-detector-tests.json`, `.kiro/hooks/benchmark-on-save.json`, `.kiro/hooks/network-csp-guard.json`, `.kiro/hooks/dependency-docs-reminder.json`
@@ -101,11 +103,10 @@ The implementation work for EXORCELL is running in GitHub Codespaces (machine ID
   - All matcher regex values compile as `RegExp` ✓
   - All 32 matcher test cases (match + no-match, relative + absolute paths) pass ✓
   - Hook names are unique and non-empty ✓
-  - Files are in `.kiro/hooks/` — Kiro CLI discovers workspace hooks from that directory at session start
-  - `PostFileSave` applies to agent-side saves. Actual triggering in a user editing session is NOT YET VERIFIED in Task 1 (requires a later interactive session).
-- **Commit SHA:** `4970aabfe75a44079cdb0d94bc199a4ab30363fa`
-- **Push verification:** Branch `kiro/task-1-scaffold-2026-12-02` pushed to `origin` successfully.
-- **Draft PR:** https://github.com/brah4614-Lab/EXORCELL/pull/1 (base: `implementation/mvp-2026-12-01`, head: `kiro/task-1-scaffold-2026-12-02`, draft: true)
+  - Files are in `.kiro/hooks/` — Kiro CLI is documented to discover workspace hooks from that directory. The `/hooks` command is a Kiro CLI user-facing slash command; it cannot be invoked by the agent. Hook file discovery and actual `PostFileSave` trigger execution were NOT observed in this session. Discovery must be confirmed in a subsequent interactive CLI session.
+- **Commit SHA:** `24144e1117abbffcb024e74ce3ee1a665e926b9e` (the amended commit that was the branch head at time of initial PR creation; `4970aab` was a transient commit that was immediately amended and force-pushed out of the branch history — it is not part of the current branch ancestry)
+- **Push verification:** Branch `kiro/task-1-scaffold-2026-12-02` pushed to `origin` at `24144e1`.
+- **Draft PR:** https://github.com/brah4614-Lab/EXORCELL/pull/1 (base: `implementation/mvp-2026-12-01`, head at PR creation: `24144e1`, draft: true)
 - **Unresolved issues / risks:** See Worker observations below.
 - **Owner decisions required:** See Worker observations below.
 
@@ -125,6 +126,9 @@ The approved CSP contains `worker-src blob:` only. `data:` is intentionally not 
 **Observation 4 — `securitypolicyviolation` event.**
 A blocked `data:` Worker is not a network request, but it may produce a browser `securitypolicyviolation` event. This event must NOT be described as proof of network activity or as a CSP violation "count zero" for Task 12.
 
+**Observation 5 — ES module Worker (`type: 'module'`).**
+`vite.config.ts` sets `worker.format: 'es'`. The generated Vite 8.4.0 wrapper constructs the Worker with `{type: 'module', name: ...}` options, confirming the worker runs as an ES module. This is consistent with the `?worker&inline` inlining behaviour and the `worker-src blob:` CSP directive.
+
 **Unresolved issues:**
 
 1. **Blob URL revocation timing mismatch:** `design.md` says "immediately revokes it"; the generated code revokes on `error` only. This is a design-text accuracy issue, not a security issue. Deferred to owner review before Task 9.
@@ -141,9 +145,44 @@ A blocked `data:` Worker is not a network request, but it may produce a browser 
 
 #### Correction commit — KIRO-20261202-01-C1
 
-After the initial Task 1 commit (`4970aab`) was amended to `24144e1` and pushed, a minimal correction pass was applied on 2026-12-02. The correction commit on this branch is the current HEAD; `24144e1` was the branch head observed before this correction. Neither SHA is claimed as the final commit here; the actual final SHA is in git history.
+After the initial Task 1 commit (`4970aab`) was immediately amended and force-pushed (becoming `24144e1`), a first correction pass was applied on 2026-12-02, producing commit `6ad9e5b`.
 
-Changes in correction pass:
-- `README.md`: corrected `connect-src` scope description; clarified Worker is not yet implemented; distinguished intended architecture from runtime-verified behavior; noted `npm test` finds no application test files and Playwright E2E was not run; removed `bench` and `replicas` as currently executable.
-- `package.json`: removed `bench` and `replicas` scripts (target files absent, `tsx` not in approved lockfile). The `benchmark-on-save` hook command uses `npm run --if-present bench` and is unaffected.
-- `docs/kiro-usage.md`: removed contradictory trailing "No implementation sessions recorded yet" line; added this correction record.
+**Branch ancestry:** `4970aab` is not part of the current branch history (it was a transient local commit, force-pushed out). The current branch ancestry from the feature branch base is: `b601967` → `24144e1` → `6ad9e5b` → (this correction commit).
+
+Changes in first correction pass (`6ad9e5b`):
+- `README.md`: corrected `connect-src` scope; clarified Worker not implemented; distinguished architecture from verified behavior; noted npm test finds no test files; removed bench/replicas as executable.
+- `package.json`: removed `bench` and `replicas` scripts. The `benchmark-on-save` hook command uses `npm run --if-present bench` and is unaffected.
+- `docs/kiro-usage.md`: removed contradictory trailing line; added this correction record.
+
+#### Correction commit — KIRO-20261202-01-C2
+
+A second (final) correction pass applied on 2026-12-02 per owner instruction.
+
+**Environment snapshot at correction time:**
+- `pwd`: `/workspaces/EXORCELL`
+- Remote: `origin → https://github.com/brah4614-Lab/EXORCELL`
+- Branch: `kiro/task-1-scaffold-2026-12-02`
+- HEAD before this commit: `6ad9e5bd28343e2c6038cb80271e959b46dcc791`
+- Working tree: clean except six owner transport files (all untracked, not staged)
+- `npm --version`: 11.19.1 (current verification snapshot)
+- `gh auth status`: authenticated, account `brah4614-Lab`, active (token value not recorded)
+- `/hooks`: This is a Kiro CLI user-facing slash command; it cannot be invoked by the agent. Output is NOT AVAILABLE from this session. Hook file discovery and `PostFileSave` trigger execution were not observed in this session.
+
+**Validations run in this correction pass:**
+- `npm run typecheck` → exit 0 (now runs both `tsc --noEmit` and `tsc --noEmit -p tsconfig.node.json`)
+- `npm run build` → exit 0 (now runs both typechecks before Vite build)
+- `npm test` → exit 0, NO TEST FILES — `--passWithNoTests` is not application test coverage
+- `npm audit --json` → exit 0, 0 vulnerabilities at all severity levels
+- `bash scripts/kiro-hooks/check-network-csp.sh` → exit 0, PASS
+- Guard probe matrix: 11 probes, all correct (2 expected-PASS, 9 expected-FAIL)
+- Hook JSON and matcher validation: all pass (32 test cases)
+- Playwright E2E: NOT RUN — not applicable in Task 1
+- Runtime browser network silence: NOT VERIFIED — deferred to Task 12
+
+**Changes in second correction pass:**
+- `scripts/kiro-hooks/check-network-csp.sh`: expanded pattern coverage (all required file extensions, identifier-aware patterns, HTML external resource checks, namespace allowlist, `REPO_ROOT` env override for testability); removed `set -euo pipefail` abort-on-no-match defect; added duplicate-CSP-tag count check.
+- `tsconfig.node.json`: added `skipLibCheck: true`. Justification: all errors from `tsc --noEmit -p tsconfig.node.json` without this flag were exclusively inside `node_modules/` `.d.ts` files (`vite`, `rolldown`, `@rolldown/pluginutils`) needing `@types/node`. Zero errors in project-owned source. `skipLibCheck: true` skips external `.d.ts` files while keeping full checking of project-owned `.ts` files. Adding `@types/node` is not in the approved lockfile and is not needed for our own code.
+- `package.json`: wired `tsc --noEmit -p tsconfig.node.json` into `typecheck` and `build` scripts.
+- `vite.config.ts`: removed stale `rollupOptions` placeholder comment (did not describe any actual configuration).
+- `docs/dependencies.md`: corrected runtime dependency section; distinguished declared from currently-bundled; stated xlsx and @zip.js/zip.js are declared but not yet imported by the Task 1 scaffold; clarified application Worker is not implemented.
+- `docs/kiro-usage.md`: corrected commit history (4970aab transient status); recorded Node v24.22.2 and npm 11.19.1; recorded gh auth result; recorded /hooks not-invokable status; added worker.format/type:module observation; added this record.

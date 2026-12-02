@@ -9,6 +9,16 @@
     "moduleDetection": "force",
     "noEmit": true,
 
+    /* skipLibCheck: external declaration files in vite, rolldown, and
+       @rolldown/pluginutils require @types/node to fully type-check their own
+       internals. All errors from tsc --noEmit -p tsconfig.node.json without
+       this flag are exclusively inside node_modules/ .d.ts files; zero errors
+       are in project-owned source. Adding @types/node is not in the approved
+       lockfile and is not needed to check our own code. skipLibCheck: true
+       skips .d.ts files in node_modules/ while keeping full checking of
+       project-owned .ts files. */
+    "skipLibCheck": true,
+
     /* Linting */
     "strict": true,
     "noUnusedLocals": true,
