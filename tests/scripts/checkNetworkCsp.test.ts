@@ -38,6 +38,26 @@ describe('guard: baseline', () => {
   it('passes a clean tree', () => pass({}));
 });
 
+const NAMESPACES = [
+  'http://www.w3.org/2000/svg',
+  'http://www.w3.org/1999/xhtml',
+  'http://www.w3.org/1999/xlink',
+  'http://www.w3.org/XML/1998/namespace',
+  'http://www.w3.org/2001/XMLSchema',
+  'http://www.w3.org/2001/XMLSchema-instance',
+];
+
+describe('guard: all six approved namespace tokens', () => {
+  for (const ns of NAMESPACES) {
+    it(`allows exactly "${ns}"`, () => pass({ src: `const ns = "${ns}";` }));
+    it(`rejects a same-line external URL next to "${ns}"`, () =>
+      fail({ src: `const ns = "${ns}", u = "https://evil.example/x";` }));
+    it(`rejects a lookalike host for "${ns}"`, () =>
+      fail({ src: `const ns = "${ns.replace('www.w3.org', 'www.w3.org.evil.example')}";` }));
+    it(`rejects "${ns}" with an extra suffix`, () => fail({ src: `const ns = "${ns}x";` }));
+  }
+});
+
 describe('guard: XML namespace allowlist uses exact literal matching', () => {
   it('allows a quoted namespace alone (double, single, backtick)', () => {
     pass({ src: 'const a = "http://www.w3.org/2000/svg";' });
@@ -109,6 +129,11 @@ describe('guard: meta refresh (quoted and unquoted attributes)', () => {
   });
   it('rejects a meta refresh split across lines', () =>
     fail({ html: '<meta\n  http-equiv="refresh"\n  content="0;url=https://evil.example/">' }));
+  it('rejects plain http and encoded-scheme destinations', () => {
+    fail({ html: '<meta http-equiv="refresh" content="0;url=http://evil.example/">' });
+    fail({ html: '<meta http-equiv="refresh" content="0;url=https&#58;//evil.example/">' });
+    fail({ html: '<meta http-equiv=refresh content="0;url=https&#x3A;//evil.example/">' });
+  });
   it('passes a same-origin relative refresh target', () =>
     pass({ html: '<meta http-equiv="refresh" content="5;url=/index.html">' }));
 });

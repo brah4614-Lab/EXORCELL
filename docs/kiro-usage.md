@@ -223,4 +223,27 @@ A third correction pass applied 2026-12-02 per owner instruction. HEAD before th
 - `tests/scripts/checkNetworkCsp.test.ts`: 21 focused regression cases that run the real guard against isolated `REPO_ROOT` trees. Five of them fail on the C3 script and all pass on C4. The unreadable-subdirectory case is skipped when the test runs as root (permissions do not apply to root); it was verified separately as an unprivileged user (`find` exit 1 → `SCAN ERROR`, exit 1).
 - `README.md`: tests row updated.
 
-**Validation:** `npx vitest run tests/scripts` → 20 passed, 1 skipped (root). Guard on the working tree → PASS.
+**Validation (2026-12-02, Node 22.23.5, GNU bash/grep, run by Claude):**
+
+| Command / case | Expected | Actual | Exit |
+|---|---|---|---|
+| `bash -n scripts/kiro-hooks/check-network-csp.sh` | no syntax error | no output | 0 |
+| `npx vitest run tests/scripts` (46 cases) | all pass | 45 passed, 1 skipped (the unreadable-subdirectory case is skipped under root, where file permissions do not apply) | 0 |
+| — each of the 6 approved namespace tokens as a quoted literal | PASS | PASS (6/6) | 0 |
+| — each token + same-line `https://evil.example/x` | FAIL | FAIL (6/6) | 1 |
+| — each token with `www.w3.org` replaced by `www.w3.org.evil.example` (lookalike) | FAIL | FAIL (6/6) | 1 |
+| — each token + `x` suffix | FAIL | FAIL (6/6) | 1 |
+| — `http://wwwXw3Xorg/2000/svg` (regex-wildcard near miss) | FAIL | FAIL | 1 |
+| — quoted srcset `/a.png 1x, https://evil.example/b.png 2x` (local first, external second) | FAIL | FAIL | 1 |
+| — quoted srcset with protocol-relative second candidate | FAIL | FAIL | 1 |
+| — unquoted `srcset=https://…`, `srcset=//…`, `<source srcset=HTTPS://…>` | FAIL | FAIL | 1 |
+| — `data-srcset="https://example.com/doc"` | PASS | PASS | 0 |
+| — meta refresh: quoted http/https, unquoted `http-equiv`/`content`, single-quoted, reversed attribute order, split across lines, `//host`, `https&#58;//`, `https&#x3A;//` | FAIL | FAIL (all) | 1 |
+| — meta refresh `content="5;url=/index.html"` (same-origin) | PASS | PASS | 0 |
+| `find` exit-code-1 simulation: `src/locked` mode 000, guard run as user `nobody` | FAIL closed | `SCAN ERROR [symlink scan]: find exited with code 1` | 1 |
+| `bash scripts/kiro-hooks/check-network-csp.sh` (working tree) | PASS | PASS | 0 |
+| `git diff --check` (worktree and last two commits) | no whitespace errors | no output | 0 |
+
+The 5 C4-specific cases were also run against the C3 script (`bb3da37`) and failed there, confirming the tests detect the corrected defects.
+
+**Reconciliation with the owner's Codespaces workspace:** the uncommitted C3 edits that existed only in the owner's Codespaces workspace were **not accessible** to Claude and were **not** inspected, preserved or merged. C4 independently implements the corrections described for them, starting from the pushed commit `bb3da37`. Direct reconciliation with that local diff could not be verified. The owner's untracked transport/evidence files were not staged, modified or published.
