@@ -4,7 +4,7 @@
 
 EXORCELL is being designed to help users inspect spreadsheet data, identify potential anomalies, and understand data-quality issues while keeping spreadsheet processing inside the user's browser.
 
-> **Project status:** Specification phase. Application implementation has not started.
+> **Project status:** Task 1 scaffold and toolchain established. Application features, detectors, production Worker, and XLSX import are not yet implemented.
 
 ## Project Goals
 
@@ -28,17 +28,20 @@ These are architectural requirements and design goals; they are not yet claims a
 
 | Area | Status |
 |---|---|
-| Product and technical specifications | In progress / under review |
+| Product and technical specifications | Complete (r2.7, approved 2026-12-01) |
 | Architecture | Defined for the current MVP |
-| Application source code | Not started |
-| Automated application tests | Not yet applicable |
+| Task 1: scaffold and toolchain | Established — `package.json`, Vite 8.4.0 config, TypeScript, React scaffold, four Kiro hooks |
+| Application source code | Not yet implemented — detectors, Worker, XLSX import, and UI are Task 2 and later |
+| Automated application tests | No application test files yet — `--passWithNoTests` is not application test coverage |
+| Playwright E2E | Not run — not applicable until application is implemented |
+| Runtime browser network silence | Not verified — deferred to Task 12 |
 | Deployment | Not deployed |
 
 ## Repository Scope
 
 This repository is dedicated to EXORCELL. Its specifications, implementation, tests, and project decisions are maintained independently from other projects.
 
-The current milestone is to complete and validate the specification baseline before implementation begins.
+The current milestone is to build the application incrementally, starting from the established Task 1 scaffold.
 
 ## Development
 

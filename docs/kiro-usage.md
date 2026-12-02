@@ -186,3 +186,26 @@ A second (final) correction pass applied on 2026-12-02 per owner instruction.
 - `vite.config.ts`: removed stale `rollupOptions` placeholder comment (did not describe any actual configuration).
 - `docs/dependencies.md`: corrected runtime dependency section; distinguished declared from currently-bundled; stated xlsx and @zip.js/zip.js are declared but not yet imported by the Task 1 scaffold; clarified application Worker is not implemented.
 - `docs/kiro-usage.md`: corrected commit history (4970aab transient status); recorded Node v24.22.2 and npm 11.19.1; recorded gh auth result; recorded /hooks not-invokable status; added worker.format/type:module observation; added this record.
+
+#### Correction commit — KIRO-20261202-01-C3
+
+A third correction pass applied 2026-12-02 per owner instruction. HEAD before this commit: `b8bfa6c6d6594f3eb42e414f2de69634cbba237c`.
+
+**Context:** Kiro CLI V3 in GitHub Codespaces (machine ID: `acp-client`). Not a local Kiro IDE session.
+
+**Changes in third correction pass:**
+- `scripts/kiro-hooks/check-network-csp.sh`: restored `set -euo pipefail` (removed in C2 — this was incorrect; the correct fix is to handle grep's exit codes explicitly within the `set -e` context using `|| STATUS=$?` capture). Rewrote the script to use `safe_grep` (nameref pattern, bash 5.2) that captures grep exit code and distinguishes exit 0 (match), 1 (no match), and >1 (scan error) without suppressing errors. Added fail-closed preconditions: verify `src/` exists as a readable directory, verify `index.html` exists as a readable regular file, detect symlinked source files. Replaced `|| true` grep suppression with explicit exit-code handling throughout. Added meta-refresh detection (HTTP/HTTPS/protocol-relative destinations and HTML-encoded `&#58;` scheme). Improved HTML attribute scanning: PCRE lookbehind to exclude `data-*` attributes; flattened-HTML approach for attributes split across lines; unquoted attribute value detection; `xlink:href` support; full srcset multi-candidate inspection. XML namespace allowlist: sed-based token removal (removes only the exact quoted token, not entire lines); case-insensitive URL detection; namespace prefix not allowlisted. Accepts `REPO_ROOT` from environment for isolated testing.
+- `README.md`: replaced stale "Specification phase. Application implementation has not started" status with accurate Task 1 scaffold status and clear statement that application features, detectors, Worker, and XLSX import remain unimplemented.
+- `docs/kiro-usage.md`: added this correction record.
+
+**Validations (third correction pass):**
+- `npm run typecheck` → exit 0
+- `npm run build` → exit 0
+- `npm test` → exit 0, NO TEST FILES — `--passWithNoTests` is not application test coverage
+- `npm audit --json` → exit 0, 0 vulnerabilities at all severity levels
+- `bash scripts/kiro-hooks/check-network-csp.sh` → exit 0, PASS
+- Guard regression probe matrix: 57 probes across 7 groups, **57/57 pass**. See individual results recorded in this session.
+- Hook JSON and matcher validation: all 4 files valid, all matcher test cases pass
+- Playwright E2E: NOT RUN
+- Runtime browser network silence: NOT VERIFIED — deferred to Task 12
+- `/hooks`: NOT INVOKABLE by agent; discovery and trigger execution NOT OBSERVED
