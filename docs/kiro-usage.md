@@ -1,6 +1,16 @@
 # Kiro Usage Log — EXORCELL
 
-**Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro IDE work on the owner's machine. It is not a planned-work checklist and must never contain invented actions or test results.
+**Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro work and, in clearly separated sections, non-Kiro engineering assistance. It is not a planned-work checklist and must never contain invented actions or test results.
+
+**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) use the same surface and remain **pending**: the owner has not run them yet.
+
+**Current state (2026-12-04):**
+- The repository is **public**; the owner changed its visibility.
+- The owner selected **GitHub Actions** as the GitHub Pages source.
+- PRs #1–#5 are merged, and the MVP is on `main`.
+- The public Pages deployment succeeded in run 47152559942.
+- The live-site Chromium check passed in run 47153125157.
+- Details are in the dated notes at the end of this file.
 
 ## Operating rules
 
@@ -16,8 +26,9 @@
 - Approved specification: r2.7, approved by the owner on 2026-12-01.
 - Frozen baseline snapshot branch: `baseline/r2.7-approved-2026-12-01` (created after the approved documentation commit).
 - Implementation branch: `implementation/mvp-2026-12-01`.
-- Code authoring takes place in Kiro IDE on the owner's machine. This log is committed with the implementation work.
-- The repository remains private. No merge to `main`, deployment, public publication, visibility change, or Devpost submission without separate explicit owner approval.
+- *Historical (as written on 2026-12-01, superseded):* "Code authoring takes place in Kiro IDE on the owner's machine." This is not what happened. The documented Kiro work used Kiro CLI V3 in GitHub Codespaces, and the MVP code was later written by Claude under the owner's mandate (see "Non-Kiro engineering record").
+- *Historical (as written on 2026-12-01, superseded):* "The repository remains private. No merge to `main`, deployment, public publication, visibility change, or Devpost submission without separate explicit owner approval." The owner later approved and carried out these steps: merges #1–#5, public visibility, the Pages source and a verified deployment. The Devpost submission remains the owner's own action.
+- Current: this log is committed with the work it records. Releases go through owner-reviewed PRs into `main`.
 - XLSX import remains closed until the full Stage-A security gate and adversarial evidence pass. See the hard checkpoint in `.kiro/specs/exorcell-mvp/tasks.md`.
 
 ## Session template
@@ -289,7 +300,7 @@ outcome; Claude will review and integrate those branches without rewriting their
 
 ## Correction and status note — 2026-12-03 (added by Claude; earlier entries unchanged)
 
-- **Kiro surface.** The baseline section above says code authoring "takes place in Kiro IDE on the owner's machine". The documented Kiro work did not happen there. Task 1 (KIRO-20261202-01 and corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`), as the "Kiro CLI V3 / Codespaces context" section records. The pending tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) are written for that same CLI V3 / Codespaces surface.
+- **Kiro surface.** The baseline section originally said code authoring "takes place in Kiro IDE on the owner's machine" (now marked as historical). The documented Kiro work did not happen there. Task 1 (KIRO-20261202-01 and corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`), as the "Kiro CLI V3 / Codespaces context" section records. The pending tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) are written for that same CLI V3 / Codespaces surface.
 - **Test count correction.** The MVP record above says CI run 47086053954 had "218 unit/property tests + 1 skipped under root". That is wrong for CI. The CI log shows `Tests 219 passed (219)`; the one skip happens only in local runs as root. CI run 47142805233 on `main` (`8f9ead2`) also shows 219 passed, 17 test files, and Playwright 10 passed.
 - **Owner actions (reported by the owner, 2026-12-03).** The owner changed the repository visibility to **Public** and the GitHub Pages source to **GitHub Actions**, and made no other changes.
   - Independently confirmed by Claude: `visibility=public` and `has_pages=true` from the repository API.
@@ -312,5 +323,5 @@ outcome; Claude will review and integrate those branches without rewriting their
   - PHE replica → possible truncation; with the generated CSV, keys and same-scope confirmation → CONFIRMED, 15,841 missing;
   - zero network requests after Ready;
   - zero CSP violations;
-  - empty `localStorage`, `sessionStorage` and cookies.
+  - at the final assertion point, `localStorage` and `sessionStorage` are empty and no document-accessible cookies are present. This is not an audit of every storage mechanism; IndexedDB, for example, is not checked.
 - **Not verified:** behaviour in browsers other than Chromium; the uploaded screenshot artifact could not be downloaded into Claude's environment.

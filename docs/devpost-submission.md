@@ -1,6 +1,6 @@
 # Devpost submission package — EXORCELL (Kiroween 2026)
 
-Prepared by Claude for the owner. **The owner fills in and submits the Devpost form personally.**
+Prepared for the project owner. **The owner completes and submits the Devpost form personally.**
 Every statement below can be checked against the repository. Paragraphs marked
 **[ONLY IF RUN]** describe Kiro tasks from `docs/KIRO-TASKS-2026-12-03.md`. Include them only
 if those Kiro sessions actually happened, and replace the bracketed values with the real
@@ -11,6 +11,10 @@ results recorded in `docs/kiro-usage.md`.
 | Field | Value |
 |---|---|
 | Project name | EXORCELL |
+| Designer | Raed Alhamdan |
+| Project owner | Raed Alhamdan |
+| Entry type | Individual |
+| Ownership | Individually owned project; not a team entry. |
 | Tagline (≤ 200 chars) | Finds the spreadsheet errors that change conclusions (short ranges, broken formula patterns, rows lost at format limits) entirely in your browser, with zero network requests. |
 | Category | **Frankenstein** |
 | Bonus categories | Only those the owner qualifies for (see the end of this file) |

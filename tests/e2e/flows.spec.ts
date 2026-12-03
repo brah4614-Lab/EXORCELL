@@ -1,5 +1,5 @@
 // Network-silence and acceptance flows (tasks 12.1, 12.2; Requirement 2.5 a–g).
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { assertNoInlineStyles, cspViolations, finish, gotoReady, installCspRecorder, networkRequests, recordRequests } from './fixtures.ts';
 
@@ -22,13 +22,37 @@ test('12.2 the built index.html ships the exact CSP', async ({ page }) => {
   expect(html).not.toMatch(/worker-src[^;"]*(data:|'unsafe-inline')/);
 });
 
+const OWNER = 'Designer & individual project owner: Raed Alhamdan';
+
+/** The ownership line is in the visible footer, inside the viewport width, without horizontal overflow. */
+async function expectOwnerAttribution(page: Page) {
+  const owner = page.locator('footer.footer').getByTestId('owner-attribution');
+  await owner.scrollIntoViewIfNeeded();
+  await expect(owner).toBeVisible();
+  await expect(owner).toHaveText(OWNER);
+  const layout = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid=owner-attribution]')!.getBoundingClientRect();
+    const root = document.documentElement;
+    return { left: el.left, right: el.right, vw: root.clientWidth, overflow: root.scrollWidth > root.clientWidth };
+  });
+  expect(layout.left).toBeGreaterThanOrEqual(0);
+  expect(layout.right).toBeLessThanOrEqual(layout.vw);
+  expect(layout.overflow, 'horizontal page overflow').toBe(false);
+}
+
 test('(a) user file import and analysis', async ({ page }) => {
   const rec = await gotoReady(page);
+  await expectOwnerAttribution(page); // initial screen
   await page.getByTestId('file-input').setInputFiles({ name: 'budget.xlsx', mimeType: 'application/octet-stream', buffer: haunted() });
   await expect(page.getByTestId('finding-item').first()).toBeVisible();
   await expect(page.getByTestId('finding-card')).toContainText('Range Ghost');
   await expect(page.getByTestId('finding-card')).toContainText('B2:B5');
   await expect(page.getByTestId('local-badge')).toHaveText(/Processed locally: nothing uploaded/);
+  await expectOwnerAttribution(page); // after an analysis result is displayed
+  await page.setViewportSize({ width: 375, height: 740 }); // mobile viewport
+  await expectOwnerAttribution(page);
+  const fontPx = await page.getByTestId('owner-attribution').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(fontPx, 'readable font size on mobile').toBeGreaterThanOrEqual(12);
   await finish(page, rec);
 });
 

@@ -1,6 +1,8 @@
 // Post-deploy smoke test against the public GitHub Pages site (not the local preview).
 // It checks the published build: exact CSP, a working worker, both replicas, the fix preview,
-// the source comparison, no network requests after ready, no CSP violations, no storage use.
+// the source comparison, no network requests after ready and no CSP violations. At the final
+// assertion point, localStorage and sessionStorage are empty, and no document-accessible cookies are
+// present; this is not an audit of every storage mechanism or operation (e.g. IndexedDB is not checked).
 import { test, expect } from '@playwright/test';
 
 const URL = process.env.LIVE_URL ?? 'https://brah4614-lab.github.io/EXORCELL/';

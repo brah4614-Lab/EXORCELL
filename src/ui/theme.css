@@ -147,6 +147,8 @@ a { color: var(--ghost); }
 .hint { color: var(--muted); }
 .error { color: var(--confirmed); }
 .footer { color: var(--muted); font-size: 0.8rem; padding: 0.8rem 1.2rem; border-top: 1px solid var(--line); margin-top: auto; }
+.footer p { margin: 0; overflow-wrap: anywhere; }
+.footer .owner { color: var(--ink); margin-top: 0.35rem; letter-spacing: 0.01em; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
