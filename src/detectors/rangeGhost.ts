@@ -79,6 +79,14 @@ export function detectRangeGhost(model: WorkbookView, options: RangeGhostOptions
   for (const sheet of model.sheets()) {
     const aggIndex = indexAggregates(sheet);
     const blockCache = new Map<CellModel, Block>();
+    // Sibling index: aggregates by (axis, host row or column, range start), so the sibling
+    // check never rescans every aggregate on the sheet (task 6.0).
+    const siblingIndex = new Map<string, [CellModel, AggregateInfo][]>();
+    for (const [c, a] of aggIndex) {
+      if (!a.axis) continue;
+      const k = a.axis === 'v' ? `v|${c.row}|${a.r0}` : `h|${c.col}|${a.c0}`;
+      (siblingIndex.get(k) ?? siblingIndex.set(k, []).get(k)!).push([c, a]);
+    }
     const blockOf = (c: CellModel, a: AggregateInfo): Block => {
       let b = blockCache.get(c);
       if (!b) { b = dataBlock(sheet, a, aggIndex); blockCache.set(c, b); }
@@ -92,7 +100,8 @@ export function detectRangeGhost(model: WorkbookView, options: RangeGhostOptions
       const rEnd = v ? agg.r1 : agg.c1;
       const block = blockOf(cell, agg);
       if (block.start === rStart && block.end === rEnd) continue;
-      findings.push(buildFinding(model, sheet, cell, agg, block, aggIndex, blockOf, evaluator, options));
+      const sibKey = agg.axis === 'v' ? `v|${cell.row}|${agg.r0}` : `h|${cell.col}|${agg.c0}`;
+      findings.push(buildFinding(model, sheet, cell, agg, block, siblingIndex.get(sibKey) ?? [], blockOf, evaluator, options));
     }
   }
   return findings;
@@ -100,7 +109,7 @@ export function detectRangeGhost(model: WorkbookView, options: RangeGhostOptions
 
 function buildFinding(
   model: WorkbookView, sheet: SheetView, cell: CellModel, agg: AggregateInfo, block: Block,
-  aggIndex: Map<CellModel, AggregateInfo>, blockOf: (c: CellModel, a: AggregateInfo) => Block,
+  candidates: readonly [CellModel, AggregateInfo][], blockOf: (c: CellModel, a: AggregateInfo) => Block,
   evaluator: Evaluator | null, options: RangeGhostOptions,
 ): Finding {
   const v = agg.axis === 'v';
@@ -131,9 +140,8 @@ function buildFinding(
 
   // Sibling check: same row (column ranges) or same column (row ranges), parallel, same start.
   const siblings: { cell: string; range: string; coversFullBlock: boolean }[] = [];
-  for (const [other, oa] of aggIndex) {
+  for (const [other, oa] of candidates) {
     if (other === cell || oa.axis !== agg.axis) continue;
-    if (v ? other.row !== cell.row || oa.r0 !== agg.r0 : other.col !== cell.col || oa.c0 !== agg.c0) continue;
     const ob = blockOf(other, oa);
     const os = v ? oa.r0 : oa.c0;
     const oe = v ? oa.r1 : oa.c1;
