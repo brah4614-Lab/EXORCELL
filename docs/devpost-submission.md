@@ -135,6 +135,7 @@ None. The project was created during the submission period. Third-party librarie
 - **Title:** EXORCELL: catching the spreadsheet errors that change conclusions (Kiroween 2026)
 - **Visibility:** Public
 - **Captions:** upload `EXORCELL-demo.en.srt` as English subtitles (the video also has burned-in captions).
+- **Trademarks:** the video and the YouTube text name no AI vendor; the written Devpost answers above keep the full, accurate tool attribution the rules ask for.
 - **Description:**
 
   > EXORCELL finds silent spreadsheet errors entirely inside your browser:
@@ -149,7 +150,7 @@ None. The project was created during the submission period. Third-party librarie
   > Try it: https://brah4614-lab.github.io/EXORCELL/
   > Source (MIT): https://github.com/brah4614-Lab/EXORCELL
   >
-  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with Claude, an AI coding agent, from that spec. Narration: synthetic voice (Piper TTS, LibriTTS voice, CC BY 4.0). No music.
+  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with an AI coding assistant from that spec. Narration: synthetic voice (Kokoro TTS, Apache-2.0). No music.
   >
   > #KiroweenHackathon26
 

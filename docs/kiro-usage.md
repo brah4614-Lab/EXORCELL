@@ -296,3 +296,21 @@ outcome; Claude will review and integrate those branches without rewriting their
   - The dedicated Pages endpoint (`GET /repos/…/pages`) could not be read from Claude's environment (proxy returns 403), so the build-source value itself was not read directly.
 - **Deployment.** This note does not record a successful deployment. See the next entry for the verified result.
 - **K1–K4 status:** pending (not executed in Kiro yet).
+
+## Deployment record — 2026-12-03 (Claude; not a Kiro session)
+
+- **Before dispatching, checked:**
+  - latest `origin/main` = `8f9ead285c8f4d8a21a1c9fed470635533a769cd`;
+  - repository API: `visibility=public`, `has_pages=true`;
+  - no Pages run had happened after the owner's settings change.
+  The `/pages` endpoint itself was not readable from Claude's environment.
+- **One fresh deployment:** `gh workflow run pages.yml --ref main` → run **47152559942**. Both jobs succeeded: `build` (tests, build, network/CSP guard, artifact upload) and `deploy`.
+- **Independent functional check of the public site.** Claude's own environment cannot open `github.io`: the shell proxy refuses it, and the Chrome extension was not connected. So the check ran on a GitHub-hosted runner, using the read-only workflow `.github/workflows/live-check.yml` (run **47153125157**, Chromium, `tests/live/live.spec.ts`). Result: **1 passed**. It verified against `https://brah4614-lab.github.io/EXORCELL/`:
+  - HTTP 200, with the exact approved CSP present once in the served HTML;
+  - the worker reaches Ready;
+  - Reinhart–Rogoff replica → Range Ghost HIGH with `L30:L49`, and the fix preview removes the finding;
+  - PHE replica → possible truncation; with the generated CSV, keys and same-scope confirmation → CONFIRMED, 15,841 missing;
+  - zero network requests after Ready;
+  - zero CSP violations;
+  - empty `localStorage`, `sessionStorage` and cookies.
+- **Not verified:** behaviour in browsers other than Chromium; the uploaded screenshot artifact could not be downloaded into Claude's environment.
