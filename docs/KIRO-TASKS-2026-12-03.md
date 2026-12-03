@@ -1,29 +1,41 @@
 # Kiro task pack — 2026-12-03
 
-**Who runs these:** the owner, in Kiro IDE, on the owner's machine. Claude has no Kiro
-integration in its environment and does not run, simulate or report Kiro sessions.
+**Who runs these:** the owner, through **Kiro CLI V3 in GitHub Codespaces**. This is the same surface documented for Task 1 (session KIRO-20261202-01, Codespaces machine `acp-client`). No local Kiro IDE is needed. Claude has no Kiro integration in its environment and does not run, simulate or report Kiro sessions. K1–K4 stay **pending** until they are actually executed in Kiro.
 
-**Purpose:** real validation work that benefits the shipped application, chosen so it does
-not overlap Claude's in-progress work (docs, merge, deployment, video). Nothing here rewrites
-working components.
+**Purpose:** real validation work that benefits the shipped application, chosen so it does not overlap Claude's work. Nothing here rewrites working components.
+
+> *Correction (2026-12-03):* an earlier version of this file said "Kiro IDE on the owner's machine" and used `abe7611` as the starting point. Both were wrong. The surface is Kiro CLI V3 in Codespaces, and every task now starts from the latest `origin/main`.
+
+## 0. Start a session (CLI V3, Codespaces)
+
+Run these in the Codespaces terminal for this repository:
+
+```sh
+kiro-cli --version                 # record the exact version in docs/kiro-usage.md
+git fetch origin --prune
+git status --short                 # must be clean; stop and inspect if it is not
+git ls-remote --heads origin 'kiro/k*'   # an existing task branch must be inspected, never overwritten
+git switch -c kiro/<task-id> origin/main
+git rev-parse HEAD                 # record this base SHA in the session entry
+kiro-cli                           # start the agent (V3 is the default harness from CLI 3.0)
+```
+
+- Inside the session, run `/hooks` and record the hooks the CLI lists for this workspace. If `/hooks` or any command behaves differently in your installed version, record what actually happened.
+- The prompts below can be pasted directly into the CLI chat. They tell the agent which spec and steering files to read, so no IDE-only spec view is needed.
 
 ## Isolation rules (all tasks)
 
-1. Start every task from the same base:
-   `git fetch origin && git switch -c kiro/<task-id> origin/claude/mvp`
-   (base at the time of writing: `abe7611`; use the latest `claude/mvp` if it has moved).
-2. Touch **only** the files listed under "May create / change". New test files are named
-   `*.kiro.test.ts` so their origin is visible in the tree.
-3. Do not edit `.kiro/hooks/*`, `package.json`, `package-lock.json`, `index.html`, `vite.config.ts`,
-   the CSP or anything under `src/io/` (security gate).
-4. Before committing, run `npm test` and `bash scripts/kiro-hooks/check-network-csp.sh`;
-   both must pass. Push the branch; do **not** merge. Claude reviews, re-runs the full suite
-   and integrates.
-5. Append one session entry per task to `docs/kiro-usage.md` using the existing template,
-   with the real outcome (including failures). Do not edit earlier entries.
-6. If Kiro finds a genuine defect in `src/`, keep the failing test, describe the defect in
-   the session entry, and propose the smallest fix in a **separate commit** on the same
-   branch so it can be reviewed on its own.
+1. One branch per task, created from the latest `origin/main` as above. Do not reuse `abe7611` as a base; it is only the commit that K4 reviews.
+2. Touch **only** the files listed under "May create / change". New test files are named `*.kiro.test.ts`, so their origin is visible in the tree.
+3. Do not edit:
+   - `.kiro/hooks/*`, `package.json`, `package-lock.json`, `index.html`, `vite.config.ts` or the CSP;
+   - anything under `src/io/` (the security gate).
+4. Before committing, have the agent run `npm test` and `bash scripts/kiro-hooks/check-network-csp.sh`. Both must pass. Push the branch; do **not** merge. Claude reviews it, re-runs the full suite and opens the integration PR.
+5. Append one session entry per task to `docs/kiro-usage.md` using the existing template, with the real outcome, including failures. Do not edit earlier entries.
+6. If Kiro finds a genuine defect in `src/`:
+   - keep the failing test;
+   - describe the defect in the session entry;
+   - propose the smallest fix in a **separate commit** on the same branch, so it can be reviewed on its own.
 
 ---
 
@@ -36,7 +48,7 @@ working components.
   `.kiro/steering/tech.md` is the contract the Range Ghost impact numbers depend on. An
   independent, rule-by-rule test written from the steering text (not from the code) catches
   any row the current tests do not pin down.
-- **Prompt for Kiro (spec mode):**
+- **Prompt for the Kiro CLI agent:**
 
   > Read `.kiro/steering/tech.md`, section "Evaluator semantics (supported subset)", and
   > `.kiro/specs/exorcell-mvp/requirements.md` requirement 14. For **every** bullet in that
@@ -59,7 +71,7 @@ working components.
 - **Why it is useful:** task 19 requires a contrast check and none exists yet. The theme uses
   coloured text (`--ghost`, `--imposter`, `--wraith`, `--confirmed`, `--high`, `--medium`,
   `--note`, `--ember`, `--muted`, `--focus`) on dark panels (`--bg`, `--panel`, `--panel-2`).
-- **Prompt for Kiro:**
+- **Prompt for the Kiro CLI agent:**
 
   > Write `tests/ui/contrast.kiro.test.ts` (Vitest, Node environment, no new dependencies). Read
   > `src/ui/theme.css` as text, extract the hex custom properties from `:root`, implement the
@@ -74,33 +86,38 @@ working components.
 ## K3 — Real hook executions and spec task status
 
 - **Branch:** `kiro/k3-hooks-and-tasks`
-- **May create / change:** `.kiro/specs/exorcell-mvp/tasks.md` (checkbox state only);
-  `docs/kiro-usage.md` (append).
-- **Why it is useful:** the four hooks in `.kiro/hooks/` have not yet been executed by Kiro on
-  the implemented code, and `tasks.md` still shows every task unchecked although most are
-  implemented and tested.
-- **Steps:**
-  1. Open `src/detectors/rangeGhost.ts` in Kiro, save it without changes (or add and remove a
-     space). Expected: `core-detector-tests` (npm test), `benchmark-on-save` (npm run bench) and
-     `network-csp-guard` run. Record each hook's actual output summary and exit status.
-     `npm run bench` rewrites `docs/benchmark-results.md` and `bench/results.json`; keep those
-     files only if their numbers are unchanged apart from timings, otherwise report the change.
-  2. Ask Kiro, in the spec view, to update the checkbox state in `tasks.md` **only** for
-     sub-tasks whose evidence it can verify by running the named tests (for example
-     `npx vitest run tests/core/round.test.ts` for 13.2b). Leave unverified items unchecked,
-     and leave 22–27 (release, video, submission) unchecked.
-- **Accept when:** hook outputs and the list of tasks marked complete (with the command that
-  verified each) are recorded in the session entry.
+- **May create / change:**
+  - a temporary probe file, created and deleted by the agent within the session;
+  - `.kiro/specs/exorcell-mvp/tasks.md` (checkbox state only);
+  - `docs/kiro-usage.md` (append only).
+- **Why it is useful:** the four hooks in `.kiro/hooks/` have never been observed running in Kiro on the implemented code, and `tasks.md` still shows every task unchecked.
+- **How `PostFileSave` behaves in CLI V3:**
+  - The trigger is supported, and its matcher is evaluated against the saved file's path.
+  - It responds to files written by the **Kiro agent's own file-writing tools** during the session, not to a manual save in an external editor.
+  - So do **not** open `rangeGhost.ts` and save it by hand; that will not trigger anything.
+- **Prompt for the Kiro CLI agent (hook probe):**
+
+  > Using your own file-writing tool, create `src/detectors/.kiro-hook-probe.md` containing one line `probe 1`. Then edit it with your file tool to `probe 2`. After each write, report every hook that ran, with its name, command, output summary and exit status, exactly as you observed it. Then delete the file with your own tool, run `git status --short`, and confirm the working tree is clean. Do not modify any other file, hook definition, dependency or lockfile.
+
+  - The path `src/detectors/.kiro-hook-probe.md` matches the matchers of `core-detector-tests` (`npm test`), `benchmark-on-save` (`npm run bench`) and `network-csp-guard` (the guard script).
+  - `npm run bench` rewrites `docs/benchmark-results.md` and `bench/results.json`. If only timings or the Node version change, restore them with `git checkout -- docs/benchmark-results.md bench/results.json`. If counts change, stop and report it.
+  - `dependency-docs-reminder` only matches `package.json` / `package-lock.json`. Do not edit those files to make it fire; record it as **not exercised**.
+  - If a hook does not run in the installed CLI version, record that limitation. Never infer a run from the existence of the JSON file.
+- **Prompt for the Kiro CLI agent (task status):**
+
+  > Read `.kiro/specs/exorcell-mvp/tasks.md`. For each sub-task, run the test command that verifies it (for example `npx vitest run tests/core/round.test.ts` for 13.2b) and tick the checkbox **only** if that command passes in this session. Leave unverified items, and tasks 22–27 (release, video, submission), unchecked. List each ticked item with the command that verified it.
+
+- **Accept when:** the session entry records the CLI version, the `/hooks` listing, each observed hook execution (or its absence), the clean working tree after the probe, and every ticked task with its verifying command.
 
 ## K4 — Independent review of the numeric-boundary change
 
-- **Branch:** `kiro/k4-review-abe7611` (review only; tests may be added)
+- **Branch:** `kiro/k4-review-abe7611`, created from the latest `origin/main` (review only; tests may be added). `abe7611` is the historical commit under review, not the base.
 - **May create / change:** `tests/core/numericBoundaries.kiro.test.ts` (new, optional).
 - **Why it is useful:** commit `abe7611` made one interpretive decision the spec does not settle
   (numeric text beyond the binary64 range gives `#VALUE!`), and added fail-closed rules at
   import. A second, independent review against requirements 3, 14 and the design's numeric
   domain notes is worth having before release.
-- **Prompt for Kiro:**
+- **Prompt for the Kiro CLI agent:**
 
   > Review commit `abe7611` against `.kiro/specs/exorcell-mvp/requirements.md` (requirements 3
   > and 14), `design.md` and `.kiro/steering/tech.md` ("Excel worksheet numeric domain", ROUND).
@@ -116,7 +133,9 @@ working components.
 
 ## Integration (Claude, after each push)
 
-For each `kiro/*` branch: review the diff, check that only allowed files changed, run
-`npx tsc --noEmit`, the full `npx vitest run`, the guard, and Playwright; then merge into
-`claude/mvp` with a merge commit that names the branch, so Kiro's commits keep their own
-history. Any fix commit to `src/` is reviewed separately before it is merged.
+For each `kiro/*` branch, Claude will:
+1. check that only the allowed files changed;
+2. run `npx tsc --noEmit`, the full `npx vitest run`, the guard script and Playwright;
+3. open a PR from that branch into `main`, keeping Kiro's commits and history intact.
+
+Any fix commit to `src/` is reviewed on its own before the PR is merged. Merging remains the owner's decision.

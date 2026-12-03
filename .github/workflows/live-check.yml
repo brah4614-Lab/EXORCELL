@@ -1,0 +1,37 @@
+name: Live site check
+
+# Opens the published GitHub Pages site in Chromium and exercises it end to end.
+# Read-only: it deploys nothing and changes nothing.
+on:
+  workflow_run:
+    workflows: [Deploy to GitHub Pages]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/live-check.yml
+      - tests/live/**
+      - playwright.live.config.ts
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke test the public site
+        run: npx playwright test -c playwright.live.config.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-report
+          path: live-report/

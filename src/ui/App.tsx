@@ -216,6 +216,9 @@ export function App({ client }: { client: WorkerClient }) {
           EXORCELL {APP_VERSION} · MIT licensed · Spreadsheet contents never leave this tab; there is no server, upload,
           telemetry or account. Findings are evidence for review, not automatic corrections.
         </p>
+        <p className="owner" data-testid="owner-attribution">
+          Designer &amp; individual project owner: Raed Alhamdan
+        </p>
       </footer>
     </div>
   );

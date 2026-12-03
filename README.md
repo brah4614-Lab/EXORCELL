@@ -4,6 +4,8 @@
 
 **Live app:** https://brah4614-lab.github.io/EXORCELL/ · **License:** MIT · Built for Kiroween 2026 (Frankenstein category)
 
+**Designer & individual project owner: Raed Alhamdan.** EXORCELL is an individually owned project, not a team-owned project. How it was developed, and which tools assisted, is described in [How it was built](#how-it-was-built).
+
 ## The problem
 
 Two well-known spreadsheet incidents show how small structural errors become big ones:

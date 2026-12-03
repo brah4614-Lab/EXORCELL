@@ -1,6 +1,6 @@
 # Devpost submission package — EXORCELL (Kiroween 2026)
 
-Prepared by Claude for the owner. **The owner fills in and submits the Devpost form personally.**
+Prepared for the project owner. **The owner completes and submits the Devpost form personally.**
 Every statement below can be checked against the repository. Paragraphs marked
 **[ONLY IF RUN]** describe Kiro tasks from `docs/KIRO-TASKS-2026-12-03.md`. Include them only
 if those Kiro sessions actually happened, and replace the bracketed values with the real
@@ -11,6 +11,10 @@ results recorded in `docs/kiro-usage.md`.
 | Field | Value |
 |---|---|
 | Project name | EXORCELL |
+| Designer | Raed Alhamdan |
+| Project owner | Raed Alhamdan |
+| Entry type | Individual |
+| Ownership | Individually owned project; not a team entry. |
 | Tagline (≤ 200 chars) | Finds the spreadsheet errors that change conclusions (short ranges, broken formula patterns, rows lost at format limits) entirely in your browser, with zero network requests. |
 | Category | **Frankenstein** |
 | Bonus categories | Only those the owner qualifies for (see the end of this file) |
@@ -68,7 +72,7 @@ Together they make a forensic auditor that runs offline in a tab.
   - four agent hooks.
 - **The application code** on top of that scaffold was written with **Claude (Anthropic), an AI coding agent**, task by task from the Kiro spec. This covers the detectors, evaluator, Stage-A gate, worker, UI, tests and benchmark. The split is recorded commit by commit in `docs/kiro-usage.md`. Deviations from the spec found while implementing are listed in `docs/spec-changelog.md`.
 - **Verification**, all in CI on every push:
-  - 218 unit and property tests;
+  - 219 unit and property tests (CI run 47142805233);
   - adversarial archive tests with a 400-run byte-corruption fuzz;
   - 10 Playwright browser tests against the production build. The user flows fail on any network request after ready, any CSP violation or any inline style; the forced worker-failure test allows only the two expected blocked `data:` worker reports;
   - `npm audit`.
@@ -77,7 +81,7 @@ Together they make a forensic auditor that runs offline in a tab.
 
 The bullets follow the write-up topics in the official rules. State only what is true; each item names where its evidence is.
 
-- **Surfaces.** Kiro CLI V3, running in GitHub Codespaces, for Task 1 and its corrections C1–C3 (session KIRO-20261202-01 in `docs/kiro-usage.md`). **[ONLY IF RUN]** Kiro IDE for tasks K1–K4.
+- **Surfaces.** Kiro CLI V3, running in GitHub Codespaces, for Task 1 and its corrections C1–C3 (session KIRO-20261202-01 in `docs/kiro-usage.md`). **[ONLY IF RUN]** The same Kiro CLI V3 / Codespaces surface for tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`).
 - **Spec-driven development.** The project is organised as a Kiro spec. Kiro worked from it in Task 1, and it defined the rest of the build:
   - Requirements → design properties → tasks. Every test file names the Property it checks.
   - Because the spec existed before any code, independent reviews could correct design problems on paper, such as the subnormal-number rule, lazy `IF`, and the Stage-A byte budgets (spec revisions r2.6 → r2.7 in `docs/spec-changelog.md`).
@@ -135,6 +139,7 @@ None. The project was created during the submission period. Third-party librarie
 - **Title:** EXORCELL: catching the spreadsheet errors that change conclusions (Kiroween 2026)
 - **Visibility:** Public
 - **Captions:** upload `EXORCELL-demo.en.srt` as English subtitles (the video also has burned-in captions).
+- **Trademarks:** the video and the YouTube text name no AI vendor; the written Devpost answers above keep the full, accurate tool attribution the rules ask for.
 - **Description:**
 
   > EXORCELL finds silent spreadsheet errors entirely inside your browser:
@@ -149,7 +154,7 @@ None. The project was created during the submission period. Third-party librarie
   > Try it: https://brah4614-lab.github.io/EXORCELL/
   > Source (MIT): https://github.com/brah4614-Lab/EXORCELL
   >
-  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with Claude, an AI coding agent, from that spec. Narration: synthetic voice (Piper TTS, LibriTTS voice, CC BY 4.0). No music.
+  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with an AI coding assistant from that spec. Narration: synthetic voice. No music.
   >
   > #KiroweenHackathon26
 

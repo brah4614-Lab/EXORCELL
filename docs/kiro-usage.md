@@ -1,6 +1,16 @@
 # Kiro Usage Log — EXORCELL
 
-**Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro IDE work on the owner's machine. It is not a planned-work checklist and must never contain invented actions or test results.
+**Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro work and, in clearly separated sections, non-Kiro engineering assistance. It is not a planned-work checklist and must never contain invented actions or test results.
+
+**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) use the same surface and remain **pending**: the owner has not run them yet.
+
+**Current state (2026-12-04):**
+- The repository is **public**; the owner changed its visibility.
+- The owner selected **GitHub Actions** as the GitHub Pages source.
+- PRs #1–#5 are merged, and the MVP is on `main`.
+- The public Pages deployment succeeded in run 47152559942.
+- The live-site Chromium check passed in run 47153125157.
+- Details are in the dated notes at the end of this file.
 
 ## Operating rules
 
@@ -16,8 +26,9 @@
 - Approved specification: r2.7, approved by the owner on 2026-12-01.
 - Frozen baseline snapshot branch: `baseline/r2.7-approved-2026-12-01` (created after the approved documentation commit).
 - Implementation branch: `implementation/mvp-2026-12-01`.
-- Code authoring takes place in Kiro IDE on the owner's machine. This log is committed with the implementation work.
-- The repository remains private. No merge to `main`, deployment, public publication, visibility change, or Devpost submission without separate explicit owner approval.
+- *Historical (as written on 2026-12-01, superseded):* "Code authoring takes place in Kiro IDE on the owner's machine." This is not what happened. The documented Kiro work used Kiro CLI V3 in GitHub Codespaces, and the MVP code was later written by Claude under the owner's mandate (see "Non-Kiro engineering record").
+- *Historical (as written on 2026-12-01, superseded):* "The repository remains private. No merge to `main`, deployment, public publication, visibility change, or Devpost submission without separate explicit owner approval." The owner later approved and carried out these steps: merges #1–#5, public visibility, the Pages source and a verified deployment. The Devpost submission remains the owner's own action.
+- Current: this log is committed with the work it records. Releases go through owner-reviewed PRs into `main`.
 - XLSX import remains closed until the full Stage-A security gate and adversarial evidence pass. See the hard checkpoint in `.kiro/specs/exorcell-mvp/tasks.md`.
 
 ## Session template
@@ -284,3 +295,33 @@ are recorded in `docs/spec-changelog.md` (2026-12-03, D-01 … D-12).
 **Kiro work still available to the owner:** see `docs/KIRO-TASKS-2026-12-03.md` (isolated
 branches `kiro/k1…k4`). Any such session must be logged above as a `KIRO-…` entry with its real
 outcome; Claude will review and integrate those branches without rewriting their history.
+
+---
+
+## Correction and status note — 2026-12-03 (added by Claude; earlier entries unchanged)
+
+- **Kiro surface.** The baseline section originally said code authoring "takes place in Kiro IDE on the owner's machine" (now marked as historical). The documented Kiro work did not happen there. Task 1 (KIRO-20261202-01 and corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`), as the "Kiro CLI V3 / Codespaces context" section records. The pending tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) are written for that same CLI V3 / Codespaces surface.
+- **Test count correction.** The MVP record above says CI run 47086053954 had "218 unit/property tests + 1 skipped under root". That is wrong for CI. The CI log shows `Tests 219 passed (219)`; the one skip happens only in local runs as root. CI run 47142805233 on `main` (`8f9ead2`) also shows 219 passed, 17 test files, and Playwright 10 passed.
+- **Owner actions (reported by the owner, 2026-12-03).** The owner changed the repository visibility to **Public** and the GitHub Pages source to **GitHub Actions**, and made no other changes.
+  - Independently confirmed by Claude: `visibility=public` and `has_pages=true` from the repository API.
+  - The dedicated Pages endpoint (`GET /repos/…/pages`) could not be read from Claude's environment (proxy returns 403), so the build-source value itself was not read directly.
+- **Deployment.** This note does not record a successful deployment. See the next entry for the verified result.
+- **K1–K4 status:** pending (not executed in Kiro yet).
+
+## Deployment record — 2026-12-03 (Claude; not a Kiro session)
+
+- **Before dispatching, checked:**
+  - latest `origin/main` = `8f9ead285c8f4d8a21a1c9fed470635533a769cd`;
+  - repository API: `visibility=public`, `has_pages=true`;
+  - no Pages run had happened after the owner's settings change.
+  The `/pages` endpoint itself was not readable from Claude's environment.
+- **One fresh deployment:** `gh workflow run pages.yml --ref main` → run **47152559942**. Both jobs succeeded: `build` (tests, build, network/CSP guard, artifact upload) and `deploy`.
+- **Independent functional check of the public site.** Claude's own environment cannot open `github.io`: the shell proxy refuses it, and the Chrome extension was not connected. So the check ran on a GitHub-hosted runner, using the read-only workflow `.github/workflows/live-check.yml` (run **47153125157**, Chromium, `tests/live/live.spec.ts`). Result: **1 passed**. It verified against `https://brah4614-lab.github.io/EXORCELL/`:
+  - HTTP 200, with the exact approved CSP present once in the served HTML;
+  - the worker reaches Ready;
+  - Reinhart–Rogoff replica → Range Ghost HIGH with `L30:L49`, and the fix preview removes the finding;
+  - PHE replica → possible truncation; with the generated CSV, keys and same-scope confirmation → CONFIRMED, 15,841 missing;
+  - zero network requests after Ready;
+  - zero CSP violations;
+  - at the final assertion point, `localStorage` and `sessionStorage` are empty and no document-accessible cookies are present. This is not an audit of every storage mechanism; IndexedDB, for example, is not checked.
+- **Not verified:** behaviour in browsers other than Chromium; the uploaded screenshot artifact could not be downloaded into Claude's environment.
