@@ -53,6 +53,9 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig({
+  // Relative asset URLs so the same static build works at a domain root or under a
+  // sub-path (GitHub Pages project site: /EXORCELL/). Assets stay same-origin ('self').
+  base: './',
   plugins: [react(), cspPlugin()],
 
   worker: {

@@ -247,3 +247,40 @@ A third correction pass applied 2026-12-02 per owner instruction. HEAD before th
 The 5 C4-specific cases were also run against the C3 script (`bb3da37`) and failed there, confirming the tests detect the corrected defects.
 
 **Reconciliation with the owner's Codespaces workspace:** the uncommitted C3 edits that existed only in the owner's Codespaces workspace were **not accessible** to Claude and were **not** inspected, preserved or merged. C4 independently implements the corrections described for them, starting from the pushed commit `bb3da37`. Direct reconciliation with that local diff could not be verified. The owner's untracked transport/evidence files were not staged, modified or published.
+
+---
+
+## Non-Kiro engineering record — MVP implementation by Claude (2026-12-02 → 2026-12-03)
+
+**This section is not a Kiro session.** It records work done by Claude (Anthropic) under the owner's
+"Full autonomous end-to-end engineering mandate" of 2026-12-02, on branch `claude/mvp`, so that the
+Kiro evidence above is not confused with it. Claude had no Kiro integration in its environment; it
+did not run Kiro, did not trigger Kiro hooks and did not use Kiro's Correctness feature. Where Claude
+ran the same commands that the hooks invoke (`npm test`, `npm run bench`, the guard script), those
+were ordinary shell runs, not hook executions.
+
+**What Kiro contributed, and what Claude built on:** the r2.7 specification (requirements, design
+with Properties 1–17, tasks) and steering files in `.kiro/`, authored by the owner with AI
+assistance and approved 2026-12-01; Task 1 (scaffold, pinned dependencies, Vite CSP plugin, four
+hooks, guard script) from Kiro session KIRO-20261202-01 and its corrections C1–C3. Claude's
+implementation follows that spec task by task and its tests are derived from those Properties.
+
+| Commit | Scope (spec tasks) |
+|---|---|
+| `49815e9` | Tasks 2–4, 6–8, 13–15, 17: A1 addressing, parser, R1C1 patterns, immutable model, evaluator, ROUND (BigInt algorithm), three detectors, findings |
+| `def03dc` | Tasks 5, 11, 16: XLSX Stage-A gate, XLS CFB/BIFF validation, guarded SheetJS import, replicas |
+| `687193c` | Task 9: worker, WorkerClient state machine |
+| `3bd3470` | Tasks 10, 12, 19, 20: UI, Playwright flows (a)–(g), exports |
+| `408e286`, `c6012f2` | Tooling: `@types/node`, Node type-stripping refactor |
+| `66a9a20` | Task 18: benchmark |
+| `abe7611` | Numeric boundaries; fail-closed Stage-A tests |
+
+**Verification evidence (2026-12-03):** GitHub Actions run 47086053954 on `abe7611` passed every
+step (npm ci, typecheck, 218 unit/property tests + 1 skipped under root, production build, guard,
+Playwright E2E 10/10 with bundled Chromium, npm audit). Locally: SheetJS 0.20.3 tarball SHA-512
+matched the lockfile; Playwright 10/10 on Google Chrome. Spec deviations found while implementing
+are recorded in `docs/spec-changelog.md` (2026-12-03, D-01 … D-12).
+
+**Kiro work still available to the owner:** see `docs/KIRO-TASKS-2026-12-03.md` (isolated
+branches `kiro/k1…k4`). Any such session must be logged above as a `KIRO-…` entry with its real
+outcome; Claude will review and integrate those branches without rewriting their history.
