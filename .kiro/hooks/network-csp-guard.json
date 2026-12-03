@@ -1,0 +1,1 @@
+{ "version": "v1", "hooks": [ { "name": "network-csp-guard", "trigger": "PostFileSave", "matcher": "(^|/)src/|(^|/)index\\.html$", "action": { "type": "command", "command": "bash scripts/kiro-hooks/check-network-csp.sh" }, "timeout": 30, "enabled": true } ] }

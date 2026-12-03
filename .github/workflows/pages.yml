@@ -1,0 +1,49 @@
+name: Deploy to GitHub Pages
+
+# Static deployment of the production build. The same checks as CI gate the upload:
+# nothing is published unless tests, the build and the network/CSP guard pass.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm ci
+        run: npm ci
+      - name: Unit and property tests
+        run: npm test
+      - name: Production build (typecheck + CSP injection)
+        run: npm run build
+      - name: Network/CSP guard on the build that will be published
+        run: bash scripts/kiro-hooks/check-network-csp.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

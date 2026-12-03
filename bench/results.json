@@ -1,0 +1,36 @@
+{
+  "seed": 20261203,
+  "count": 200,
+  "generatorVersion": "1.1.0",
+  "rows": [
+    {
+      "detector": "range-ghost",
+      "tp": 101,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1
+    },
+    {
+      "detector": "imposter-cell",
+      "tp": 211,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1
+    },
+    {
+      "detector": "truncation",
+      "tp": 64,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1
+    }
+  ],
+  "plantedCount": 290,
+  "cleanWithFindings": 0,
+  "ineligibleCount": 10,
+  "ineligibleFlagged": 0,
+  "misses": []
+}
