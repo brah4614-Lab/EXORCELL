@@ -284,3 +284,15 @@ are recorded in `docs/spec-changelog.md` (2026-12-03, D-01 … D-12).
 **Kiro work still available to the owner:** see `docs/KIRO-TASKS-2026-12-03.md` (isolated
 branches `kiro/k1…k4`). Any such session must be logged above as a `KIRO-…` entry with its real
 outcome; Claude will review and integrate those branches without rewriting their history.
+
+---
+
+## Correction and status note — 2026-12-03 (added by Claude; earlier entries unchanged)
+
+- **Kiro surface.** The baseline section above says code authoring "takes place in Kiro IDE on the owner's machine". The documented Kiro work did not happen there. Task 1 (KIRO-20261202-01 and corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`), as the "Kiro CLI V3 / Codespaces context" section records. The pending tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) are written for that same CLI V3 / Codespaces surface.
+- **Test count correction.** The MVP record above says CI run 47086053954 had "218 unit/property tests + 1 skipped under root". That is wrong for CI. The CI log shows `Tests 219 passed (219)`; the one skip happens only in local runs as root. CI run 47142805233 on `main` (`8f9ead2`) also shows 219 passed, 17 test files, and Playwright 10 passed.
+- **Owner actions (reported by the owner, 2026-12-03).** The owner changed the repository visibility to **Public** and the GitHub Pages source to **GitHub Actions**, and made no other changes.
+  - Independently confirmed by Claude: `visibility=public` and `has_pages=true` from the repository API.
+  - The dedicated Pages endpoint (`GET /repos/…/pages`) could not be read from Claude's environment (proxy returns 403), so the build-source value itself was not read directly.
+- **Deployment.** This note does not record a successful deployment. See the next entry for the verified result.
+- **K1–K4 status:** pending (not executed in Kiro yet).

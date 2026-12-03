@@ -68,7 +68,7 @@ Together they make a forensic auditor that runs offline in a tab.
   - four agent hooks.
 - **The application code** on top of that scaffold was written with **Claude (Anthropic), an AI coding agent**, task by task from the Kiro spec. This covers the detectors, evaluator, Stage-A gate, worker, UI, tests and benchmark. The split is recorded commit by commit in `docs/kiro-usage.md`. Deviations from the spec found while implementing are listed in `docs/spec-changelog.md`.
 - **Verification**, all in CI on every push:
-  - 218 unit and property tests;
+  - 219 unit and property tests (CI run 47142805233);
   - adversarial archive tests with a 400-run byte-corruption fuzz;
   - 10 Playwright browser tests against the production build. The user flows fail on any network request after ready, any CSP violation or any inline style; the forced worker-failure test allows only the two expected blocked `data:` worker reports;
   - `npm audit`.
@@ -77,7 +77,7 @@ Together they make a forensic auditor that runs offline in a tab.
 
 The bullets follow the write-up topics in the official rules. State only what is true; each item names where its evidence is.
 
-- **Surfaces.** Kiro CLI V3, running in GitHub Codespaces, for Task 1 and its corrections C1–C3 (session KIRO-20261202-01 in `docs/kiro-usage.md`). **[ONLY IF RUN]** Kiro IDE for tasks K1–K4.
+- **Surfaces.** Kiro CLI V3, running in GitHub Codespaces, for Task 1 and its corrections C1–C3 (session KIRO-20261202-01 in `docs/kiro-usage.md`). **[ONLY IF RUN]** The same Kiro CLI V3 / Codespaces surface for tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`).
 - **Spec-driven development.** The project is organised as a Kiro spec. Kiro worked from it in Task 1, and it defined the rest of the build:
   - Requirements → design properties → tasks. Every test file names the Property it checks.
   - Because the spec existed before any code, independent reviews could correct design problems on paper, such as the subnormal-number rule, lazy `IF`, and the Stage-A byte budgets (spec revisions r2.6 → r2.7 in `docs/spec-changelog.md`).

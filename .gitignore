@@ -1,2 +1,5 @@
 node_modules/
 dist/
+live-report/
+test-results/
+playwright-report/
