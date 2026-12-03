@@ -25,14 +25,16 @@ const BINARY_PREC: Record<string, number> = {
 };
 
 class ParseFail extends Error {
-  constructor(readonly reason: string) { super(reason); }
+  readonly reason: string;
+  constructor(reason: string) { super(reason); this.reason = reason; }
 }
 class DepthFail extends Error {}
 
 class Parser {
   private pos = 0;
   private depth = 0;
-  constructor(private readonly toks: Token[]) {}
+  private readonly toks: Token[];
+  constructor(toks: Token[]) { this.toks = toks; }
 
   private peek(): Token | undefined { return this.toks[this.pos]; }
   private next(): Token | undefined { return this.toks[this.pos++]; }

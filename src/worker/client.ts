@@ -21,8 +21,12 @@ export interface ClientState {
 }
 
 export class RequestFailed extends Error {
-  constructor(message: string, readonly reason: 'protocol' | 'crash' | 'cancelled' | 'not-ready', readonly errorKind?: string) {
+  readonly reason: 'protocol' | 'crash' | 'cancelled' | 'not-ready';
+  readonly errorKind?: string;
+  constructor(message: string, reason: 'protocol' | 'crash' | 'cancelled' | 'not-ready', errorKind?: string) {
     super(message);
+    this.reason = reason;
+    this.errorKind = errorKind;
   }
 }
 

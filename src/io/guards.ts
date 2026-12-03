@@ -25,7 +25,15 @@ export interface StageAResult {
 }
 
 class BudgetExceeded extends Error {
-  constructor(readonly limit: 'entry-actual-size' | 'total-actual-size', readonly value: number, readonly max: number) { super(limit); }
+  readonly limit: 'entry-actual-size' | 'total-actual-size';
+  readonly value: number;
+  readonly max: number;
+  constructor(limit: 'entry-actual-size' | 'total-actual-size', value: number, max: number) {
+    super(limit);
+    this.limit = limit;
+    this.value = value;
+    this.max = max;
+  }
 }
 
 export interface StageAOptions {

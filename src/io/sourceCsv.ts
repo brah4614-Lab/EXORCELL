@@ -3,7 +3,13 @@ export const CSV_MAX_BYTES = 50 * 1024 * 1024;
 export const CSV_MAX_ROWS = 2_000_000;
 
 export class CsvError extends Error {
-  constructor(message: string, readonly row?: number, readonly limit?: string) { super(message); }
+  readonly row?: number;
+  readonly limit?: string;
+  constructor(message: string, row?: number, limit?: string) {
+    super(message);
+    this.row = row;
+    this.limit = limit;
+  }
 }
 
 /** Parses CSV text into rows of fields. Blank lines are skipped. Throws CsvError. */

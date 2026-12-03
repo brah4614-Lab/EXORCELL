@@ -30,16 +30,26 @@ const LABELS: Record<LimitName, string> = {
 /** A file limit was exceeded: the import stops and no partial model or finding is kept. */
 export class LimitExceeded extends Error {
   readonly kind = 'limit-exceeded';
-  constructor(readonly stage: 'A' | 'B', readonly limit: LimitName, readonly value: number, readonly max: number) {
+  readonly stage: 'A' | 'B';
+  readonly limit: LimitName;
+  readonly value: number;
+  readonly max: number;
+  constructor(stage: 'A' | 'B', limit: LimitName, value: number, max: number) {
     super(`This file exceeds the ${LABELS[limit]} limit, so it was not analyzed.`);
+    this.stage = stage;
+    this.limit = limit;
+    this.value = value;
+    this.max = max;
   }
 }
 
 /** The archive is structurally invalid or unsafe (rejected before SheetJS). */
 export class InvalidArchive extends Error {
   readonly kind = 'invalid-archive';
-  constructor(readonly reason: string, detail?: string) {
+  readonly reason: string;
+  constructor(reason: string, detail?: string) {
     super(`This file is not a valid, safe workbook archive (${reason}${detail ? `: ${detail}` : ''}), so it was not analyzed.`);
+    this.reason = reason;
   }
 }
 

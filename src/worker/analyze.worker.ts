@@ -1,5 +1,5 @@
 // Analysis worker. Imported with ?worker&inline, so it is embedded in the main bundle and
-// started from a Blob URL: no network request, no dynamic import, no importScripts.
+// started from a Blob URL: no network request and no dynamic or classic script loading.
 // It keeps the current model in memory for comparison and fix-preview requests.
 import * as XLSX from 'xlsx';
 import { addr } from '../core/a1.ts';
