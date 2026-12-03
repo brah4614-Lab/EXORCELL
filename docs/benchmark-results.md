@@ -16,12 +16,14 @@
 | Imposter Cell | 211 | 0 | 0 | 100.0% | 100.0% |
 | Truncation Wraith | 64 | 0 | 0 | 100.0% | 100.0% |
 
+Counts are per detector expectation, not per planted bug: a shortened total in a totals row is expected from both Range Ghost and Imposter Cell, so the 376 true positives come from 290 planted bugs.
+
 ## Performance (Requirement 13.2)
 
 Dense sheet: 300,020 non-empty cells (30,000 rows × 10 columns, 2 formula columns, a totals row).
-Model build 577 ms; detectors 1–3 350 ms; findings: 0.
+Model build 488 ms; detectors 1–3 246 ms; findings: 0.
 Measured on the machine that ran this command (linux/x64); not a browser measurement.
-Whole corpus analysis time: 374 ms.
+Whole corpus analysis time: 272 ms.
 
 ## Known limitations
 
