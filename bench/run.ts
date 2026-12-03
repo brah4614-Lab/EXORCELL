@@ -78,6 +78,8 @@ const md = [
   '|---|---:|---:|---:|---:|---:|',
   ...rows.map((r) => `| ${DETECTOR_NAMES[r.detector]} | ${r.tp} | ${r.fp} | ${r.fn} | ${pct(r.precision)} | ${pct(r.recall)} |`),
   '',
+  `Counts are per detector expectation, not per planted bug: a shortened total in a totals row is expected from both Range Ghost and Imposter Cell, so the ${rows.reduce((n, r) => n + r.tp, 0)} true positives come from ${plantedCount} planted bugs.`,
+  '',
   '## Performance (Requirement 13.2)',
   '',
   `Dense sheet: ${denseCells.toLocaleString('en-US')} non-empty cells (30,000 rows × 10 columns, 2 formula columns, a totals row).`,
