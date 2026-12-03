@@ -1,0 +1,1 @@
+{ "version": "v1", "hooks": [ { "name": "core-detector-tests", "trigger": "PostFileSave", "matcher": "(^|/)src/(core|detectors)/", "action": { "type": "command", "command": "npm test" }, "timeout": 60, "enabled": true } ] }

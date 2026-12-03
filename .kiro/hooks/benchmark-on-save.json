@@ -1,0 +1,1 @@
+{ "version": "v1", "hooks": [ { "name": "benchmark-on-save", "trigger": "PostFileSave", "matcher": "(^|/)bench/|(^|/)src/detectors/", "action": { "type": "command", "command": "npm run --if-present bench" }, "timeout": 120, "enabled": true } ] }

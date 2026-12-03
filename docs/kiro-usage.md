@@ -40,8 +40,247 @@
 - **Unresolved issues / risks:**
 - **Owner decisions required:**
 
+## Kiro CLI V3 / Codespaces context
+
+The implementation work for EXORCELL is running in GitHub Codespaces (machine ID: `acp-client`), accessed via Kiro CLI V3. The original `kiro-usage.md` template referred to "Kiro IDE on the owner's machine" — this is a correction: Task 1 is executing in the CLI V3 / Codespaces environment, not a local IDE session. The session ID, branch, commit, and results below are from that environment.
+
+---
+
 ## Session entries
 
-### No implementation sessions recorded yet
+### KIRO-20261202-01 — Task 1: project scaffold, dependencies, configuration, documentation, four Kiro hooks
 
-The approved baseline and the session-log template were prepared before Kiro implementation began. The first implementation session must execute task 1 only and append its factual results below.
+- **Date/time (Riyadh):** 2026-12-02, approximately 07:00–07:30 +03
+- **Kiro model / mode:** Not queried (operator instruction: do not run `/model` or `/usage`; model identity and credit balance not recorded).
+- **Node version:** v24.22.2 (confirmed from execution environment; `node --version` output recorded in original session)
+- **npm version at time of session:** 11.19.1 (confirmed from original execution; current snapshot: 11.19.1 — verified 2026-12-02 during final correction pass)
+- **Branch:** `kiro/task-1-scaffold-2026-12-02` (created from `implementation/mvp-2026-12-01` at `b601967c92c0a1c0e823ccdedb74c52f0f6ffec0`)
+- **Starting commit:** `b601967c92c0a1c0e823ccdedb74c52f0f6ffec0`
+- **Task IDs:** Task 1 (scaffold) only. No other tasks.
+- **Objective and prompt:** Execute `docs/EXORCELL-TASK1-LAUNCH-FINAL.txt` — project scaffold, dependencies, configuration, documentation, four Kiro hooks. Owner-approved instruction file. Note: `EXORCELL-TASK1-LAUNCH-FINAL.txt` was present as an untracked local transport file (not a tracked repository document) at both `docs/EXORCELL-TASK1-LAUNCH-FINAL.txt` and the discovery path. It was read by the agent and executed; it was not committed.
+- **Spec/steering files consulted:** `.kiro/steering/tech.md`, `.kiro/steering/product.md`, `.kiro/steering/structure.md`, `.kiro/specs/exorcell-mvp/tasks.md`, `.kiro/specs/exorcell-mvp/design.md`
+- **Files created/changed:**
+  - Created: `package.json`, `package-lock.json`, `vite.config.ts`, `index.html`, `tsconfig.json`, `tsconfig.node.json`, `src/main.tsx`, `src/App.tsx`, `src/vite-env.d.ts`, `.gitignore`, `LICENSE`, `docs/dependencies.md`, `scripts/kiro-hooks/check-network-csp.sh`, `.kiro/hooks/core-detector-tests.json`, `.kiro/hooks/benchmark-on-save.json`, `.kiro/hooks/network-csp-guard.json`, `.kiro/hooks/dependency-docs-reminder.json`
+  - Updated (version-pin amendments, Section 6, exactly 4 text locations): `.kiro/steering/tech.md` (Vite `5.x` → `8.4.0`), `.kiro/specs/exorcell-mvp/tasks.md` (Vite `5.x` → `8.4.0`; Vitest → `5.1.2`; `Vite 5.x` → `Vite 8.4.0` in deps description), `.kiro/specs/exorcell-mvp/design.md` (`Vite 5.x` → `Vite 8.4.0`)
+  - Updated: `README.md` (added setup and development instructions; existing content preserved), `docs/kiro-usage.md` (this entry)
+- **Commands actually run:**
+  - `git branch --show-current` → `implementation/mvp-2026-12-01`
+  - `git rev-parse HEAD` → `b601967c92c0a1c0e823ccdedb74c52f0f6ffec0` ✓
+  - `git merge-base origin/baseline/r2.7-approved-2026-12-01 HEAD` → `1859d9f57456ffcb508b9d269a1b3684871afbaa` ✓
+  - `git diff --name-status origin/baseline/r2.7-approved-2026-12-01...HEAD` → only `docs/STATUS-2026-12-01.md` ✓
+  - `npm view vite@8.4.0 version dependencies engines dist.integrity --json` — verified
+  - `npm view @vitejs/plugin-react@6.3.0 version peerDependencies engines dist.integrity --json` — verified
+  - `npm view vitest@5.1.2 version engines dist.integrity --json` — verified
+  - `npm view @playwright/test@1.65.2 version dependencies engines dist.integrity --json` — verified
+  - `npm view playwright@1.65.2 version dependencies engines dist.integrity --json` — verified
+  - `npm view playwright-core@1.65.2 version engines dist.integrity --json` — verified
+  - `curl -sI https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` → HTTP 200 ✓
+  - `npm install` → added 53 packages, 0 vulnerabilities
+  - `npm run build` → exit 0, `dist/index.html` 0.60 kB, `dist/assets/index-*.js` 140.34 kB
+  - `npm run typecheck` → exit 0
+  - `npm test` → `vitest run --passWithNoTests`, exit 0, no test files found
+  - `npm audit --json` → exit 0, 0 vulnerabilities at all severity levels
+  - `bash scripts/kiro-hooks/check-network-csp.sh` → PASS
+  - Vite 8.4.0 `?worker&inline` fixture build — see Worker observations below
+  - Hook JSON validation script (Node) → ALL PASS, all 32 matcher test cases pass
+- **Tests/builds:**
+  - `npm ci` → exit 0
+  - `npm run build` → exit 0 (tsc + vite build)
+  - `npm run typecheck` → exit 0
+  - `npm test` (vitest run --passWithNoTests) → exit 0 — NO TEST FILES. Empty-suite behavior verified; application test coverage NOT YET APPLICABLE.
+  - Playwright E2E: NOT APPLICABLE / NOT RUN in Task 1.
+  - `npm audit --json` → exit 0, zero vulnerabilities (info: 0, low: 0, moderate: 0, high: 0, critical: 0)
+- **CSP verification:**
+  - Source `index.html`: CSP absent ✓
+  - `dist/index.html`: exactly 1 CSP meta tag with the approved literal string ✓
+  - No `&#39;` encoding ✓
+  - `connect-src 'none'` present ✓
+  - `worker-src blob:` present, no `data:` added ✓
+- **fast-check bundle check:** grep for fast-check/fc patterns in `dist/assets/*.js` → 0 occurrences. fast-check absent from production bundle ✓
+- **Kiro hooks / hooks discovery:**
+  - Four hook JSON files created: `core-detector-tests.json`, `benchmark-on-save.json`, `network-csp-guard.json`, `dependency-docs-reminder.json`
+  - All parse as valid JSON ✓
+  - All matcher regex values compile as `RegExp` ✓
+  - All 32 matcher test cases (match + no-match, relative + absolute paths) pass ✓
+  - Hook names are unique and non-empty ✓
+  - Files are in `.kiro/hooks/` — Kiro CLI is documented to discover workspace hooks from that directory. The `/hooks` command is a Kiro CLI user-facing slash command; it cannot be invoked by the agent. Hook file discovery and actual `PostFileSave` trigger execution were NOT observed in this session. Discovery must be confirmed in a subsequent interactive CLI session.
+- **Commit SHA:** `24144e1117abbffcb024e74ce3ee1a665e926b9e` (the amended commit that was the branch head at time of initial PR creation; `4970aab` was a transient commit that was immediately amended and force-pushed out of the branch history — it is not part of the current branch ancestry)
+- **Push verification:** Branch `kiro/task-1-scaffold-2026-12-02` pushed to `origin` at `24144e1`.
+- **Draft PR:** https://github.com/brah4614-Lab/EXORCELL/pull/1 (base: `implementation/mvp-2026-12-01`, head at PR creation: `24144e1`, draft: true)
+- **Unresolved issues / risks:** See Worker observations below.
+- **Owner decisions required:** See Worker observations below.
+
+#### Vite 8.4.0 `?worker&inline` — observed behaviors (Section 8)
+
+An isolated Vite 8.4.0 `?worker&inline` fixture was built and the generated output inspected. The following observations are recorded as required by Section 8. These are build-artifact observations, not runtime browser tests. Runtime network silence is deferred to Task 12.
+
+**Observation 1 — Blob URL revocation timing.**
+The generated worker wrapper revokes the Blob URL from its `error` event listener, **not** immediately after the `new Worker(url)` call succeeds. The existing `design.md` text ("creates a Blob URL … and immediately revokes it") does not match this observed behavior. This discrepancy must be reviewed before the Task 9 worker implementation. The `design.md` Blob URL lifecycle text is NOT modified in Task 1; owner review is required before any amendment.
+
+**Observation 2 — `data:` Worker fallback.**
+The generated Vite 8.4.0 wrapper includes a fallback that attempts to construct a `new Worker('data:text/javascript;charset=utf-8,...')` if `URL.createObjectURL` fails (e.g., returns falsy or throws). This fallback is present in the emitted bundle.
+
+**Observation 3 — `data:` fallback blocked by approved CSP.**
+The approved CSP contains `worker-src blob:` only. `data:` is intentionally not added to `worker-src`. The `data:` fallback Worker is therefore blocked by the CSP. This is intentional — no `data:` is to be added.
+
+**Observation 4 — `securitypolicyviolation` event.**
+A blocked `data:` Worker is not a network request, but it may produce a browser `securitypolicyviolation` event. This event must NOT be described as proof of network activity or as a CSP violation "count zero" for Task 12.
+
+**Observation 5 — ES module Worker (`type: 'module'`).**
+`vite.config.ts` sets `worker.format: 'es'`. The generated Vite 8.4.0 wrapper constructs the Worker with `{type: 'module', name: ...}` options, confirming the worker runs as an ES module. This is consistent with the `?worker&inline` inlining behaviour and the `worker-src blob:` CSP directive.
+
+**Unresolved issues:**
+
+1. **Blob URL revocation timing mismatch:** `design.md` says "immediately revokes it"; the generated code revokes on `error` only. This is a design-text accuracy issue, not a security issue. Deferred to owner review before Task 9.
+
+2. **Task 12 / `data:` fallback tension:** Task 12 requirements include asserting zero CSP violations (Task 12.2) AND deliberately simulating `URL.createObjectURL` failure (Task 12.1(g)). The deliberate failure will trigger the `data:` fallback and may generate a `securitypolicyviolation` event. This creates a potential Task 12 acceptance-criteria conflict: zero CSP violations may not hold during the deliberate failure simulation. This issue is recorded here for owner review before Task 12. The Task 12 acceptance criteria must NOT be silently changed, the CSP must NOT be weakened, and the event must NOT be suppressed.
+
+**Static verification results:**
+- Worker code embedded in main bundle: YES (no separate worker asset emitted) ✓
+- `createObjectURL` constructs a Blob URL: YES ✓
+- `worker-src blob:` matches observed Blob URL scheme: YES ✓
+- No separate external worker script emitted: CONFIRMED ✓
+- `data:` fallback present: YES (blocked by CSP as intended)
+- Runtime network silence: NOT VERIFIED in Task 1; deferred to Task 12 Playwright evidence.
+
+#### Correction commit — KIRO-20261202-01-C1
+
+After the initial Task 1 commit (`4970aab`) was immediately amended and force-pushed (becoming `24144e1`), a first correction pass was applied on 2026-12-02, producing commit `6ad9e5b`.
+
+**Branch ancestry:** `4970aab` is not part of the current branch history (it was a transient local commit, force-pushed out). The current branch ancestry from the feature branch base is: `b601967` → `24144e1` → `6ad9e5b` → (this correction commit).
+
+Changes in first correction pass (`6ad9e5b`):
+- `README.md`: corrected `connect-src` scope; clarified Worker not implemented; distinguished architecture from verified behavior; noted npm test finds no test files; removed bench/replicas as executable.
+- `package.json`: removed `bench` and `replicas` scripts. The `benchmark-on-save` hook command uses `npm run --if-present bench` and is unaffected.
+- `docs/kiro-usage.md`: removed contradictory trailing line; added this correction record.
+
+#### Correction commit — KIRO-20261202-01-C2
+
+A second (final) correction pass applied on 2026-12-02 per owner instruction.
+
+**Environment snapshot at correction time:**
+- `pwd`: `/workspaces/EXORCELL`
+- Remote: `origin → https://github.com/brah4614-Lab/EXORCELL`
+- Branch: `kiro/task-1-scaffold-2026-12-02`
+- HEAD before this commit: `6ad9e5bd28343e2c6038cb80271e959b46dcc791`
+- Working tree: clean except six owner transport files (all untracked, not staged)
+- `npm --version`: 11.19.1 (current verification snapshot)
+- `gh auth status`: authenticated, account `brah4614-Lab`, active (token value not recorded)
+- `/hooks`: This is a Kiro CLI user-facing slash command; it cannot be invoked by the agent. Output is NOT AVAILABLE from this session. Hook file discovery and `PostFileSave` trigger execution were not observed in this session.
+
+**Validations run in this correction pass:**
+- `npm run typecheck` → exit 0 (now runs both `tsc --noEmit` and `tsc --noEmit -p tsconfig.node.json`)
+- `npm run build` → exit 0 (now runs both typechecks before Vite build)
+- `npm test` → exit 0, NO TEST FILES — `--passWithNoTests` is not application test coverage
+- `npm audit --json` → exit 0, 0 vulnerabilities at all severity levels
+- `bash scripts/kiro-hooks/check-network-csp.sh` → exit 0, PASS
+- Guard probe matrix: 11 probes, all correct (2 expected-PASS, 9 expected-FAIL)
+- Hook JSON and matcher validation: all pass (32 test cases)
+- Playwright E2E: NOT RUN — not applicable in Task 1
+- Runtime browser network silence: NOT VERIFIED — deferred to Task 12
+
+**Changes in second correction pass:**
+- `scripts/kiro-hooks/check-network-csp.sh`: expanded pattern coverage (all required file extensions, identifier-aware patterns, HTML external resource checks, namespace allowlist, `REPO_ROOT` env override for testability); removed `set -euo pipefail` abort-on-no-match defect; added duplicate-CSP-tag count check.
+- `tsconfig.node.json`: added `skipLibCheck: true`. Justification: all errors from `tsc --noEmit -p tsconfig.node.json` without this flag were exclusively inside `node_modules/` `.d.ts` files (`vite`, `rolldown`, `@rolldown/pluginutils`) needing `@types/node`. Zero errors in project-owned source. `skipLibCheck: true` skips external `.d.ts` files while keeping full checking of project-owned `.ts` files. Adding `@types/node` is not in the approved lockfile and is not needed for our own code.
+- `package.json`: wired `tsc --noEmit -p tsconfig.node.json` into `typecheck` and `build` scripts.
+- `vite.config.ts`: removed stale `rollupOptions` placeholder comment (did not describe any actual configuration).
+- `docs/dependencies.md`: corrected runtime dependency section; distinguished declared from currently-bundled; stated xlsx and @zip.js/zip.js are declared but not yet imported by the Task 1 scaffold; clarified application Worker is not implemented.
+- `docs/kiro-usage.md`: corrected commit history (4970aab transient status); recorded Node v24.22.2 and npm 11.19.1; recorded gh auth result; recorded /hooks not-invokable status; added worker.format/type:module observation; added this record.
+
+#### Correction commit — KIRO-20261202-01-C3
+
+A third correction pass applied 2026-12-02 per owner instruction. HEAD before this commit: `b8bfa6c6d6594f3eb42e414f2de69634cbba237c`.
+
+**Context:** Kiro CLI V3 in GitHub Codespaces (machine ID: `acp-client`). Not a local Kiro IDE session.
+
+**Changes in third correction pass:**
+- `scripts/kiro-hooks/check-network-csp.sh`: restored `set -euo pipefail` (removed in C2 — this was incorrect; the correct fix is to handle grep's exit codes explicitly within the `set -e` context using `|| STATUS=$?` capture). Rewrote the script to use `safe_grep` (nameref pattern, bash 5.2) that captures grep exit code and distinguishes exit 0 (match), 1 (no match), and >1 (scan error) without suppressing errors. Added fail-closed preconditions: verify `src/` exists as a readable directory, verify `index.html` exists as a readable regular file, detect symlinked source files. Replaced `|| true` grep suppression with explicit exit-code handling throughout. Added meta-refresh detection (HTTP/HTTPS/protocol-relative destinations and HTML-encoded `&#58;` scheme). Improved HTML attribute scanning: PCRE lookbehind to exclude `data-*` attributes; flattened-HTML approach for attributes split across lines; unquoted attribute value detection; `xlink:href` support; full srcset multi-candidate inspection. XML namespace allowlist: sed-based token removal (removes only the exact quoted token, not entire lines); case-insensitive URL detection; namespace prefix not allowlisted. Accepts `REPO_ROOT` from environment for isolated testing.
+- `README.md`: replaced stale "Specification phase. Application implementation has not started" status with accurate Task 1 scaffold status and clear statement that application features, detectors, Worker, and XLSX import remain unimplemented.
+- `docs/kiro-usage.md`: added this correction record.
+
+**Validations (third correction pass):**
+- `npm run typecheck` → exit 0
+- `npm run build` → exit 0
+- `npm test` → exit 0, NO TEST FILES — `--passWithNoTests` is not application test coverage
+- `npm audit --json` → exit 0, 0 vulnerabilities at all severity levels
+- `bash scripts/kiro-hooks/check-network-csp.sh` → exit 0, PASS
+- Guard regression probe matrix: 57 probes across 7 groups, **57/57 pass**. See individual results recorded in this session.
+- Hook JSON and matcher validation: all 4 files valid, all matcher test cases pass
+- Playwright E2E: NOT RUN
+- Runtime browser network silence: NOT VERIFIED — deferred to Task 12
+- `/hooks`: NOT INVOKABLE by agent; discovery and trigger execution NOT OBSERVED
+
+#### Correction commit — Task 1 C4 (Claude, not a Kiro session)
+
+**Author:** Claude (Anthropic), acting under the owner's 2026-12-02 autonomous engineering directive. This pass was **not** performed by Kiro and is recorded here only to keep the Task 1 history complete. HEAD before this commit: `bb3da37b2eec58baebd27512ad78ef94b871d031`.
+
+**Changes:**
+- `scripts/kiro-hooks/check-network-csp.sh`:
+  - XML namespace allowlist now uses bash literal string replacement of the exact quoted token (`"ns"`, `'ns'`, `` `ns` ``). The previous `sed` pattern treated `.` as a regex wildcard, so a near-miss host such as `http://wwwXw3Xorg/2000/svg` was silently allowed.
+  - The symlink `find` scan now fails closed on any non-zero exit (previously `2>/dev/null || true`).
+  - `srcset` values are inspected when quoted or unquoted (including protocol-relative candidates); `data-srcset` is excluded.
+  - Meta-refresh detection accepts quoted, single-quoted and unquoted `http-equiv`/`content` values in any attribute order; `\r` is included when flattening.
+- `tests/scripts/checkNetworkCsp.test.ts`: 21 focused regression cases that run the real guard against isolated `REPO_ROOT` trees. Five of them fail on the C3 script and all pass on C4. The unreadable-subdirectory case is skipped when the test runs as root (permissions do not apply to root); it was verified separately as an unprivileged user (`find` exit 1 → `SCAN ERROR`, exit 1).
+- `README.md`: tests row updated.
+
+**Validation (2026-12-02, Node 22.23.5, GNU bash/grep, run by Claude):**
+
+| Command / case | Expected | Actual | Exit |
+|---|---|---|---|
+| `bash -n scripts/kiro-hooks/check-network-csp.sh` | no syntax error | no output | 0 |
+| `npx vitest run tests/scripts` (46 cases) | all pass | 45 passed, 1 skipped (the unreadable-subdirectory case is skipped under root, where file permissions do not apply) | 0 |
+| — each of the 6 approved namespace tokens as a quoted literal | PASS | PASS (6/6) | 0 |
+| — each token + same-line `https://evil.example/x` | FAIL | FAIL (6/6) | 1 |
+| — each token with `www.w3.org` replaced by `www.w3.org.evil.example` (lookalike) | FAIL | FAIL (6/6) | 1 |
+| — each token + `x` suffix | FAIL | FAIL (6/6) | 1 |
+| — `http://wwwXw3Xorg/2000/svg` (regex-wildcard near miss) | FAIL | FAIL | 1 |
+| — quoted srcset `/a.png 1x, https://evil.example/b.png 2x` (local first, external second) | FAIL | FAIL | 1 |
+| — quoted srcset with protocol-relative second candidate | FAIL | FAIL | 1 |
+| — unquoted `srcset=https://…`, `srcset=//…`, `<source srcset=HTTPS://…>` | FAIL | FAIL | 1 |
+| — `data-srcset="https://example.com/doc"` | PASS | PASS | 0 |
+| — meta refresh: quoted http/https, unquoted `http-equiv`/`content`, single-quoted, reversed attribute order, split across lines, `//host`, `https&#58;//`, `https&#x3A;//` | FAIL | FAIL (all) | 1 |
+| — meta refresh `content="5;url=/index.html"` (same-origin) | PASS | PASS | 0 |
+| `find` exit-code-1 simulation: `src/locked` mode 000, guard run as user `nobody` | FAIL closed | `SCAN ERROR [symlink scan]: find exited with code 1` | 1 |
+| `bash scripts/kiro-hooks/check-network-csp.sh` (working tree) | PASS | PASS | 0 |
+| `git diff --check` (worktree and last two commits) | no whitespace errors | no output | 0 |
+
+The 5 C4-specific cases were also run against the C3 script (`bb3da37`) and failed there, confirming the tests detect the corrected defects.
+
+**Reconciliation with the owner's Codespaces workspace:** the uncommitted C3 edits that existed only in the owner's Codespaces workspace were **not accessible** to Claude and were **not** inspected, preserved or merged. C4 independently implements the corrections described for them, starting from the pushed commit `bb3da37`. Direct reconciliation with that local diff could not be verified. The owner's untracked transport/evidence files were not staged, modified or published.
+
+---
+
+## Non-Kiro engineering record — MVP implementation by Claude (2026-12-02 → 2026-12-03)
+
+**This section is not a Kiro session.** It records work done by Claude (Anthropic) under the owner's
+"Full autonomous end-to-end engineering mandate" of 2026-12-02, on branch `claude/mvp`, so that the
+Kiro evidence above is not confused with it. Claude had no Kiro integration in its environment; it
+did not run Kiro, did not trigger Kiro hooks and did not use Kiro's Correctness feature. Where Claude
+ran the same commands that the hooks invoke (`npm test`, `npm run bench`, the guard script), those
+were ordinary shell runs, not hook executions.
+
+**What Kiro contributed, and what Claude built on:** the r2.7 specification (requirements, design
+with Properties 1–17, tasks) and steering files in `.kiro/`, authored by the owner with AI
+assistance and approved 2026-12-01; Task 1 (scaffold, pinned dependencies, Vite CSP plugin, four
+hooks, guard script) from Kiro session KIRO-20261202-01 and its corrections C1–C3. Claude's
+implementation follows that spec task by task and its tests are derived from those Properties.
+
+| Commit | Scope (spec tasks) |
+|---|---|
+| `49815e9` | Tasks 2–4, 6–8, 13–15, 17: A1 addressing, parser, R1C1 patterns, immutable model, evaluator, ROUND (BigInt algorithm), three detectors, findings |
+| `def03dc` | Tasks 5, 11, 16: XLSX Stage-A gate, XLS CFB/BIFF validation, guarded SheetJS import, replicas |
+| `687193c` | Task 9: worker, WorkerClient state machine |
+| `3bd3470` | Tasks 10, 12, 19, 20: UI, Playwright flows (a)–(g), exports |
+| `408e286`, `c6012f2` | Tooling: `@types/node`, Node type-stripping refactor |
+| `66a9a20` | Task 18: benchmark |
+| `abe7611` | Numeric boundaries; fail-closed Stage-A tests |
+
+**Verification evidence (2026-12-03):** GitHub Actions run 47086053954 on `abe7611` passed every
+step (npm ci, typecheck, 218 unit/property tests + 1 skipped under root, production build, guard,
+Playwright E2E 10/10 with bundled Chromium, npm audit). Locally: SheetJS 0.20.3 tarball SHA-512
+matched the lockfile; Playwright 10/10 on Google Chrome. Spec deviations found while implementing
+are recorded in `docs/spec-changelog.md` (2026-12-03, D-01 … D-12).
+
+**Kiro work still available to the owner:** see `docs/KIRO-TASKS-2026-12-03.md` (isolated
+branches `kiro/k1…k4`). Any such session must be logged above as a `KIRO-…` entry with its real
+outcome; Claude will review and integrate those branches without rewriting their history.
