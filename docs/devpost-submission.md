@@ -154,7 +154,7 @@ None. The project was created during the submission period. Third-party librarie
   > Try it: https://brah4614-lab.github.io/EXORCELL/
   > Source (MIT): https://github.com/brah4614-Lab/EXORCELL
   >
-  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with an AI coding assistant from that spec. Narration: synthetic voice (Kokoro TTS, Apache-2.0). No music.
+  > Built for Kiroween 2026 (Frankenstein category). Designed spec-first as a Kiro spec. Application code written with an AI coding assistant from that spec. Narration: synthetic voice. No music.
   >
   > #KiroweenHackathon26
 
