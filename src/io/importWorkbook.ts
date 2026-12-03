@@ -2,7 +2,7 @@
 // Order: file size -> container magic -> Stage A (XLSX: full ZIP gate; XLS: CFB/BIFF check)
 // -> SheetJS -> Stage B (sheets, non-empty cells) -> model. SheetJS is injected so tests can
 // prove it is never called for any input that fails Stage A.
-import { parseA1 } from '../core/a1.ts';
+import { addr, parseA1 } from '../core/a1.ts';
 import { WorkbookModel, type CellInput, type CellValue, type ContainerType } from '../core/model.ts';
 import { sha256Bytes } from '../findings/sha256.ts';
 import { validateXls } from './cfb.ts';
@@ -106,11 +106,22 @@ function forEachCell(ws: SheetJsSheet | undefined, fn: (row: number, col: number
 function toCellInput(row: number, col: number, cell: SheetJsCell): CellInput | null {
   let value: CellValue = null;
   switch (cell.t) {
-    case 'n': value = typeof cell.v === 'number' ? cell.v : null; break;
+    case 'n':
+      if (typeof cell.v === 'number' && !Number.isFinite(cell.v)) {
+        // A worksheet cannot hold NaN or an infinity; never coerce it into a valid number.
+        throw new ParseFailure(`The workbook contains a non-finite number at ${addr(row, col)}; it is not a valid worksheet value.`);
+      }
+      value = typeof cell.v === 'number' ? cell.v : null;
+      break;
     case 's': case 'str': value = typeof cell.v === 'string' ? cell.v : null; break;
     case 'b': value = cell.v === true; break;
     case 'e': value = { error: typeof cell.v === 'number' ? SHEETJS_ERRORS[cell.v] ?? `#ERR${cell.v}` : String(cell.w ?? '#VALUE!') }; break;
-    case 'd': value = cell.v instanceof Date ? cell.v.getTime() : null; break;
+    case 'd':
+      if (cell.v instanceof Date && !Number.isFinite(cell.v.getTime())) {
+        throw new ParseFailure(`The workbook contains an invalid date at ${addr(row, col)}.`);
+      }
+      value = cell.v instanceof Date ? cell.v.getTime() : null;
+      break;
     default: value = null;
   }
   const formula = typeof cell.f === 'string' && cell.f.length > 0 ? cell.f : undefined;

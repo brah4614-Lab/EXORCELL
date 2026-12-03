@@ -67,7 +67,10 @@ export function tokenize(src: string): Token[] {
     if (ch === '@') return [...out, { t: 'bad', v: 'implicit-intersection' }];
     const num = NUM_RE.exec(rest);
     if (num && !/^[A-Za-z_]/.test(rest.slice(num[0].length))) {
-      out.push({ t: 'num', v: Number(num[0]) });
+      const v = Number(num[0]);
+      // Excel cannot store a numeric literal beyond the binary64 range (e.g. 1E+400).
+      if (!Number.isFinite(v)) return [...out, { t: 'bad', v: 'number-out-of-range' }];
+      out.push({ t: 'num', v });
       i += num[0].length;
       continue;
     }

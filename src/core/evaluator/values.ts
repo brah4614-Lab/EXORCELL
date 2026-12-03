@@ -47,7 +47,10 @@ export function toNumber(v: Value): number | ExcelError | Unsupported {
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (typeof v === 'string') {
     if (v.trim() === '' || !NUMERIC_TEXT.test(v)) return err('#VALUE!');
-    return num(Number(v));
+    // Text naming a number outside the binary64 range is not numeric text: #VALUE!, as for
+    // any other text (it is not converted to an infinity or a clamped value).
+    const x = Number(v);
+    return Number.isFinite(x) ? canonicalNumber(x) : err('#VALUE!');
   }
   if (isBlank(v)) return 0;
   return v;

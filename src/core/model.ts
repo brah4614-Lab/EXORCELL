@@ -77,7 +77,12 @@ function deepFreeze<T>(o: T): T {
 /** Builds a frozen cell: parses its formula once, computes the pattern and unsupported reasons. */
 export function makeCell(input: CellInput): CellModel {
   let value = input.value;
-  if (typeof value === 'number') value = canonicalNumber(value);
+  if (typeof value === 'number') {
+    // Model invariant: worksheet numbers are finite. Callers reject non-finite input before
+    // this point (import raises ParseFailure); nothing here is clamped or replaced.
+    if (!Number.isFinite(value)) throw new RangeError(`non-finite cell value at row ${input.row}, col ${input.col}`);
+    value = canonicalNumber(value);
+  }
   else if (value !== null && typeof value === 'object') value = Object.freeze({ error: value.error });
   const cell: { -readonly [K in keyof CellModel]: CellModel[K] } = { row: input.row, col: input.col, value };
   if (input.formula !== undefined) {
