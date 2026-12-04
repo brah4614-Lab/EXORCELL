@@ -325,3 +325,26 @@ outcome; Claude will review and integrate those branches without rewriting their
   - zero CSP violations;
   - at the final assertion point, `localStorage` and `sessionStorage` are empty and no document-accessible cookies are present. This is not an audit of every storage mechanism; IndexedDB, for example, is not checked.
 - **Not verified:** behaviour in browsers other than Chromium; the uploaded screenshot artifact could not be downloaded into Claude's environment.
+
+### KIRO-20261204-K1 — K1: evaluator semantics-table conformance tests
+
+- **Date/time:** 2026-12-04, ~07:00–07:10 UTC (machine clock, `date -u`); Riyadh time not recorded.
+- **Kiro model / mode (if displayed):** Kiro CLI; model shown as "Auto". The owner's prompt recorded CLI 3.8.1; `kiro-cli --version` run inside this session printed `kiro-cli 3.8.2`. The discrepancy is unexplained.
+- **Branch:** `kiro/k1-semantics-conformance`
+- **Starting commit:** `76f6d330ad5f860b9076314dc273780a86639100` (HEAD, branch name and clean tree verified before any change).
+- **Task IDs:** K1 (`docs/KIRO-TASKS-2026-12-03.md`).
+- **Objective and prompt:** write a rule-by-rule conformance suite from the steering text for every bullet of "Evaluator semantics (supported subset)", without touching `src/`.
+- **Spec/steering files consulted:** `.kiro/steering/tech.md`, `.kiro/specs/exorcell-mvp/requirements.md` (Req. 14), `docs/KIRO-TASKS-2026-12-03.md` (K1), `tests/helpers.ts`, `tests/core/evaluator.test.ts`, `docs/kiro-usage.md` (template). `tests/core/round.test.ts`, `tests/core/roundOracle.ts` and `src/core/evaluator/*` were not read in full; only `values.ts` was read, for the value shapes needed by the harness.
+- **Files created/changed:** `tests/core/semanticsTable.kiro.test.ts` (new, 122 tests); `docs/kiro-usage.md` (this entry). No production source changed.
+- **Commands actually run:** branch/HEAD/status checks; `npx vitest run tests/core/semanticsTable.kiro.test.ts`; `npm ci` (the worktree had no `node_modules`; my first `npx vitest` attempt tried to fetch vitest@5.1.2 and failed on the config import, before `npm ci`); `npm test`; `npx vitest run tests/io/sheetjs.test.ts` (twice, once with my new file stashed away); `bash scripts/kiro-hooks/check-network-csp.sh`; `git diff --check`.
+- **Tests/builds:**
+  - `npx vitest run tests/core/semanticsTable.kiro.test.ts`: exit 0, 1 file, 122/122 passed.
+  - `npm test`: exit 1. 17 of 18 files passed, 340 of 341 tests passed, 1 unhandled error: `Worker exited unexpectedly with signal SIGTERM during started state while running test file tests/io/sheetjs.test.ts` (that file reports 1 of 4 tests passed before the worker died). The same failure reproduces when run alone, and with my new file stashed away (base state), so it is not caused by this change. Cause not investigated (`src/io` and its tests are out of K1 scope). The "npm test must pass" acceptance condition is therefore NOT met in this Codespace; CI status of this commit was not checked.
+  - `bash scripts/kiro-hooks/check-network-csp.sh`: exit 0, "PASS". `dist/index.html` did not exist, so the production-CSP part was reported "NOT YET APPLICABLE"; only the source `index.html` checks ran.
+  - `git diff --check`: exit 0, no output.
+- **Kiro hooks / Correctness used:** `/hooks` was run earlier by the owner and listed four PostFileSave hooks: `benchmark-on-save`, `core-detector-tests`, `dependency-docs-reminder`, `network-csp-guard`. No hook execution (no HOOK_INSTRUCTION output) was observed in this session. Registration is not evidence of execution.
+- **Defects / specification notes:** no production defect found; all 122 tests passed on first run. Not tested because the spec is silent or ambiguous: MIN/MAX with no numeric values; COUNTA on an empty-string cell; blank-vs-blank comparison; `#NULL!` handling; coercion of scalar (non-range) text/boolean arguments inside aggregates (the spec states only the range behaviour). Low-level ROUND boundaries were left to `tests/core/round.test.ts`.
+- **Commit SHA (if committed):** see the follow-up line below.
+- **Push verification (if pushed):** see the follow-up line below.
+- **Unresolved issues / risks:** the `tests/io/sheetjs.test.ts` worker SIGTERM above; the CLI version discrepancy above.
+- **Owner decisions required:** whether the `sheetjs.test.ts` failure is an environment limit of this Codespace (check CI) or needs a separate look.
