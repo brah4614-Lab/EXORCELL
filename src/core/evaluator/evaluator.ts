@@ -2,6 +2,7 @@
 // requested cone (memoized, with cycle detection); every other cell uses the value cached
 // in the file. Unsupported is a value that propagates only along evaluated paths.
 import { rangeBounds } from '../a1.ts';
+import { hasNonZeroDecimalSignificand, MIN_WORKSHEET_NORMAL } from '../numericDomain.ts';
 import type { CellModel, SheetView, WorkbookView } from '../model.ts';
 import type { Node } from '../parser/ast.ts';
 import { callFunction, compare, type Arg } from './functions.ts';
@@ -29,7 +30,14 @@ const MAX_RANGE_CELLS = 5_000_000;
  */
 function isUnderflowingNumericLiteral(node: Node): boolean {
   if (node.type === 'unary' || node.type === 'percent') return isUnderflowingNumericLiteral(node.arg);
-  return node.type === 'num' && node.raw !== undefined;
+  if (node.type === 'num') return node.raw !== undefined;
+  if (node.type === 'str') {
+    const raw = node.value.trim();
+    if (!hasNonZeroDecimalSignificand(raw)) return false;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && (parsed === 0 || Math.abs(parsed) < MIN_WORKSHEET_NORMAL);
+  }
+  return false;
 }
 
 export class Evaluator {

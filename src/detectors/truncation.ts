@@ -127,8 +127,15 @@ export function compareSource(model: WorkbookView, req: CompareRequest): Compare
     return Object.freeze({ method: 'count', sourceRecords: srcRows.length, sheetRecords: records.length, totalMissing: Math.max(0, diff), totalExtra: Math.max(0, -diff), noLossDetected: diff <= 0, inferredCause: cause, findings: Object.freeze(findings) });
   }
 
+  if (!Number.isSafeInteger(req.sourceKeyColumn) || req.sourceKeyColumn! < 0 || req.sourceKeyColumn! >= 256
+    || !Number.isSafeInteger(req.sheetKeyColumn) || req.sheetKeyColumn! < 0 || req.sheetKeyColumn! >= model.limits.maxCols) {
+    throw new Error('Choose valid key columns before comparing records.');
+  }
   const srcKeys = srcRows.map((r) => (r[req.sourceKeyColumn!] ?? '').trim());
   const shKeys = records.map((r) => cellKeyText(sheet.getCell(r, req.sheetKeyColumn!)));
+  if (srcKeys.some((k) => k.length === 0) || shKeys.some((k) => k.length === 0)) {
+    throw new Error('Key comparison cannot confirm missing records while either key column contains blank values. Choose complete key columns or use count-only comparison.');
+  }
   const S = multiset(srcKeys);
   const T = multiset(shKeys);
   const missing: { key: string; count: number }[] = [];

@@ -2,6 +2,7 @@
 // on each side, and the same-scope confirmation (unchecked by default).
 import { useState, type FormEvent } from 'react';
 import { colToLetters } from '../core/a1.ts';
+import { CSV_MAX_BYTES } from '../io/sourceCsv.ts';
 import type { ComparisonResult, SheetData } from '../worker/protocol.ts';
 
 export interface CompareInput {
@@ -42,8 +43,15 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
   };
   const readFile = async (f: File) => {
     setFileError(null);
-    if (f.size > 50 * 1024 * 1024) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
-    setCsv({ name: f.name, text: await f.text() });
+    setCsv(null);
+    if (f.size > CSV_MAX_BYTES) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
+    try {
+      const bytes = await f.arrayBuffer();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      setCsv({ name: f.name, text });
+    } catch (e) {
+      setFileError(e instanceof TypeError ? 'The source CSV must be valid UTF-8.' : 'The source CSV could not be read.');
+    }
   };
 
   return (

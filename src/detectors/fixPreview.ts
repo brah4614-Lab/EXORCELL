@@ -20,6 +20,10 @@ export interface CellChange {
 export interface FixPreviewResult {
   readonly findingId: string;
   readonly changes: readonly CellChange[];
+  /** Total number of affected cell changes, including changes omitted from the bounded preview. */
+  readonly totalChanges: number;
+  /** True when totalChanges exceeds MAX_CHANGES and the displayed table is only a partial preview. */
+  readonly truncated: boolean;
   readonly findingResolved: boolean;
   readonly remainingAtAnchor: readonly string[];
 }
@@ -48,6 +52,7 @@ export function previewFix(model: WorkbookView, finding: Finding): FixPreviewRes
   const before = new Evaluator(model);
   const after = new Evaluator(overlay, { cone: (s, r, c) => inCone.has(cellKey(s, r, c)) });
   const changes: CellChange[] = [];
+  let totalChanges = 0;
   for (const c of cone) {
     const b = c.sheet === finding.sheet && c.row === at.row && c.col === at.col
       ? fromCell(original?.value)
@@ -57,19 +62,22 @@ export function previewFix(model: WorkbookView, finding: Finding): FixPreviewRes
     const aCell = overlay.sheet(c.sheet)?.getCell(c.row, c.col);
     const isFixCell = c.sheet === finding.sheet && c.row === at.row && c.col === at.col;
     if (!isFixCell && displayValue(b) === displayValue(a)) continue;
+    totalChanges++;
+    if (changes.length >= MAX_CHANGES) continue;
     changes.push(Object.freeze({
       sheet: c.sheet, cell: addr(c.row, c.col),
       ...(bCell?.formula !== undefined ? { beforeFormula: `=${bCell.formula}` } : {}),
       ...(aCell?.formula !== undefined ? { afterFormula: `=${aCell.formula}` } : {}),
       before: displayValue(b), after: displayValue(a),
     }));
-    if (changes.length >= MAX_CHANGES) break;
   }
 
   const remaining = runDetector(finding.detector, overlay).filter((f) => f.sheet === finding.sheet && f.anchor === finding.anchor);
   return Object.freeze({
     findingId: finding.id,
     changes: Object.freeze(changes),
+    totalChanges,
+    truncated: totalChanges > MAX_CHANGES,
     findingResolved: remaining.length === 0,
     remainingAtAnchor: Object.freeze(remaining.map((f) => f.id)),
   });
