@@ -50,6 +50,8 @@ export interface ComparisonResult {
   readonly totalMissing: number;
   readonly totalExtra: number;
   readonly noLossDetected: boolean;
+  /** True when blank keys prevented a complete multiset comparison. */
+  readonly blankKeysPresent?: boolean;
   readonly inferredCause: readonly string[];
   readonly findings: readonly Finding[];
 }

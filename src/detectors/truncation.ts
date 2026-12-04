@@ -133,8 +133,17 @@ export function compareSource(model: WorkbookView, req: CompareRequest): Compare
   }
   const srcKeys = srcRows.map((r) => (r[req.sourceKeyColumn!] ?? '').trim());
   const shKeys = records.map((r) => cellKeyText(sheet.getCell(r, req.sheetKeyColumn!)));
-  if (srcKeys.some((k) => k.length === 0) || shKeys.some((k) => k.length === 0)) {
-    throw new Error('Key comparison cannot confirm missing records while either key column contains blank values. Choose complete key columns or use count-only comparison.');
+  const blankSourceKeys = srcKeys.filter((k) => k.length === 0).length;
+  const blankSheetKeys = shKeys.filter((k) => k.length === 0).length;
+  if (blankSourceKeys > 0 || blankSheetKeys > 0) {
+    // A blank is not a stable identifier. Refuse to infer missing records from incomplete keys;
+    // return a visible NOTE rather than throwing or treating blank values as matching records.
+    findings.push(noteScope(base, sheet.name, anchor,
+      `Key comparison is incomplete: ${blankSourceKeys} blank source key(s) and ${blankSheetKeys} blank sheet key(s) were found. No loss result can be confirmed until both key columns are complete.`,
+      { method: 'keys', blankSourceKeys, blankSheetKeys, comparisonComplete: false }));
+    return Object.freeze({ method: 'keys', sourceRecords: srcRows.length, sheetRecords: records.length,
+      totalMissing: 0, totalExtra: 0, noLossDetected: false, blankKeysPresent: true,
+      inferredCause: Object.freeze([]), findings: Object.freeze(findings) });
   }
   const S = multiset(srcKeys);
   const T = multiset(shKeys);

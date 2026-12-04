@@ -52,8 +52,12 @@ describe('Truncation Wraith: source comparison table (design.md)', () => {
     expect(r.totalMissing).toBe(1);
     expect(r.findings[0].evidence.missingKeys).toEqual([{ key: 'A', count: 1 }]);
   });
-  it('does not issue a confirmed key result when the source key column contains blanks', () => {
-    expect(() => cmp(['A', '', 'C'], ['A', 'B'], { scope: true })).toThrow(/blank values/);
+  it('returns an incomplete NOTE and never confirms when either key column contains blanks', () => {
+    const r = cmp(['A', '', 'C'], ['A', 'B'], { scope: true });
+    expect(r).toMatchObject({ blankKeysPresent: true, noLossDetected: false, totalMissing: 0 });
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].confidence).toBe('NOTE');
+    expect(r.findings[0].explanation).toContain('blank source key');
   });
 
   it('tail-cut must-hold cases', () => {
@@ -73,9 +77,13 @@ describe('Property 7: truncation comparison is exact and honest', () => {
     fc.assert(fc.property(keyArr, keyArr, fc.boolean(), fc.boolean(), (src, sh, keyed, scope) => {
       const r = cmp(src, sh, { keys: keyed, scope });
       const count = (xs: string[], k: string) => xs.filter((x) => x === k).length;
-      const expectedMissing = [...new Set(src)].reduce((t, k) => t + Math.max(0, count(src, k) - count(sh, k)), 0);
+      const hasBlanks = src.some((k) => k.trim().length === 0) || sh.some((k) => k.trim().length === 0);
+      const expectedMissing = [...new Set(src.filter((k) => k.trim().length > 0))].reduce((t, k) => t + Math.max(0, count(src, k) - count(sh, k)), 0);
       const confirmed = r.findings.some((f) => f.confidence === 'CONFIRMED');
-      if (keyed) {
+      if (keyed && hasBlanks) {
+        expect(r).toMatchObject({ blankKeysPresent: true, noLossDetected: false, totalMissing: 0 });
+        expect(confirmed).toBe(false);
+      } else if (keyed) {
         expect(r.totalMissing).toBe(expectedMissing);
         for (const m of (r.findings.find((f) => f.kind === 'records-missing')?.evidence.missingKeys ?? []) as { key: string; count: number }[]) {
           expect(m.count).toBe(count(src, m.key) - count(sh, m.key));
@@ -100,7 +108,7 @@ describe('CSV parser', () => {
   it('rejects excessive columns, oversized fields and row-count exhaustion', () => {
     expect(() => parseCsv(Array.from({ length: 257 }, () => 'x').join(','))).toThrow(/256-column/);
     expect(() => parseCsv('x'.repeat(1024 * 1024 + 1))).toThrow(/1 MiB field-size/);
-    expect(() => parseCsv(Array.from({ length: 250_001 }, () => 'x').join('\\n'))).toThrow(/250,000-row/);
+    expect(() => parseCsv(Array.from({ length: 250_001 }, () => 'x').join(String.fromCharCode(10)))).toThrow(/250,000-row/);
   });
   it('parses RFC 4180 quoting, CRLF and a BOM', () => {
     expect(parseCsv('﻿a,b\r\n"x,1","he said ""hi"""\n\n"multi\nline",2')).toEqual([

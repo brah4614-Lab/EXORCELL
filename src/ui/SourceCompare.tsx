@@ -97,9 +97,11 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
       <button type="submit" className="btn primary" disabled={!csv || busy} data-testid="run-compare">Compare</button>
       {result ? (
         <p className="compare-result" role="status" data-testid="compare-result">
-          {result.noLossDetected
-            ? `No loss detected (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}).`
-            : `${result.totalMissing.toLocaleString('en-US')} record(s) missing from the sheet (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}). Inferred cause: ${result.inferredCause.join(' + ')}.`}
+          {result.blankKeysPresent
+            ? 'Key comparison incomplete: blank key values were found. No loss result is available until both key columns are complete.'
+            : result.noLossDetected
+              ? `No loss detected (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}).`
+              : `${result.totalMissing.toLocaleString('en-US')} record(s) missing from the sheet (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}). Inferred cause: ${result.inferredCause.join(' + ')}.`}
           {' '}Source records: {result.sourceRecords.toLocaleString('en-US')}; sheet records: {result.sheetRecords.toLocaleString('en-US')}.
         </p>
       ) : null}
