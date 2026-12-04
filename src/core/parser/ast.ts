@@ -14,7 +14,7 @@ export interface RefPart {
 export type BinaryOp = '+' | '-' | '*' | '/' | '^' | '&' | '=' | '<>' | '<' | '>' | '<=' | '>=';
 
 export type Node =
-  | { readonly type: 'num'; readonly value: number }
+  | { readonly type: 'num'; readonly value: number; readonly raw?: string }
   | { readonly type: 'str'; readonly value: string }
   | { readonly type: 'bool'; readonly value: boolean }
   | { readonly type: 'err'; readonly value: ErrorCode }

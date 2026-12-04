@@ -84,7 +84,7 @@ class Parser {
     const tok = this.next();
     if (!tok) throw new ParseFail('unexpected-end');
     switch (tok.t) {
-      case 'num': return this.rowRangeCheck(tok.v);
+      case 'num': return this.rowRangeCheck(tok.v, tok.raw);
       case 'str': return { type: 'str', value: tok.v };
       case 'err': return { type: 'err', value: tok.v };
       case 'bad': throw new ParseFail(tok.v);
@@ -110,9 +110,9 @@ class Parser {
     }
   }
 
-  private rowRangeCheck(value: number): Node {
+  private rowRangeCheck(value: number, raw?: string): Node {
     if (this.peek()?.t === ':') throw new ParseFail('whole-row-reference');
-    return { type: 'num', value };
+    return raw === undefined ? { type: 'num', value } : { type: 'num', value, raw };
   }
 
   private word(tok: { v: string; sheet?: string }): Node {

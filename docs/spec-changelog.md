@@ -184,3 +184,12 @@ Source: external engineering review of r1 (10 findings) plus two additional issu
 | 12 | *(new)* r1 said PHE described the XLS limit; PHE's statement says "exceeded the maximum file size" and does not mention Excel | Wording corrected: PHE's statement first, then press reports about XLS | product.md, docs/sources.md |
 
 Unchanged: architecture, product principles, the four detectors and their priority, the five-day structure.
+
+
+## 2026-12-04 — production correction: negative numeric underflow
+
+- Centralized the worksheet minimum and canonicalization rule in `src/core/numericDomain.ts`, shared by the workbook model, evaluator coercion and formula tokenizer.
+- Numeric text coercion now inspects the decimal significand when JavaScript conversion collapses a non-zero value to IEEE zero. Negative non-zero underflow becomes worksheet +0; exact signed-zero text remains signed.
+- Formula tokens retain their original lexeme only when a non-zero numeric literal is below the worksheet minimum. The evaluator applies a unary sign to that literal before canonicalization, so negative literal underflow (including `ROUND(-1E-320,330)`) becomes +0 while exact `-0` and negative normal inputs that round exactly to zero remain -0.
+- Added regression coverage for negative text underflow, negative formula literals, chained unary signs, percent, ROUND, exact signed zero, AST formatting and computed negative subnormal results.
+- This is an implementation correction for the owner-approved D-03/D-04 worksheet-domain interpretation. No requirements or security controls were changed.

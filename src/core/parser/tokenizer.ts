@@ -1,9 +1,10 @@
 // Formula tokenizer for the supported subset. Anything it cannot read becomes
 // a 'bad' token, which the parser turns into an Unsupported node.
 import { ERROR_CODES, type ErrorCode } from './ast.ts';
+import { hasNonZeroDecimalSignificand, MIN_WORKSHEET_NORMAL } from '../numericDomain.ts';
 
 export type Token =
-  | { t: 'num'; v: number }
+  | { t: 'num'; v: number; raw?: string }
   | { t: 'str'; v: string }
   | { t: 'err'; v: ErrorCode }
   | { t: 'op'; v: string }
@@ -70,7 +71,11 @@ export function tokenize(src: string): Token[] {
       const v = Number(num[0]);
       // Excel cannot store a numeric literal beyond the binary64 range (e.g. 1E+400).
       if (!Number.isFinite(v)) return [...out, { t: 'bad', v: 'number-out-of-range' }];
-      out.push({ t: 'num', v });
+      // Preserve the source lexeme only when a non-zero decimal literal falls below
+      // the worksheet range. Its unary sign must be applied before canonicalization.
+      const underflowsInWorksheet = hasNonZeroDecimalSignificand(num[0])
+        && (v === 0 || Math.abs(v) < MIN_WORKSHEET_NORMAL);
+      out.push(underflowsInWorksheet ? { t: 'num', v, raw: num[0] } : { t: 'num', v });
       i += num[0].length;
       continue;
     }
