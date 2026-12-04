@@ -70,6 +70,7 @@ test('(b, c) PHE replica: HIGH truncation, then CONFIRMED with keys and same-sco
   await expect(page.getByTestId('finding-card')).toContainText('CONFIRMED');
   await expect(page.getByTestId('compare-result')).toContainText('15,841');
   await expect(page.getByTestId('compare-result')).toContainText('tail-cut + limit-hit');
+  await expect(page.locator('.cell.outlined').first()).toBeVisible();
   await finish(page, rec);
 });
 

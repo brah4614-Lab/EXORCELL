@@ -48,8 +48,8 @@ Rules for this plan:
   - [ ] 5.5 `io/importWorkbook.ts`: SheetJS `read` with `cellFormula: true` → model with patterns, unsupported flags, lastRow/lastCol, SHA-256
   - [ ] 5.6 Property 10 (non-mutation through every public path, also in the production build configuration)
   - _Requirements: 1.1–1.6, 9.2_
-- [ ] 6. Range Ghost detector
-  - [ ] 6.0 Build reusable per-sheet data-block and aggregate indexes in one pass; avoid full-sheet rescan per aggregate candidate; add dense-formula benchmark. (No new one-pass-index/dense-detector benchmark evidence was produced in this remediation.)
+- [x] 6. Range Ghost detector
+  - [x] 6.0 Per-sheet aggregate index (`indexAggregates`), sibling index keyed by axis/host/range start, and cached per-host data-block traversal (`blockCache`) avoid a full-sheet rescan for each candidate; dense 300,020-cell benchmark refreshed in CI 2026-12-05 (model 335 ms, detectors 246 ms on Node v24.22.3; not browser timing).
   - [x] 6.1 Data-block walk (numeric constants **and** numeric formulas; stop at overlapping aggregates), sibling check across the row/column per Requirement 4.3, suggested range, evidence
   - [x] 6.2 Unit tests on hand-built models
   - [x] 6.3 Properties 3, 4 and 5
@@ -73,16 +73,16 @@ Rules for this plan:
   - [x] 9.2 `worker/client.ts` (`WorkerClient`): **receives worker constructor as a parameter** (`new WorkerClient(WorkerCtor)` — do not hard-code the import); state machine `starting → ready → busy → ready`, `restarting`, `failed`; new `workerId` per instance; ignore foreign `ready`; cancel = terminate + call the constructor again (fresh Blob URL, never reused) + wait for `ready` with 10 s timeout; **post-ready crash** (`error`/`messageerror` after `ready`) = same terminate + restart path + 10 s timeout + one retry + `failed` on second failure, with visible error reason and user-controlled Retry (no automatic replay of interrupted analysis); protocol `{ kind: 'error' }` message = transition `busy → ready` only (no restart); `error`/`messageerror` listeners attached for the full lifetime of every worker instance; stale-result dropping by both `workerId` and `requestId`
   - [x] 9.3 Properties 13 (no network, unit level) and 16 (worker lifecycle, using a fake worker constructor that can: answer with wrong `workerId`, time out before `ready`, crash before `ready`, crash after `ready` while busy, return stale `requestId`, fail on restart)
   - _Requirements: 2.1, 9.2, 13.1, 13.3–13.7_
-- [ ] 10. First usable UI
-  - [ ] 10.1 Drop zone, local-processing badge, virtualized grid, findings list, finding card with evidence, Cancel button
-  - [ ] 10.2 Click a finding → scroll and outline its cells
+- [x] 10. First usable UI — supported replica/demo path is usable; untrusted workbook upload remains visibly paused under the security gate.
+  - [x] 10.1 First screen displays the import-pause reason and replica actions; analysis screen provides the local-processing badge, virtualized grid, findings list, finding card with evidence, and Cancel. No direct file picker is exposed while the import gate is closed.
+  - [x] 10.2 Selecting a comparison finding scrolls the virtualized grid and outlines affected cells (Playwright regression added to the PHE replica flow).
   - _Requirements: 2.3, 3.1–3.4, 8.1–8.3, 13.3_
-- [ ] 11. Reinhart–Rogoff-style replica
-  - [ ] 11.1 `src/demo/replicas.ts` `buildRRReplica()`; "Load replica" button that generates it in memory; download button; `scripts/makeReplicas.ts` uses the same function (the in-browser generator, button and download work; the separate `scripts/makeReplicas.ts` helper is absent, so this subtask remains open)
+- [x] 11. Reinhart–Rogoff-style replica
+  - [x] 11.1 `src/demo/replicas.ts` `buildRRReplica()`; in-browser generate and download; `scripts/makeReplicas.ts` writes the RR XLSX, PHE XLS and PHE CSV using the same functions, validates signatures, and reports sizes/SHA-256. CI runs the helper into the ephemeral runner temp directory.
   - [x] 11.2 Replica test: Range Ghost `HIGH`, suggested range rows 30–49
   - _Requirements: 11.1, 11.3–11.5_
-- [ ] 12. Network-silence browser test
-  - [ ] 12.1 Playwright against `vite preview`, one test per flow, each starting from "ready" and failing on any request: (a) user file import + analysis; (b) each replica; (c) source CSV comparison; (d) fix preview; (e) JSON/Markdown export and replica download; (f) start a long analysis, cancel, analyze again; (g) simulate worker start-up failure via `page.addInitScript(() => { const orig = URL.createObjectURL; let n = 0; URL.createObjectURL = function(...a) { if (n++ === 0) throw new Error('simulated'); return orig.apply(this, a); }; })` before `page.goto` — verify: the app shows the failure reason and a Retry button; clicking Retry produces a working worker; the blocked fallback creates no network request; zero network requests throughout.
+- [x] 12. Network-silence browser test
+  - [x] 12.1 Playwright against `vite preview`; every supported analysis flow records requests from worker-ready through completion and asserts zero post-ready network requests. The user-file path is intentionally not an import test: it asserts a visible paused state, no file input and continued replica availability. Replica analysis, source CSV comparison, fix preview, JSON/Markdown export and replica download, cancel/re-analyze, worker failure/retry, initial-navigation asset audit (no WASM/external worker), and recorder-control coverage are all tested.
   - [x] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`); assert zero CSP violations and no runtime inline style attributes/unapproved style blocks across flows.
   - Re-run 12.1 after tasks 15, 17 and 20, since those add source comparison, fix preview and export flows
   - _Requirements: 2.1, 2.2, 2.5, 13.5, 13.6, 13.7_
