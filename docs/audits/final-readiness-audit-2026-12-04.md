@@ -89,3 +89,24 @@ Do not re-enable user-file import until all relevant criteria pass:
 - Synthetic benchmark results are not real-world accuracy evidence; README properly labels them synthetic.
 - User-file import is not ready for release until the gates above are closed.
 
+
+
+## 8. Mitigation delivery and PR verification — 2026-12-04
+
+- **Safety branch:** `fix/pause-unverified-user-file-import`.
+- **Final branch head:** `63688d8b605a68ce3967168b680b715a126e45fa`.
+- **Base:** `main` at `12ea0932385c71f4b52c4d3760aea1c9f86f59d3`; the mitigation branch is two commits ahead and had no behind commits when reviewed.
+- **PR:** [#11](https://github.com/brah4614-Lab/EXORCELL/pull/11), open and unmerged at the time of this addendum.
+- **First CI attempt:** run [47313524937](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47313524937) failed because synthetic parser/network/Stage-A tests had not declared their internal-fixture option after the default-deny import policy was introduced. No production defect was indicated by those failures. The test fixture calls were corrected explicitly; the user-file rejection test remained untrusted.
+- **Final CI on the exact PR head:** run [47314082748](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47314082748) completed successfully:
+  - TypeScript: success.
+  - Unit/property tests: 20/20 files; 397/397 tests passed.
+  - Production build: success.
+  - Network/CSP guard: success.
+  - Playwright E2E: 10/10 passed.
+  - Dependency audit: 0 vulnerabilities.
+- **Current application behavior on the mitigation branch:** direct user-supplied XLSX and XLS imports are disabled at the import API before bytes are inspected or SheetJS is called; the file picker and drag/drop controls are removed. Built-in in-browser generated replicas remain available through the explicit internal-only path.
+- **Documentation status:** README and dependencies now disclose that user-file import is not accepted; the Devpost package is prominently marked **DRAFT — NOT READY FOR SUBMISSION**, and its test/security claims are limited to verified evidence.
+- **No merge or deployment occurred as part of this PR at the time recorded.** The owner-gated Devpost submission, video upload and repository visibility were not changed.
+
+The import pause is a temporary release safeguard. Re-enabling XLSX/XLS requires the independent acceptance items in section 6, a reviewed implementation and fresh CI on the exact integration commit.

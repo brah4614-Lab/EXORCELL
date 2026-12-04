@@ -74,8 +74,8 @@ Together they make a forensic auditor that runs offline in a tab.
   - four agent hooks.
 - **The application code** on top of that scaffold was written with **Claude (Anthropic), an AI coding agent**, task by task from the Kiro spec. This covers the detectors, evaluator, Stage-A gate, worker, UI, tests and benchmark. The split is recorded commit by commit in `docs/kiro-usage.md`. Deviations from the spec found while implementing are listed in `docs/spec-changelog.md`.
 - **Verification**, all in CI on every push:
-  - 219 unit and property tests (CI run 47142805233);
-  - adversarial archive tests with a 400-run byte-corruption fuzz;
+  - 397 unit and property tests passed across 20 files in the latest PR #11 CI run (47314082748);
+  - adversarial archive regression fixtures, including a 400-run byte-corruption fuzz; the Stage-A gate is still not release-accepted, and the existing truncation loop samples approximately 98 prefix lengths rather than every possible truncation;
   - 10 Playwright browser tests against the production build. Current flows exercise built-in replicas, comparison, fix preview, exports, cancellation, retry and keyboard access; direct user-file import is intentionally paused. Network silence after ready, CSP and inline-style checks remain enforced;
   - `npm audit`.
 
@@ -144,7 +144,7 @@ None. The project was created during the submission period. Third-party librarie
 - **Trademarks:** the video and the YouTube text name no AI vendor; the written Devpost answers above keep the full, accurate tool attribution the rules ask for.
 - **Description:**
 
-  > EXORCELL finds silent spreadsheet errors entirely inside your browser:
+  > EXORCELL demonstrates silent spreadsheet-error detection entirely inside your browser using built-in illustrative replicas. Direct user-supplied XLSX/XLS import is temporarily disabled pending independent security acceptance:
   > - Range Ghost: totals whose range stops short of their data.
   > - Imposter Cell: formulas that break their neighbours' pattern.
   > - Truncation Wraith: records lost at a file-format row limit.
