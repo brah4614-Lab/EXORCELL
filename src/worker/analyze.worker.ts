@@ -13,7 +13,7 @@ import { buildPHEReplica, buildRRReplica, PHE_CSV_NAME, PHE_XLS_NAME, RR_FILE_NA
 import type { Finding } from '../findings/types.ts';
 import { importWorkbook, type SheetJsLike } from '../io/importWorkbook.ts';
 import { isImportError } from '../io/limits.ts';
-import { CsvError, parseCsv } from '../io/sourceCsv.ts';
+import { CSV_MAX_BYTES, CsvError, parseCsv } from '../io/sourceCsv.ts';
 import type { DownloadFile, FromWorker, ModelSummary, SheetData, ToWorker } from './protocol.ts';
 
 interface WorkerScope {
@@ -112,7 +112,14 @@ scope.onmessage = async (ev: MessageEvent<ToWorker>) => {
       }
       case 'compareSource': {
         if (!model) throw new Error('Analyze a workbook first.');
-        const rows = parseCsv(msg.csvText);
+        if (msg.csvBytes.byteLength > CSV_MAX_BYTES) throw new CsvError('The source CSV exceeds the 50 MB file-size limit.', undefined, 'csv-size');
+        let csvText: string;
+        try {
+          csvText = new TextDecoder('utf-8', { fatal: true }).decode(msg.csvBytes);
+        } catch {
+          throw new CsvError('The source CSV must be valid UTF-8.', undefined, 'csv-encoding');
+        }
+        const rows = parseCsv(csvText);
         const c = compareSource(model, {
           sheet: msg.sheet, csvRows: rows, hasHeader: msg.hasHeader,
           sourceKeyColumn: msg.sourceKeyColumn, sheetKeyColumn: msg.sheetKeyColumn, sameScopeConfirmed: msg.sameScopeConfirmed,

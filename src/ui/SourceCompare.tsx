@@ -7,7 +7,7 @@ import type { ComparisonResult, SheetData } from '../worker/protocol.ts';
 
 export interface CompareInput {
   sheet: string;
-  csvText: string;
+  csvBytes: ArrayBuffer;
   hasHeader: boolean;
   sourceKeyColumn?: number;
   sheetKeyColumn?: number;
@@ -29,7 +29,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
   const [srcKey, setSrcKey] = useState(0);
   const [sheetKey, setSheetKey] = useState(0);
   const [scope, setScope] = useState(false);
-  const [csv, setCsv] = useState<{ name: string; text: string } | null>(null);
+  const [csv, setCsv] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const sd = sheets.find((s) => s.name === sheet);
 
@@ -37,7 +37,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
     e.preventDefault();
     if (!csv) return;
     onCompare({
-      sheet, csvText: csv.text, hasHeader, sameScopeConfirmed: scope,
+      sheet, csvBytes: csv.bytes.slice().buffer as ArrayBuffer, hasHeader, sameScopeConfirmed: scope,
       ...(useKeys ? { sourceKeyColumn: srcKey, sheetKeyColumn: sheetKey } : {}),
     });
   };
@@ -47,8 +47,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
     if (f.size > CSV_MAX_BYTES) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
     try {
       const bytes = await f.arrayBuffer();
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      setCsv({ name: f.name, text });
+      setCsv({ name: f.name, bytes });
     } catch (e) {
       setFileError(e instanceof TypeError ? 'The source CSV must be valid UTF-8.' : 'The source CSV could not be read.');
     }
@@ -67,7 +66,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
           <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} data-testid="csv-input" />
         </label>
         {generatedCsv ? (
-          <button type="button" className="btn" onClick={() => setCsv(generatedCsv)} data-testid="use-generated-csv">
+          <button type="button" className="btn" onClick={() => setCsv({ name: generatedCsv.name, bytes: new TextEncoder().encode(generatedCsv.text) })} data-testid="use-generated-csv">
             Use the replica&rsquo;s generated source CSV
           </button>
         ) : null}

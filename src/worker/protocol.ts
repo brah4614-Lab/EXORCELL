@@ -39,7 +39,7 @@ export type ToWorker =
   | ({ requestId: string } & (
     | { kind: 'analyze'; fileName: string; bytes: ArrayBuffer }
     | { kind: 'replica'; which: ReplicaId }
-    | { kind: 'compareSource'; sheet: string; csvText: string; hasHeader: boolean; sourceKeyColumn?: number; sheetKeyColumn?: number; sameScopeConfirmed: boolean }
+    | { kind: 'compareSource'; sheet: string; csvBytes: ArrayBuffer; hasHeader: boolean; sourceKeyColumn?: number; sheetKeyColumn?: number; sameScopeConfirmed: boolean }
     | { kind: 'previewFix'; findingId: string }
   ));
 
