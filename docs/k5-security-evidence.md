@@ -104,7 +104,7 @@ Why still NOT ACCEPTED: BIFF is not checked after the globals substream; the red
 
 Local (Codespace), exact: `npm run typecheck` pass; `npm test`: 22 of 23 files and 502 of 505 tests passed, with the recurring unhandled error "Worker exited unexpectedly with signal SIGTERM during started state while running test file …/tests/io/sheetjs.test.ts" (4 tests in that file; cause still unknown, not labelled OOM and not counted as a pass). `npx vitest run tests/io/sheetjs.test.ts --pool=threads` passed 4 of 4 (including the PHE XLS replica through the new validator); the default fork pool on that file alone passed once and was SIGTERMed once. `npm run build` pass; `check-network-csp.sh` PASS; `npm run test:e2e` 13 of 13; `npm audit --audit-level=moderate` 0 vulnerabilities.
 
-Remote CI: see the delivery report and `docs/kiro-usage.md` for the run ID and exact commit SHA.
+Remote CI: GitHub Actions run 47381051422 on commit `ff8d0417d53fbe78900d1d3fca2bebc660638bfc`: success; unit tests 23/23 files and 505/505 tests (no SIGTERM on the runner), Playwright 13/13, network/CSP guard PASS, audit success. A green run is not a security acceptance.
 
 ## 8. Remaining blockers
 

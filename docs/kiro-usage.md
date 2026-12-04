@@ -478,4 +478,12 @@ outcome; Claude will review and integrate those branches without rewriting their
   - A 2,000,000-cell SheetJS fixture written without compression was 72 MB and tripped the 25 MB limit; regenerated with compression.
 - **Local verification, exact:** typecheck pass; `npm test` 22/23 files, 502/505 tests, with the recurring `Worker exited unexpectedly with signal SIGTERM` in `tests/io/sheetjs.test.ts` (cause unknown, not called OOM, not counted as a pass); `tests/io/sheetjs.test.ts --pool=threads` 4/4; build pass; network/CSP guard PASS; Playwright 13/13; `npm audit` 0 vulnerabilities.
 - **Task status:** `tasks.md` not ticked; status notes added under 5.1 and 5.2 only.
-- **Remote CI:** recorded in the addendum below after the push.
+- **Remote CI:** see the addendum below.
+
+
+### K5 post-push verification addendum — 2026-12-04
+
+- **Implementation commit:** `ff8d0417d53fbe78900d1d3fca2bebc660638bfc`, pushed only to `security/k5-ooxml-semantic-validation-20261204`.
+- **Full GitHub Actions CI:** run [47381051422](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47381051422), push-triggered, **success** on that exact SHA: typecheck, unit/property tests (23/23 files, 505/505 tests, no SIGTERM on the runner), production build, network/CSP guard PASS, Playwright 13 passed, `npm audit` success.
+- **Local versus remote:** the local Codespaces `npm test` still showed the `tests/io/sheetjs.test.ts` SIGTERM (22/23 files, 502/505); the remote run did not. Neither result explains the SIGTERM cause.
+- **A green CI run does not establish security acceptance.** XLSX and XLS remain NOT ACCEPTED; user-file import remains disabled pending independent review and owner approval.
