@@ -67,7 +67,21 @@ describe('Stage A fails closed', () => {
     expect(r.calls).toBe(0);
   });
 
-  it('every truncation of a valid package is a typed rejection before SheetJS', async () => {
+  // EXHAUSTIVE over a deliberately small, bounded fixture: every proper prefix, offset 0..length-1.
+  it('EVERY truncation offset of the small valid package is a typed rejection before SheetJS', async () => {
+    const small = buildZip(minimalXlsxEntries());
+    expect(small.length).toBeLessThan(8192); // bounded: keeps "every offset" cheap and the claim honest
+    for (let len = 0; len < small.length; len++) {
+      const r = await outcome(small.slice(0, len));
+      expect(r.ok, `len ${len}`).toBe(false);
+      expect(isImportError(r.err), `len ${len}: ${String(r.err)}`).toBe(true);
+      expect(r.calls).toBe(0);
+    }
+    expect((await outcome(small)).ok).toBe(true); // the untruncated fixture itself is accepted
+  });
+
+  // SAMPLED (about 97 offsets by stride) over a larger fixture. Not exhaustive.
+  it('SAMPLED truncation offsets (stride) of a larger valid package are typed rejections before SheetJS', async () => {
     for (let len = 0; len < valid.length; len += Math.max(1, Math.floor(valid.length / 97))) {
       const r = await outcome(valid.slice(0, len));
       expect(r.ok, `len ${len}`).toBe(false);
@@ -76,6 +90,9 @@ describe('Stage A fails closed', () => {
     }
   });
 
+  // Seeded randomized check (400 runs, fixed seed). This is a regression sample, NOT a proof of
+  // exhaustive adversarial coverage; the deterministic fixtures in guards.test.ts/ooxml.test.ts are
+  // the actual coverage claims.
   // Fuzz: corrupt 1–4 bytes anywhere. Either Stage A accepts (the corruption hit bytes it does
   // not interpret, e.g. inside compressed data that still inflates to a matching CRC, or a
   // file-modified timestamp) and SheetJS is called once, or it rejects with a typed error and
@@ -94,6 +111,33 @@ describe('Stage A fails closed', () => {
           expect(r.calls).toBe(0);
         }
       },
-    ), { numRuns: 400 });
+    ), { numRuns: 400, seed: 20261204 });
+  });
+});
+
+describe('Stage A without DecompressionStream', () => {
+  it('rejects explicitly (typed, before zip.js, SheetJS, any fetch or fallback inflater)', async () => {
+    const g = globalThis as { DecompressionStream?: unknown; fetch?: unknown };
+    const saved = { ds: g.DecompressionStream, fetch: g.fetch };
+    const requests: unknown[] = [];
+    try {
+      g.fetch = (...a: unknown[]) => { requests.push(a); throw new Error('network is forbidden'); };
+      for (const missing of [undefined, class { constructor() { throw new TypeError('unsupported format'); } }]) {
+        g.DecompressionStream = missing;
+        const xl = spy();
+        const err = await importWorkbook('f.xlsx', valid, xl, { trustedInAppReplica: true }).then(() => null, (e) => e);
+        expect(isImportError(err), String(err)).toBe(true);
+        expect((err as { kind: string }).kind).toBe('unsupported-file');
+        expect((err as Error).message).toMatch(/DecompressionStream is unavailable/);
+        expect(xl.calls).toBe(0);
+      }
+      expect(requests).toHaveLength(0);
+    } finally {
+      g.DecompressionStream = saved.ds;
+      g.fetch = saved.fetch;
+    }
+    const ok = spy();
+    await importWorkbook('f.xlsx', valid, ok, { trustedInAppReplica: true });
+    expect(ok.calls).toBe(1);
   });
 });

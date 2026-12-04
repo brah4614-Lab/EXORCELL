@@ -1,6 +1,6 @@
 # EXORCELL — Dependency Record
 
-**Last updated:** 2026-12-02 (Task 1 scaffold)
+**Last updated:** 2026-12-04 (K5: saxes added)
 
 This file records all direct dependencies: version, license, source, and integrity evidence. It must be updated whenever a dependency is added, removed, or version-bumped. Dev-only test tools are listed separately from runtime dependencies.
 
@@ -13,6 +13,7 @@ These are the packages listed under `dependencies` in `package.json`. Being list
 **Included in the production bundle (implementation on branch `claude/mvp`):**
 - `react`, `react-dom`: the UI (`src/main.tsx`, `src/ui/`).
 - `xlsx` (SheetJS): imported only by the analysis worker (`src/worker/analyze.worker.ts`), which is inlined into the main bundle with `?worker&inline`. It reads workbooks only after the Stage-A gate passes and writes the in-browser replicas.
+- `saxes` (+ its dependency `xmlchars`): imported by `src/io/xml.ts` for OOXML manifest semantic validation (K5). Runs in the analysis worker; no network, no WASM.
 - `@zip.js/zip.js`: imported by `src/io/guards.ts` from `@zip.js/zip.js/lib/zip-core-native.js` (native core, `useWebWorkers: false`), so no WASM or nested worker asset is used.
 
 ### react `18.3.1`
@@ -36,12 +37,20 @@ These are the packages listed under `dependencies` in `package.json`. Being list
   - CVE-2024-22363: affected releases through 0.20.1; remediation stated as 0.20.2 or later. Selected 0.20.3 is above the stated fixed-version threshold.
   - `npm audit` advisory coverage: npm audit queries the npm registry advisory database by package name and version. The CDN tarball is resolved from `cdn.sheetjs.com`, not the npm registry. It is not confirmed that the CDN tarball is covered by npm audit advisory lookups. The independent advisory check above is therefore retained as the primary SheetJS security reference.
 
+### saxes `6.0.0` (K5, OOXML manifest XML parser)
+- **License:** ISC (permissive OSI license). Transitive: `xmlchars` `2.2.0`, MIT, no dependencies.
+- **Source:** npm registry. Pinned exactly in `package.json`; integrity in `package-lock.json`:
+  `sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==` (xmlchars: `sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==`).
+- **Why this parser:** strict XML 1.0 well-formedness, built-in XML Namespaces processing (`xmlns: true` gives each element and attribute its namespace URI, so Transitional vs Strict is decided by URI, never by prefix), pure JavaScript with no I/O (works in a Worker under the existing CSP, no network, no WASM), event-based so EXORCELL can enforce its own depth/element/attribute caps while parsing. It never fetches external entities and never expands DTD-declared entities; EXORCELL additionally rejects any DOCTYPE. Rejected alternatives: the browser `DOMParser` (not available in Workers), `fast-xml-parser` (no real namespace resolution), `@xmldom/xmldom` (DOM tree, DTD/entity handling surface), hand-written or regex parsing (not acceptable).
+- **Maintenance status (honest note):** last release 6.0.0 on 2022-05-17; the project is stable and widely used (it is jsdom's XML parser) but is not actively developed. `npm audit` reports 0 vulnerabilities at this lock. Review again before any production re-enable.
+- **Limits enforced by EXORCELL around it:** 1 Mi characters per part, depth 64, 100,000 elements, 64 attributes per element (`src/io/xml.ts`).
+
 ### @zip.js/zip.js `2.25.1`
 - **License:** BSD-3-Clause
 - **Source:** npm registry
 - **npm integrity (SHA-512, from `package-lock.json`):**
   `sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==`
-- **Notes:** ZIP validation candidate. No production `dependencies` in its `package.json` (reviewed at tag `v2.25.1`). Import via `@zip.js/zip.js/lib/zip-core-native.js` to avoid the WASM/ZipFS build. See `tech.md` for integration requirements. Acceptance remains blocked on complete adversarial coverage, semantic OOXML relationship validation, mid-entry cancellation evidence, worst-case memory-bound evidence and an explicit production-build check that no WASM/worker asset is fetched during initial load. **Direct user-file XLSX/XLS import is disabled in the application until these gates are independently accepted.** The CFB/BIFF recognizer is preliminary and is not a substitute for a separate adversarial XLS acceptance review.
+- **Notes:** ZIP validation candidate. No production `dependencies` in its `package.json` (reviewed at tag `v2.25.1`). Import via `@zip.js/zip.js/lib/zip-core-native.js` to avoid the WASM/ZipFS build. See `tech.md` for integration requirements. K5 (2026-12-04) added semantic OOXML validation, mid-entry cancellation, a 16 KiB `chunkSize` memory control, measured Stage-A peak memory and an initial-load network audit (see `docs/k5-security-evidence.md`). Acceptance is still not granted: the memory bound of the SheetJS parse phase is unresolved and no independent review has happened. **Direct user-file XLSX/XLS import is disabled in the application until these gates are independently accepted.** The CFB/BIFF recognizer is preliminary and is not a substitute for a separate adversarial XLS acceptance review.
 
 ---
 

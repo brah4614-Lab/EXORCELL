@@ -102,13 +102,41 @@ export function buildZip(entries: EntrySpec[], opts: ZipOptions = {}): Uint8Arra
   return body.concat();
 }
 
-/** A minimal structurally valid XLSX package (manifest parts only, no real sheet data). */
-export function minimalXlsxEntries(extra: EntrySpec[] = []): EntrySpec[] {
+const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const DOC_REL = {
+  transitional: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  strict: 'http://purl.oclc.org/ooxml/officeDocument/relationships',
+};
+const MAIN = {
+  transitional: 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+  strict: 'http://purl.oclc.org/ooxml/spreadsheetml/main',
+};
+const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+export interface PackageXml { contentTypes: string; rootRels: string; workbook: string; workbookRels: string }
+
+/** Semantically valid manifest XML for a one-sheet workbook (Transitional or Strict). */
+export function validPackageXml(variant: 'transitional' | 'strict' = 'transitional'): PackageXml {
+  const r = DOC_REL[variant];
+  return {
+    contentTypes: `${XML_DECL}<Types xmlns="${CT_NS}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    rootRels: `${XML_DECL}<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${r}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    workbook: `${XML_DECL}<workbook xmlns="${MAIN[variant]}" xmlns:r="${r}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    workbookRels: `${XML_DECL}<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${r}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  };
+}
+
+/** Entries of a minimal valid XLSX package. `xml` overrides individual manifest parts. */
+export function minimalXlsxEntries(extra: EntrySpec[] = [], xml: Partial<PackageXml> = {}, variant: 'transitional' | 'strict' = 'transitional'): EntrySpec[] {
+  const x = { ...validPackageXml(variant), ...xml };
   return [
-    { name: '[Content_Types].xml', data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' },
-    { name: '_rels/.rels', data: '<Relationships/>' },
-    { name: 'xl/workbook.xml', data: '<workbook/>' },
-    { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships/>' },
+    { name: '[Content_Types].xml', data: x.contentTypes },
+    { name: '_rels/.rels', data: x.rootRels },
+    { name: 'xl/workbook.xml', data: x.workbook },
+    { name: 'xl/_rels/workbook.xml.rels', data: x.workbookRels },
     { name: 'xl/worksheets/sheet1.xml', data: '<worksheet/>' },
     ...extra,
   ];

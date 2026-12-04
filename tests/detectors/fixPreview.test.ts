@@ -33,6 +33,19 @@ describe('fix preview', () => {
   });
 });
 
+describe('fix preview output cap', () => {
+  it('clearly records when more than 200 affected cells are omitted from the preview', () => {
+    const grid: Grid = { A1: 1, A2: 2, A3: 3, A6: { f: 'SUM(A1:A2)', v: 3 } };
+    for (let i = 1; i <= 220; i++) grid[`B${i}`] = { f: 'A6+1', v: 4 };
+    const wb = workbook({ S: grid });
+    const finding = runDetectors(wb).find((f) => f.detector === 'range-ghost')!;
+    const preview = previewFix(wb, finding);
+    expect(preview.changes).toHaveLength(200);
+    expect(preview.totalChanges).toBeGreaterThan(200);
+    expect(preview.truncated).toBe(true);
+  });
+});
+
 describe('Property 12: a fix removes its finding', () => {
   it('re-running the detector on the preview reports nothing at the anchor', () => {
     fc.assert(fc.property(

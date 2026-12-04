@@ -18,8 +18,8 @@ describe('Stage A: valid archives', () => {
   it('accepts a minimal XLSX package and keeps only manifest parts', async () => {
     const r = await stageA(valid());
     expect(r.structure.entries).toHaveLength(5);
-    expect([...r.manifests.keys()].sort()).toEqual(['[content_types].xml', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml']);
-    expect(r.retainedPayloadBytes).toBeLessThan(1024);
+    expect([...r.manifests.keys()].sort()).toEqual(['[content_types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml']);
+    expect(r.retainedPayloadBytes).toBeLessThan(4096);
   });
   it('accepts both data-descriptor forms and directory entries', async () => {
     const bytes = buildZip(minimalXlsxEntries([

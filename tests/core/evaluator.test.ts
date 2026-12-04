@@ -110,6 +110,17 @@ describe('evaluator semantics (tech.md)', () => {
     const [cal] = calibrate(wb, addr);
     expect(cal).toMatchObject({ checked: 2, agreed: 1, unsupported: 1, rate: 0.5, lowConfidence: true });
   });
+
+  it('uses the exact 99% threshold: 99% is not low-confidence; below 99% is', () => {
+    const make = (agreedCount: number) => {
+      const grid: Grid = { B1: 1 };
+      for (let i = 0; i < 100; i++) grid[`A${i + 1}`] = { f: 'B1+1', v: i < agreedCount ? 2 : 3 };
+      const [result] = calibrate(workbook({ S: grid }), addr);
+      return result;
+    };
+    expect(make(99)).toMatchObject({ checked: 100, agreed: 99, rate: 0.99, lowConfidence: false });
+    expect(make(98)).toMatchObject({ checked: 100, agreed: 98, rate: 0.98, lowConfidence: true });
+  });
 });
 
 function ev(wb: ReturnType<typeof workbook>, s: string, r: number, c: number): Value {

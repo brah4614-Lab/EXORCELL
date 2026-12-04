@@ -185,3 +185,18 @@ Recommended order:
 K5 completion means an evidence-backed security decision. A green CI run alone is not sufficient. The public demo may remain available with built-in replicas while user-file imports stay disabled.
 
 **Current release decision:** NOT READY for user-file import and NOT READY for Devpost submission. The mitigation is integrated, deployed and verified; the remaining security gates and owner-gated submission actions are still open.
+
+## 10. K5 evidence — 2026-12-04
+
+Full evidence, method and numbers: `docs/k5-security-evidence.md`. Branch `security/k5-ooxml-semantic-validation-20261204`, from `main` `a70dbce7160d30e09c7b214dbc1a3948a162604f`. `USER_FILE_IMPORT_ENABLED` stays `false`.
+
+| Finding | K5 status |
+|---|---|
+| 2.2 OOXML relationships not semantically validated | **Closed in code and tests.** Namespace-aware validation with `saxes` 6.0.0 (Transitional and Strict), `_rels/.rels` retained by Stage A, 69 deterministic cases, every rejection leaves SheetJS uncalled. |
+| 2.3 No cancellation inside one decompression stream | **Closed at library level.** Abort is read on every inflated chunk; typed `ImportCancelled`; a 64 MB single entry stops early and SheetJS is not called. The app still cancels by terminating the worker; the signal is not wired through the worker. |
+| 2.4 Memory-bound evidence incomplete | **Partly closed.** Stage A measured in Chromium 159 and Node 24 at the file and expansion limits; a real defect was found and fixed (zip.js chunk size 256 KiB → 16 KiB, S2 +359 → +111 MiB). **Still open:** SheetJS parse-phase memory (+505 MiB for 2,000,000 cells, Stage B runs after allocation), one browser/OS only. |
+| 2.5 Initial-load asset evidence incomplete | **Closed.** Recorder attached before navigation; only `/`, the JS and CSS assets and one `blob:` worker; no WASM, no worker file, no non-document/script/stylesheet requests; control test proves the method sees worker requests. |
+| 2.6 Truncation test title overstates coverage | **Closed.** Sampled test renamed; every-offset test added for a small fixture; mutation check labelled a seeded sample. |
+| 2.7 XLS CFB/BIFF preliminary | **Hardened, not accepted.** Full chain/overlap/tree/selection validation, BOF plus globals record walk, 32 adversarial cases; BIFF beyond the globals substream, directory ordering, SheetJS BIFF memory and independent review remain open. |
+
+**K5 decision:** XLSX NOT ACCEPTED. XLS NOT ACCEPTED. Direct user-file import remains disabled. Release status is unchanged: NOT READY for user-file import and NOT READY for Devpost submission until the open items above, an independent review and owner approval are done.

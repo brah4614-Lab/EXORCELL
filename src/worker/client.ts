@@ -98,7 +98,7 @@ export class WorkerClient {
       this.#pending = { requestId, resolve, reject, onProgress };
       this.#set({ status: 'busy', workerId: this.#workerId });
       const msg = { ...body, requestId } as ToWorker;
-      const transfer = msg.kind === 'analyze' ? [msg.bytes] : [];
+      const transfer = msg.kind === 'analyze' ? [msg.bytes] : msg.kind === 'compareSource' ? [msg.csvBytes] : [];
       this.#worker!.postMessage(msg, transfer);
     });
   }

@@ -1,126 +1,316 @@
-// Minimal, bounds-checked Compound File Binary reader: just enough to confirm that a CFB
-// container holds a `Workbook` or `Book` stream starting with a valid BIFF BOF record
-// (workbook globals). Generic CFB files (e.g. .doc, .msg) are rejected.
+// Bounds-checked Compound File Binary validator for legacy XLS. Before SheetJS may see the
+// bytes it proves: header fields, FAT/DIFAT structure (every FAT/DIFAT sector self-identifies
+// and is claimed once), a directory tree reachable from the root without cycles or shared
+// nodes, exactly one Workbook/Book stream (no case-variant or nested duplicate that SheetJS's
+// lenient name lookup could pick instead), chains for EVERY stream, mini stream, mini FAT and
+// directory that are in bounds, acyclic, exactly as long as their declared size, and never
+// overlapping each other; sibling trees that obey the MS-CFB colour and name-order rules with every
+// unclaimed FAT slot free; finally a BIFF BOF + framed globals substream whose BoundSheet references
+// are validated (biff.ts).
+// Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
+import { checkBiffGlobals, type StreamReader } from './biff.ts';
 import { InvalidArchive, UnsupportedFile } from './limits.ts';
 
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+const NOSTREAM = 0xffffffff;
 const FREESECT = 0xffffffff;
 const ENDOFCHAIN = 0xfffffffe;
+const FATSECT = 0xfffffffd;
+const DIFSECT = 0xfffffffc;
 const MAX_REG_SECT = 0xfffffffa;
+const MINI_SECTOR = 64;
+const MINI_CUTOFF = 4096;
+const DIR_ENTRY = 128;
 
 export function isCfb(bytes: Uint8Array): boolean {
   return bytes.length >= 512 && CFB_MAGIC.every((b, i) => bytes[i] === b);
 }
 
-export interface XlsInfo { readonly stream: 'Workbook' | 'Book'; readonly biff: 'BIFF8' | 'BIFF5' | 'BIFF2-4' }
+export interface XlsInfo { readonly stream: 'Workbook' | 'Book'; readonly biff: 'BIFF8' | 'BIFF5' }
+
+const bad = (d: string): never => { throw new InvalidArchive('malformed legacy XLS container', d); };
+
+interface DirEntry { idx: number; name: string; type: number; color: number; left: number; right: number; child: number; start: number; size: number }
+
+class Container {
+  readonly bytes: Uint8Array;
+  readonly dv: DataView;
+  readonly ss: number;
+  readonly count: number;
+  readonly owner: Uint8Array;
+  fat = new Uint32Array(0);
+  constructor(bytes: Uint8Array, shift: number) {
+    this.bytes = bytes;
+    this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.ss = 1 << shift;
+    this.count = Math.floor((bytes.length - this.ss) / this.ss);
+    if (this.count < 2) bad('file too small for a FAT and a directory');
+    this.owner = new Uint8Array(this.count);
+  }
+  off(s: number): number {
+    if (s >= this.count) bad(`sector ${s} out of bounds`);
+    return (s + 1) * this.ss;
+  }
+  claim(s: number, what: string): void {
+    this.off(s);
+    if (this.owner[s]) bad(`sector ${s} is used twice (${what})`);
+    this.owner[s] = 1;
+  }
+  /** Walks a FAT chain: in bounds, acyclic (sectors are claimed once file-wide), ends at ENDOFCHAIN. */
+  chain(start: number, what: string): number[] {
+    const out: number[] = [];
+    for (let s = start; s !== ENDOFCHAIN; s = this.fat[s]) {
+      if (s > MAX_REG_SECT || s >= this.fat.length) bad(`${what}: chain leaves the FAT (sector ${s >>> 0})`);
+      this.claim(s, what);
+      out.push(s);
+    }
+    return out;
+  }
+}
+
+function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: number): void {
+  const per = c.ss / 4;
+  if (numFat < 1 || numFat > c.count) bad('FAT sector count');
+  const list: number[] = [];
+  for (let i = 0; i < Math.min(numFat, 109); i++) list.push(c.dv.getUint32(76 + i * 4, true));
+  const expectDifat = numFat > 109 ? Math.ceil((numFat - 109) / (per - 1)) : 0;
+  if (numDifat !== expectDifat) bad('DIFAT sector count does not match the FAT sector count');
+  if (expectDifat === 0 && firstDifat !== ENDOFCHAIN && firstDifat !== FREESECT) bad('DIFAT start without DIFAT sectors');
+  const difat: number[] = [];
+  let next = firstDifat;
+  for (let n = 0; n < expectDifat; n++) {
+    if (next > MAX_REG_SECT) bad('DIFAT chain ends early');
+    c.claim(next, 'DIFAT');
+    difat.push(next);
+    const base = c.off(next);
+    const take = Math.min(per - 1, numFat - list.length);
+    for (let i = 0; i < take; i++) list.push(c.dv.getUint32(base + i * 4, true));
+    next = c.dv.getUint32(base + c.ss - 4, true);
+  }
+  if (expectDifat > 0 && next !== ENDOFCHAIN) bad('DIFAT chain does not end');
+  const fat = new Uint32Array(numFat * per);
+  list.forEach((s, k) => {
+    if (s > MAX_REG_SECT) bad('FAT sector list entry');
+    c.claim(s, 'FAT');
+    const base = c.off(s);
+    for (let i = 0; i < per; i++) fat[k * per + i] = c.dv.getUint32(base + i * 4, true);
+  });
+  for (const s of list) if (fat[s] !== FATSECT) bad(`FAT sector ${s} is not marked as a FAT sector`);
+  for (const s of difat) if (fat[s] !== DIFSECT) bad(`DIFAT sector ${s} is not marked as a DIFAT sector`);
+  c.fat = fat;
+}
+
+function readDirectory(c: Container, sectors: number[]): DirEntry[] {
+  const out: DirEntry[] = [];
+  for (const s of sectors) {
+    for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
+      const p = c.off(s) + e * DIR_ENTRY;
+      const nameLen = c.dv.getUint16(p + 64, true);
+      let name = '';
+      if (nameLen >= 2 && nameLen <= 64 && nameLen % 2 === 0) {
+        for (let i = 0; i < nameLen / 2 - 1; i++) name += String.fromCharCode(c.dv.getUint16(p + i * 2, true));
+      }
+      out.push({
+        idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
+        child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
+        size: c.dv.getUint32(p + 120, true) + c.dv.getUint32(p + 124, true) * 0x100000000,
+      });
+      const d = out[out.length - 1];
+      if (d.type !== 0) checkEntryName(c, p, d, nameLen);
+      else if (nameLen !== 0 && (nameLen > 64 || nameLen % 2)) bad(`directory entry ${d.idx}: bad name length`);
+    }
+  }
+  return out;
+}
+
+function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number): void {
+  if (d.type !== 1 && d.type !== 2 && d.type !== 5) bad(`directory entry ${d.idx}: unknown object type ${d.type}`);
+  if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) bad(`directory entry ${d.idx}: name length ${nameLen}`);
+  if (c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
+  if (d.size > 0xffffffff) bad(`directory entry ${d.idx}: stream size above 4 GB`);
+  if (d.color !== 0 && d.color !== 1) bad(`directory entry ${d.idx}: color flag ${d.color} is neither red nor black`);
+}
+
+/** Every allocated entry must be reachable from the root exactly once; returns the root's own level. */
+function checkTree(entries: DirEntry[]): Set<number> {
+  const n = entries.length;
+  if (entries[0].type !== 5) bad('first directory entry is not the root storage');
+  if (entries[0].left !== NOSTREAM || entries[0].right !== NOSTREAM) bad('root entry has siblings');
+  const seen = new Uint8Array(n);
+  seen[0] = 1;
+  const stack = [0];
+  while (stack.length) {
+    const e = entries[stack.pop() as number];
+    const refs = [e.left, e.right, ...(e.type === 2 ? [] : [e.child])];
+    if (e.type === 2 && e.child !== NOSTREAM) bad(`stream entry ${e.idx} has a child`);
+    for (const r of refs) {
+      if (r === NOSTREAM) continue;
+      if (r >= n) bad(`directory entry ${e.idx}: reference ${r} out of bounds`);
+      const t = entries[r];
+      if (t.type === 0) bad(`directory entry ${e.idx} references the unallocated entry ${r}`);
+      if (t.type === 5) bad('second root storage');
+      if (seen[r]) bad(`directory entry ${r} is referenced twice (cycle or shared node)`);
+      seen[r] = 1;
+      stack.push(r);
+    }
+  }
+  for (const e of entries) if (e.type !== 0 && !seen[e.idx]) bad(`directory entry ${e.idx} is unreachable from the root`);
+  const level = new Set<number>();
+  const q = entries[0].child === NOSTREAM ? [] : [entries[0].child];
+  while (q.length) {
+    const i = q.pop() as number;
+    level.add(i);
+    for (const r of [entries[i].left, entries[i].right]) if (r !== NOSTREAM) q.push(r);
+  }
+  return level;
+}
+
+const RED = 0;
+/** Simple (single code unit) uppercase mapping; characters whose full mapping expands are left unchanged. */
+const upper = (ch: string): string => { const u = ch.toUpperCase(); return u.length === 1 ? u : ch; };
+/** MS-CFB 2.6.4 name order: shorter stored name length first, then uppercased UTF-16 code units. */
+function compareNames(a: string, b: string): number {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = 0; i < a.length; i++) {
+    const x = upper(a[i]).charCodeAt(0);
+    const y = upper(b[i]).charCodeAt(0);
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
+/** MS-CFB 2.6.4 sibling-tree rules: black root, no red node with a red child, strict ordering (so unique names). */
+function checkSiblingTrees(entries: DirEntry[]): void {
+  for (const owner of entries) {
+    if ((owner.type !== 1 && owner.type !== 5) || owner.child === NOSTREAM) continue;
+    if (entries[owner.child].color === RED) bad(`directory entry ${owner.child}: the root of a sibling tree must be black`);
+    const stack = [{ i: owner.child, lo: -1, hi: -1, parentRed: false }];
+    while (stack.length) {
+      const { i, lo, hi, parentRed } = stack.pop() as { i: number; lo: number; hi: number; parentRed: boolean };
+      const e = entries[i];
+      const red = e.color === RED;
+      if (red && parentRed) bad(`directory entry ${i}: a red node has a red parent`);
+      if (lo >= 0 && compareNames(e.name, entries[lo].name) <= 0) bad(`directory entry ${i}: sibling name is not greater than entry ${lo} (order or duplicate)`);
+      if (hi >= 0 && compareNames(e.name, entries[hi].name) >= 0) bad(`directory entry ${i}: sibling name is not less than entry ${hi} (order or duplicate)`);
+      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i, parentRed: red });
+      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi, parentRed: red });
+    }
+  }
+}
+
+function selectWorkbook(entries: DirEntry[], rootLevel: Set<number>): DirEntry {
+  const hits = entries.filter((e) => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
+  if (hits.length === 0) throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
+  if (hits.length > 1) bad('more than one Workbook/Book entry (ambiguous stream selection)');
+  const w = hits[0];
+  if (w.type !== 2) bad('Workbook/Book entry is not a stream');
+  if (!rootLevel.has(w.idx)) bad('Workbook/Book stream is not a direct child of the root');
+  return w;
+}
 
 export function validateXls(bytes: Uint8Array): XlsInfo {
   if (!isCfb(bytes)) throw new UnsupportedFile('Not a compound file.');
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const bad = (d: string): never => { throw new InvalidArchive('malformed legacy XLS container', d); };
-  if (dv.getUint16(28, true) !== 0xfffe) bad('byte order');
-  const shift = dv.getUint16(30, true);
-  if (shift !== 9 && shift !== 12) bad('sector size');
-  if (dv.getUint16(32, true) !== 6) bad('mini sector size');
-  const sectorSize = 1 << shift;
-  const numFat = dv.getUint32(44, true);
-  const firstDir = dv.getUint32(48, true);
-  const cutoff = dv.getUint32(56, true);
-  const firstMiniFat = dv.getUint32(60, true);
-  const firstDifat = dv.getUint32(68, true);
-  const numDifat = dv.getUint32(72, true);
-  if (cutoff !== 4096) bad('mini stream cutoff');
-  const sectorCount = Math.floor((bytes.length - sectorSize) / sectorSize);
-  if (sectorCount <= 0 || numFat > sectorCount) bad('sector counts');
-  const off = (s: number) => {
-    if (s >= sectorCount) bad(`sector ${s} out of bounds`);
-    return (s + 1) * sectorSize;
-  };
+  const hdr = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const major = hdr.getUint16(26, true);
+  const shift = hdr.getUint16(30, true);
+  if (hdr.getUint16(28, true) !== 0xfffe) bad('byte order');
+  if (!((major === 3 && shift === 9) || (major === 4 && shift === 12))) bad('version and sector size disagree');
+  if (hdr.getUint16(32, true) !== 6) bad('mini sector size');
+  if (hdr.getUint32(56, true) !== MINI_CUTOFF) bad('mini stream cutoff');
+  if (major === 3 && hdr.getUint32(40, true) !== 0) bad('directory sector count must be zero for version 3');
+  if (bytes.length < 1 << shift) bad('header sector truncated');
+  const c = new Container(bytes, shift);
+  loadFat(c, hdr.getUint32(44, true), hdr.getUint32(68, true), hdr.getUint32(72, true));
 
-  // FAT sector list from the header DIFAT plus the DIFAT chain.
-  const fatSectors: number[] = [];
-  for (let i = 0; i < 109 && fatSectors.length < numFat; i++) fatSectors.push(dv.getUint32(76 + i * 4, true));
-  let difat = firstDifat;
-  for (let n = 0; n < numDifat && fatSectors.length < numFat; n++) {
-    if (difat > MAX_REG_SECT) bad('DIFAT chain');
-    const base = off(difat);
-    for (let i = 0; i < sectorSize / 4 - 1 && fatSectors.length < numFat; i++) fatSectors.push(dv.getUint32(base + i * 4, true));
-    difat = dv.getUint32(base + sectorSize - 4, true);
-  }
-  if (fatSectors.length !== numFat) bad('FAT sector list');
-  const fatEntries = (sectorSize / 4) * numFat;
-  const fat = (s: number): number => {
-    if (s >= fatEntries) bad('FAT index');
-    const fs = fatSectors[Math.floor(s / (sectorSize / 4))];
-    return dv.getUint32(off(fs) + (s % (sectorSize / 4)) * 4, true);
+  const dirChain = c.chain(hdr.getUint32(48, true), 'directory');
+  if (dirChain.length === 0) bad('no directory');
+  if (major === 4 && hdr.getUint32(40, true) !== dirChain.length) bad('directory sector count mismatch');
+  const entries = readDirectory(c, dirChain);
+  const root = entries[0];
+  const selected = selectWorkbook(entries, checkTree(entries));
+  checkSiblingTrees(entries);
+
+  const sectorsOf = (e: DirEntry): number[] => {
+    const ch = c.chain(e.start, `stream ${e.idx}`);
+    if (ch.length !== Math.ceil(e.size / c.ss)) bad(`stream ${e.idx}: chain length does not match its size`);
+    return ch;
   };
-  /** Follows a FAT chain (cycle- and bounds-checked); stops early after `stopAfter` sectors. */
-  const chain = (start: number, stopAfter = Infinity): number[] => {
+  const container = root.size > 0 ? sectorsOf(root) : [];
+  const miniFat = loadMiniFat(c, hdr.getUint32(60, true), hdr.getUint32(64, true));
+  const miniCount = Math.ceil(root.size / MINI_SECTOR);
+  if (miniCount > miniFat.length) bad('mini stream is larger than the mini FAT can address');
+  const miniOwner = new Uint8Array(miniCount);
+  const miniChainOf = (e: DirEntry): number[] => {
     const out: number[] = [];
-    const seen = new Set<number>();
-    for (let s = start; s !== ENDOFCHAIN; s = fat(s)) {
-      if (s > MAX_REG_SECT || s === FREESECT || seen.has(s) || out.length >= sectorCount) bad('sector chain');
-      seen.add(s);
-      out.push(s);
-      if (out.length >= stopAfter) break;
+    for (let m = e.start; m !== ENDOFCHAIN; m = miniFat[m]) {
+      if (m > MAX_REG_SECT || m >= miniCount) bad(`mini stream ${e.idx}: chain leaves the mini stream`);
+      if (miniOwner[m]) bad(`mini sector ${m} is used twice`);
+      miniOwner[m] = 1;
+      out.push(m);
     }
+    if (out.length !== Math.ceil(e.size / MINI_SECTOR)) bad(`mini stream ${e.idx}: chain length does not match its size`);
     return out;
   };
 
-  // Directory entries.
-  const dirSectors = chain(firstDir);
-  let root: { start: number; size: number } | null = null;
-  let book: { name: 'Workbook' | 'Book'; start: number; size: number } | null = null;
-  for (const ds of dirSectors) {
-    const base = off(ds);
-    for (let e = 0; e < sectorSize / 128; e++) {
-      const p = base + e * 128;
-      const nameLen = dv.getUint16(p + 64, true);
-      if (nameLen < 2 || nameLen > 64) continue;
-      let name = '';
-      for (let i = 0; i < nameLen / 2 - 1; i++) name += String.fromCharCode(dv.getUint16(p + i * 2, true));
-      const type = bytes[p + 66];
-      const start = dv.getUint32(p + 116, true);
-      const size = dv.getUint32(p + 120, true);
-      if (type === 5 && !root) root = { start, size };
-      if (type === 2 && !book && (name === 'Workbook' || name === 'Book')) book = { name, start, size };
+  let reader: StreamReader | null = null;
+  for (const e of entries) {
+    if (e.type !== 2 || e.size === 0) continue;
+    if (e.size < MINI_CUTOFF) {
+      const mc = miniChainOf(e);
+      if (e === selected) reader = makeReader(c, mc, MINI_SECTOR, (m) => c.off(container[Math.floor((m * MINI_SECTOR) / c.ss)]) + ((m * MINI_SECTOR) % c.ss));
+    } else {
+      const ch = sectorsOf(e);
+      if (e === selected) reader = makeReader(c, ch, c.ss, (s) => c.off(s));
     }
   }
-  if (!book) throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
-  if (book.size < 8) bad('workbook stream too short');
+  checkFreeSectors(c);
+  if (!reader || selected.size < 12) bad('workbook stream too short');
+  const biff = checkBiffGlobals(reader as StreamReader, selected.size);
+  return { stream: selected.name.toUpperCase() === 'WORKBOOK' ? 'Workbook' : 'Book', biff };
+}
 
-  // First 8 bytes of the workbook stream.
-  let head: Uint8Array;
-  if (book.size >= cutoff) {
-    const first = chain(book.start, 1)[0];
-    head = bytes.subarray(off(first), off(first) + 8);
-  } else {
-    if (!root) bad('missing root entry');
-    const miniFatChain = chain(firstMiniFat);
-    const miniFat = (m: number): number => {
-      const per = sectorSize / 4;
-      const sect = miniFatChain[Math.floor(m / per)];
-      if (sect === undefined) bad('mini FAT index');
-      return dv.getUint32(off(sect) + (m % per) * 4, true);
-    };
-    if (miniFat(book.start) === FREESECT) bad('unallocated mini sector');
-    const container = chain(root!.start);
-    const pos = book.start * 64;
-    const cs = container[Math.floor(pos / sectorSize)];
-    if (cs === undefined) bad('mini stream bounds');
-    const p = off(cs) + (pos % sectorSize);
-    head = bytes.subarray(p, p + 8);
+/**
+ * MS-CFB 2.3/4.1: a sector no chain claimed, and a FAT slot past the last physical sector, must be FREESECT.
+ * Documented deviation: ENDOFCHAIN is tolerated there. SheetJS's own XLS writer (which produces our PHE
+ * replica) fills unused FAT slots with ENDOFCHAIN; a slot nothing points at cannot start or join a chain
+ * the validator follows. Every other value (a sector number, FATSECT, DIFSECT) is rejected.
+ */
+function checkFreeSectors(c: Container): void {
+  const ok = (v: number): boolean => v === FREESECT || v === ENDOFCHAIN;
+  for (let s = 0; s < c.count; s++) {
+    if (!c.owner[s] && !ok(c.fat[s])) bad(`sector ${s} is not part of any chain but is not marked free`);
   }
-  const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
-  const recId = hv.getUint16(0, true);
-  if (recId === 0x0809) {
-    const version = hv.getUint16(4, true);
-    const kind = hv.getUint16(6, true);
-    if (kind !== 0x0005) bad('BOF is not a workbook-globals record');
-    if (version === 0x0600) return { stream: book.name, biff: 'BIFF8' };
-    if (version === 0x0500) return { stream: book.name, biff: 'BIFF5' };
-    return bad('unknown BIFF version');
+  for (let s = c.count; s < c.fat.length; s++) {
+    if (!ok(c.fat[s])) bad(`FAT entry ${s} lies beyond the last sector but is not marked free`);
   }
-  if (recId === 0x0409 || recId === 0x0209 || recId === 0x0009) return { stream: book.name, biff: 'BIFF2-4' };
-  return bad('workbook stream does not start with a BIFF BOF record');
+}
+
+function loadMiniFat(c: Container, first: number, num: number): Uint32Array {
+  if (num === 0) {
+    if (first !== ENDOFCHAIN && first !== FREESECT) bad('mini FAT start without mini FAT sectors');
+    return new Uint32Array(0);
+  }
+  const ch = c.chain(first, 'mini FAT');
+  if (ch.length !== num) bad('mini FAT sector count mismatch');
+  const per = c.ss / 4;
+  const out = new Uint32Array(ch.length * per);
+  ch.forEach((s, k) => { for (let i = 0; i < per; i++) out[k * per + i] = c.dv.getUint32(c.off(s) + i * 4, true); });
+  return out;
+}
+
+/** Random-access reader over a validated chain of fixed-size units. */
+function makeReader(c: Container, units: number[], unitSize: number, locate: (unit: number) => number): StreamReader {
+  return (off, len) => {
+    const out = new Uint8Array(len);
+    for (let done = 0; done < len;) {
+      const u = Math.floor((off + done) / unitSize);
+      const within = (off + done) % unitSize;
+      const n = Math.min(len - done, unitSize - within);
+      if (u >= units.length) bad('stream read beyond its chain');
+      const base = locate(units[u]) + within;
+      out.set(c.bytes.subarray(base, base + n), done);
+      done += n;
+    }
+    return out;
+  };
 }

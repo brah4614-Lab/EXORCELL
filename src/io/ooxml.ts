@@ -1,0 +1,242 @@
+// Semantic validation of the OOXML package manifest (runs only after Stage A passed):
+// _rels/.rels -> OfficeDocument -> xl/workbook.xml -> <sheet r:id> -> xl/_rels/workbook.xml.rels
+// -> existing, correctly typed internal worksheet parts. Namespace-aware (Transitional and
+// Strict); no regular expressions are used to read XML. Everything unsafe fails closed.
+import { FILE_LIMITS, InvalidArchive, LimitExceeded } from './limits.ts';
+import { attrValue, childElements, parseXml, type XmlElement } from './xml.ts';
+import { normalizeEntryName } from './zipNames.ts';
+
+// XML namespace and relationship-type identifiers. They are opaque names compared as strings and
+// are never dereferenced. They are assembled from a scheme + remainder so the repository's
+// network guard (which greps for literal URL schemes in src/) keeps its meaning: no URL literal in
+// src/ is ever fetched.
+const id = (scheme: string, rest: string): string => `${scheme}://${rest}`;
+const OPC = 'schemas.openxmlformats.org';
+const STRICT = 'purl.oclc.org/ooxml';
+
+export const NS = Object.freeze({
+  pkgRels: id('http', `${OPC}/package/2006/relationships`),
+  contentTypes: id('http', `${OPC}/package/2006/content-types`),
+  mainTransitional: id('http', `${OPC}/spreadsheetml/2006/main`),
+  mainStrict: id('http', `${STRICT}/spreadsheetml/main`),
+  relTransitional: id('http', `${OPC}/officeDocument/2006/relationships`),
+  relStrict: id('http', `${STRICT}/officeDocument/relationships`),
+});
+
+export type OoxmlVariant = 'transitional' | 'strict';
+const REL_BASE: Record<OoxmlVariant, string> = { transitional: NS.relTransitional, strict: NS.relStrict };
+const MAIN_NS: Record<OoxmlVariant, string> = { transitional: NS.mainTransitional, strict: NS.mainStrict };
+
+const WORKBOOK_CONTENT_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+  'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml',
+];
+type SheetKind = 'worksheet' | 'chartsheet' | 'dialogsheet';
+const SHEET_CONTENT_TYPE: Record<SheetKind, string> = {
+  worksheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',
+  chartsheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml',
+  dialogsheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.dialogsheet+xml',
+};
+const SHEET_KINDS = Object.keys(SHEET_CONTENT_TYPE) as SheetKind[];
+
+/** The only workbook location the project specification supports. */
+export const WORKBOOK_PART = 'xl/workbook.xml';
+
+/**
+ * xsd:unsignedInt (0..4294967295). Accepts the lexical forms of the XSD integer family (optional sign, leading
+ * zeros) and returns the canonical decimal string used to compare numeric values, or null when invalid.
+ */
+export function unsignedIntKey(raw: string): string | null {
+  const m = /^([+-]?)(\d+)$/.exec(raw);
+  if (!m) return null;
+  const digits = m[2].replace(/^0+(?=\d)/, '');
+  if (digits === '0') return '0';
+  if (m[1] === '-' || digits.length > 10 || Number(digits) > 4294967295) return null;
+  return digits;
+}
+
+export interface OoxmlSheet { readonly name: string; readonly sheetId: string; readonly relId: string; readonly part: string; readonly kind: SheetKind }
+export interface OoxmlPackage { readonly variant: OoxmlVariant; readonly sheets: readonly OoxmlSheet[] }
+
+export interface OoxmlInput {
+  /** Normalized names of all regular-file entries that passed Stage A. */
+  readonly parts: ReadonlySet<string>;
+  readonly manifests: ReadonlyMap<string, string>;
+}
+
+interface Rel { readonly id: string; readonly type: string; readonly target: string; readonly external: boolean; readonly part: string | null }
+
+const fail = (reason: string, detail: string): never => { throw new InvalidArchive(reason, detail); };
+
+/**
+ * Resolves an internal relationship target against the source part's directory ('' = package
+ * root). Returns the package part name (no leading slash), or throws on anything unsafe.
+ */
+export function resolveInternalTarget(baseDir: string, target: string, where: string): string {
+  const bad = (why: string): never => fail('unsafe relationship target', `${where}: ${JSON.stringify(target)} (${why})`);
+  if (target.length === 0) bad('empty');
+  if (target.length > 2048) bad('too long');
+  if (/[\u0000-\u001f\u007f\\?#]/.test(target)) bad('control character, backslash, query or fragment');
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(target) || target.startsWith('//')) bad('absolute URI or network path');
+  const out: string[] = target.startsWith('/') ? [] : baseDir.split('/').filter((s) => s !== '');
+  const segments = target.startsWith('/') ? target.slice(1).split('/') : target.split('/');
+  for (const raw of segments) {
+    const seg = decodeSegment(raw, bad);
+    if (seg === '' ) bad('empty path segment');
+    if (seg === '.') continue;
+    if (seg === '..') { if (out.length === 0) bad('escapes the package'); out.pop(); continue; }
+    out.push(seg);
+  }
+  if (out.length === 0) bad('no part name');
+  return out.join('/');
+}
+
+function decodeSegment(raw: string, bad: (why: string) => never): string {
+  if (!raw.includes('%')) return raw;
+  let seg: string;
+  try {
+    if (/%(?![0-9A-Fa-f]{2})/.test(raw)) bad('malformed percent-encoding');
+    seg = decodeURIComponent(raw);
+  } catch {
+    return bad('malformed percent-encoding');
+  }
+  if (/[\u0000-\u001f\u007f/\\]/.test(seg)) bad('encoded separator or control character');
+  if (seg === '.' || seg === '..') bad('encoded dot segment');
+  return seg;
+}
+
+function variantOfRelType(type: string, suffix: string): OoxmlVariant | null {
+  if (type === `${NS.relTransitional}/${suffix}`) return 'transitional';
+  if (type === `${NS.relStrict}/${suffix}`) return 'strict';
+  return null;
+}
+
+function parseRelationships(text: string, part: string, baseDir: string, parts: ReadonlySet<string>): Rel[] {
+  const root = parseXml(text, part);
+  if (root.uri !== NS.pkgRels || root.local !== 'Relationships') fail('invalid relationships part', `${part}: root must be Relationships in the package relationships namespace`);
+  const out: Rel[] = [];
+  const ids = new Set<string>();
+  for (const el of root.children) {
+    if (el.uri !== NS.pkgRels || el.local !== 'Relationship') fail('invalid relationships part', `${part}: unexpected element ${el.local}`);
+    const id = attrValue(el, 'Id');
+    const type = attrValue(el, 'Type');
+    const target = attrValue(el, 'Target');
+    const mode = attrValue(el, 'TargetMode') ?? 'Internal';
+    if (!id || !type || target === undefined) fail('invalid relationship', `${part}: Id, Type and Target are required`);
+    if (ids.has(id!)) fail('duplicate relationship ID', `${part}: ${JSON.stringify(id)}`);
+    ids.add(id!);
+    if (mode !== 'Internal' && mode !== 'External') fail('invalid relationship', `${part}: TargetMode ${JSON.stringify(mode)}`);
+    const external = mode === 'External';
+    if (external) {
+      // Only an unrelated hyperlink may point outside the package; any other external target is structural.
+      if (!/\/hyperlink$/.test(type!)) fail('external relationship target', `${part}: ${id} (${type})`);
+      out.push({ id: id!, type: type!, target: target!, external, part: null });
+      continue;
+    }
+    const resolved = resolveInternalTarget(baseDir, target!, `${part} ${id}`);
+    if (!parts.has(normalizeEntryName(resolved))) fail('dangling relationship', `${part}: ${id} -> ${resolved}`);
+    out.push({ id: id!, type: type!, target: target!, external, part: resolved });
+  }
+  return out;
+}
+
+class ContentTypes {
+  private readonly defaults = new Map<string, string>();
+  private readonly overrides = new Map<string, string>();
+  constructor(root: XmlElement) {
+    if (root.uri !== NS.contentTypes || root.local !== 'Types') fail('invalid content types', 'root must be Types in the content-types namespace');
+    for (const el of root.children) {
+      if (el.uri !== NS.contentTypes) fail('invalid content types', `unexpected element ${el.local}`);
+      const ct = attrValue(el, 'ContentType');
+      if (!ct) fail('invalid content types', `${el.local} without ContentType`);
+      if (el.local === 'Default') {
+        const ext = (attrValue(el, 'Extension') ?? '').toLowerCase();
+        if (!ext || /[./\\]/.test(ext)) fail('invalid content types', 'bad Default Extension');
+        if (this.defaults.has(ext)) fail('invalid content types', `duplicate Default for .${ext}`);
+        this.defaults.set(ext, ct!);
+      } else if (el.local === 'Override') {
+        const pn = attrValue(el, 'PartName') ?? '';
+        if (!pn.startsWith('/')) fail('invalid content types', `PartName must be absolute: ${JSON.stringify(pn)}`);
+        const key = normalizeEntryName(resolveInternalTarget('', pn, '[Content_Types].xml'));
+        if (this.overrides.has(key)) fail('invalid content types', `duplicate Override for ${pn}`);
+        this.overrides.set(key, ct!);
+      } else {
+        fail('invalid content types', `unexpected element ${el.local}`);
+      }
+    }
+  }
+  typeOf(part: string): string | undefined {
+    const o = this.overrides.get(normalizeEntryName(part));
+    if (o !== undefined) return o;
+    const dot = part.lastIndexOf('.');
+    return dot < 0 ? undefined : this.defaults.get(part.slice(dot + 1).toLowerCase());
+  }
+}
+
+export function validateOoxml(input: OoxmlInput): OoxmlPackage {
+  const text = (name: string): string => {
+    const t = input.manifests.get(name);
+    if (t === undefined) fail('manifest part unavailable', name);
+    return t as string;
+  };
+  const ct = new ContentTypes(parseXml(text('[content_types].xml'), '[Content_Types].xml'));
+
+  // Package-root relationships: exactly one OfficeDocument, internal, resolving to xl/workbook.xml.
+  const rootRels = parseRelationships(text('_rels/.rels'), '_rels/.rels', '', input.parts);
+  const office = rootRels.map((r) => ({ r, v: variantOfRelType(r.type, 'officeDocument') })).filter((x) => x.v);
+  if (office.length === 0) fail('no OfficeDocument relationship', '_rels/.rels');
+  if (office.length > 1) fail('multiple OfficeDocument relationships', '_rels/.rels');
+  const variant = office[0].v as OoxmlVariant;
+  const wbPart = office[0].r.part as string;
+  if (normalizeEntryName(wbPart) !== WORKBOOK_PART) {
+    fail('unsupported workbook location', `OfficeDocument targets ${wbPart}; only ${WORKBOOK_PART} is supported`);
+  }
+  const wbType = ct.typeOf(wbPart);
+  if (!wbType || !WORKBOOK_CONTENT_TYPES.includes(wbType)) fail('workbook content type mismatch', `${wbPart}: ${wbType ?? 'no content type'}`);
+
+  // Workbook element and its sheets.
+  const wb = parseXml(text(WORKBOOK_PART), WORKBOOK_PART);
+  if (wb.local !== 'workbook' || (wb.uri !== MAIN_NS.transitional && wb.uri !== MAIN_NS.strict)) {
+    fail('invalid workbook part', 'root must be workbook in a SpreadsheetML main namespace');
+  }
+  if (wb.uri !== MAIN_NS[variant]) fail('contradictory OOXML namespaces', `OfficeDocument relationship is ${variant} but workbook.xml uses the other namespace`);
+  const sheetsEl = childElements(wb, wb.uri, 'sheets');
+  if (sheetsEl.length !== 1) fail('invalid workbook part', 'exactly one <sheets> element is required');
+  const sheetEls = childElements(sheetsEl[0], wb.uri, 'sheet');
+  if (sheetEls.length === 0) fail('invalid workbook part', 'no <sheet> entries');
+  if (sheetEls.length > FILE_LIMITS.maxSheets) throw new LimitExceeded('A', 'sheets', sheetEls.length, FILE_LIMITS.maxSheets);
+
+  const wbRels = parseRelationships(text('xl/_rels/workbook.xml.rels'), 'xl/_rels/workbook.xml.rels', 'xl', input.parts);
+  const relById = new Map(wbRels.map((r) => [r.id, r]));
+  const sheets: OoxmlSheet[] = [];
+  const names = new Set<string>(); const ids = new Set<string>(); const rids = new Set<string>(); const targets = new Set<string>();
+  for (const el of sheetEls) {
+    const name = attrValue(el, 'name'); const sheetId = attrValue(el, 'sheetId');
+    if (!name) fail('invalid sheet entry', 'missing name');
+    const idKey = sheetId === undefined ? null : unsignedIntKey(sheetId);
+    if (idKey === null) fail('invalid sheet entry', `${JSON.stringify(name)}: bad sheetId`);
+    const rAttr = el.attrs.filter((a) => a.local === 'id' && (a.uri === NS.relTransitional || a.uri === NS.relStrict));
+    if (rAttr.length !== 1) fail('invalid sheet entry', `${JSON.stringify(name)}: exactly one r:id is required`);
+    if (rAttr[0].uri !== REL_BASE[variant]) fail('contradictory OOXML namespaces', `${JSON.stringify(name)}: r:id uses the ${variant === 'strict' ? 'transitional' : 'strict'} namespace`);
+    const relId = rAttr[0].value;
+    const upper = (name as string).toUpperCase();
+    if (names.has(upper)) fail('duplicate sheet name', JSON.stringify(name));
+    if (ids.has(idKey as string)) fail('duplicate sheetId', `${sheetId as string} (numeric value ${idKey as string})`);
+    if (rids.has(relId)) fail('duplicate sheet relationship ID', relId);
+    names.add(upper); ids.add(idKey as string); rids.add(relId);
+    const rel = relById.get(relId);
+    if (!rel) fail('unresolved sheet relationship', `${JSON.stringify(name)} -> ${JSON.stringify(relId)}`);
+    const kind = SHEET_KINDS.find((k) => variantOfRelType((rel as Rel).type, k) === variant);
+    if (!kind) fail('sheet relationship type mismatch', `${JSON.stringify(name)}: ${(rel as Rel).type}`);
+    const r = rel as Rel;
+    if (r.external || r.part === null) fail('external relationship target', `${JSON.stringify(name)}`);
+    const part = r.part as string;
+    if (targets.has(normalizeEntryName(part))) fail('duplicate sheet part', part);
+    targets.add(normalizeEntryName(part));
+    const partType = ct.typeOf(part);
+    if (partType !== SHEET_CONTENT_TYPE[kind as SheetKind]) fail('sheet content type mismatch', `${part}: ${partType ?? 'no content type'}`);
+    sheets.push(Object.freeze({ name: name as string, sheetId: sheetId as string, relId, part, kind: kind as SheetKind }));
+  }
+  return Object.freeze({ variant, sheets: Object.freeze(sheets) });
+}

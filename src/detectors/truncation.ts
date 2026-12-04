@@ -127,8 +127,24 @@ export function compareSource(model: WorkbookView, req: CompareRequest): Compare
     return Object.freeze({ method: 'count', sourceRecords: srcRows.length, sheetRecords: records.length, totalMissing: Math.max(0, diff), totalExtra: Math.max(0, -diff), noLossDetected: diff <= 0, inferredCause: cause, findings: Object.freeze(findings) });
   }
 
+  if (!Number.isSafeInteger(req.sourceKeyColumn) || req.sourceKeyColumn! < 0 || req.sourceKeyColumn! >= 256
+    || !Number.isSafeInteger(req.sheetKeyColumn) || req.sheetKeyColumn! < 0 || req.sheetKeyColumn! >= model.limits.maxCols) {
+    throw new Error('Choose valid key columns before comparing records.');
+  }
   const srcKeys = srcRows.map((r) => (r[req.sourceKeyColumn!] ?? '').trim());
   const shKeys = records.map((r) => cellKeyText(sheet.getCell(r, req.sheetKeyColumn!)));
+  const blankSourceKeys = srcKeys.filter((k) => k.length === 0).length;
+  const blankSheetKeys = shKeys.filter((k) => k.length === 0).length;
+  if (blankSourceKeys > 0 || blankSheetKeys > 0) {
+    // A blank is not a stable identifier. Refuse to infer missing records from incomplete keys;
+    // return a visible NOTE rather than throwing or treating blank values as matching records.
+    findings.push(noteScope(base, sheet.name, anchor,
+      `Key comparison is incomplete: ${blankSourceKeys} blank source key(s) and ${blankSheetKeys} blank sheet key(s) were found. No loss result can be confirmed until both key columns are complete.`,
+      { method: 'keys', blankSourceKeys, blankSheetKeys, comparisonComplete: false }));
+    return Object.freeze({ method: 'keys', sourceRecords: srcRows.length, sheetRecords: records.length,
+      totalMissing: 0, totalExtra: 0, noLossDetected: false, blankKeysPresent: true,
+      inferredCause: Object.freeze([]), findings: Object.freeze(findings) });
+  }
   const S = multiset(srcKeys);
   const T = multiset(shKeys);
   const missing: { key: string; count: number }[] = [];

@@ -13,7 +13,7 @@ import { buildPHEReplica, buildRRReplica, PHE_CSV_NAME, PHE_XLS_NAME, RR_FILE_NA
 import type { Finding } from '../findings/types.ts';
 import { importWorkbook, type SheetJsLike } from '../io/importWorkbook.ts';
 import { isImportError } from '../io/limits.ts';
-import { CsvError, parseCsv } from '../io/sourceCsv.ts';
+import { decodeCsvBytes, CsvError, parseCsv } from '../io/sourceCsv.ts';
 import type { DownloadFile, FromWorker, ModelSummary, SheetData, ToWorker } from './protocol.ts';
 
 interface WorkerScope {
@@ -112,7 +112,8 @@ scope.onmessage = async (ev: MessageEvent<ToWorker>) => {
       }
       case 'compareSource': {
         if (!model) throw new Error('Analyze a workbook first.');
-        const rows = parseCsv(msg.csvText);
+        const csvText = decodeCsvBytes(new Uint8Array(msg.csvBytes));
+        const rows = parseCsv(csvText);
         const c = compareSource(model, {
           sheet: msg.sheet, csvRows: rows, hasHeader: msg.hasHeader,
           sourceKeyColumn: msg.sourceKeyColumn, sheetKeyColumn: msg.sheetKeyColumn, sameScopeConfirmed: msg.sameScopeConfirmed,

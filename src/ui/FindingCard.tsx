@@ -56,6 +56,11 @@ export function FindingCard({ finding: f, preview, previewBusy, onPreview }: Pro
               ))}
             </tbody>
           </table>
+          {preview.truncated ? (
+            <p className="fc-note" role="status" data-testid="preview-truncated">
+              Showing the first {preview.changes.length} of {preview.totalChanges.toLocaleString('en-US')} affected cell changes. This preview is truncated; inspect the remaining affected cells before relying on it.
+            </p>
+          ) : null}
         </div>
       ) : null}
       <details className="fc-evidence" open>

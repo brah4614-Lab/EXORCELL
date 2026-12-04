@@ -2,11 +2,12 @@
 // on each side, and the same-scope confirmation (unchecked by default).
 import { useState, type FormEvent } from 'react';
 import { colToLetters } from '../core/a1.ts';
+import { CSV_MAX_BYTES } from '../io/sourceCsv.ts';
 import type { ComparisonResult, SheetData } from '../worker/protocol.ts';
 
 export interface CompareInput {
   sheet: string;
-  csvText: string;
+  csvBytes: ArrayBuffer;
   hasHeader: boolean;
   sourceKeyColumn?: number;
   sheetKeyColumn?: number;
@@ -28,7 +29,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
   const [srcKey, setSrcKey] = useState(0);
   const [sheetKey, setSheetKey] = useState(0);
   const [scope, setScope] = useState(false);
-  const [csv, setCsv] = useState<{ name: string; text: string } | null>(null);
+  const [csv, setCsv] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const sd = sheets.find((s) => s.name === sheet);
 
@@ -36,14 +37,20 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
     e.preventDefault();
     if (!csv) return;
     onCompare({
-      sheet, csvText: csv.text, hasHeader, sameScopeConfirmed: scope,
+      sheet, csvBytes: csv.bytes.slice().buffer as ArrayBuffer, hasHeader, sameScopeConfirmed: scope,
       ...(useKeys ? { sourceKeyColumn: srcKey, sheetKeyColumn: sheetKey } : {}),
     });
   };
   const readFile = async (f: File) => {
     setFileError(null);
-    if (f.size > 50 * 1024 * 1024) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
-    setCsv({ name: f.name, text: await f.text() });
+    setCsv(null);
+    if (f.size > CSV_MAX_BYTES) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
+    try {
+      const bytes = await f.arrayBuffer();
+      setCsv({ name: f.name, bytes: new Uint8Array(bytes) });
+    } catch (e) {
+      setFileError(e instanceof TypeError ? 'The source CSV must be valid UTF-8.' : 'The source CSV could not be read.');
+    }
   };
 
   return (
@@ -59,7 +66,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
           <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} data-testid="csv-input" />
         </label>
         {generatedCsv ? (
-          <button type="button" className="btn" onClick={() => setCsv(generatedCsv)} data-testid="use-generated-csv">
+          <button type="button" className="btn" onClick={() => setCsv({ name: generatedCsv.name, bytes: new TextEncoder().encode(generatedCsv.text) })} data-testid="use-generated-csv">
             Use the replica&rsquo;s generated source CSV
           </button>
         ) : null}
@@ -89,9 +96,11 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
       <button type="submit" className="btn primary" disabled={!csv || busy} data-testid="run-compare">Compare</button>
       {result ? (
         <p className="compare-result" role="status" data-testid="compare-result">
-          {result.noLossDetected
-            ? `No loss detected (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}).`
-            : `${result.totalMissing.toLocaleString('en-US')} record(s) missing from the sheet (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}). Inferred cause: ${result.inferredCause.join(' + ')}.`}
+          {result.blankKeysPresent
+            ? 'Key comparison incomplete: blank key values were found. No loss result is available until both key columns are complete.'
+            : result.noLossDetected
+              ? `No loss detected (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}).`
+              : `${result.totalMissing.toLocaleString('en-US')} record(s) missing from the sheet (${result.method === 'keys' ? 'key multiset comparison' : 'count only'}). Inferred cause: ${result.inferredCause.join(' + ')}.`}
           {' '}Source records: {result.sourceRecords.toLocaleString('en-US')}; sheet records: {result.sheetRecords.toLocaleString('en-US')}.
         </p>
       ) : null}

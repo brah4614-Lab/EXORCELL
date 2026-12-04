@@ -2,7 +2,7 @@
 
 **Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro work and, in clearly separated sections, non-Kiro engineering assistance. It is not a planned-work checklist and must never contain invented actions or test results.
 
-**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) use the same surface and remain **pending**: the owner has not run them yet.
+**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K3 have execution records below. K4 has no completed session record in this file and remains **pending**; do not infer execution from the existence of its branch.
 
 **Current state (2026-12-04):**
 - The repository is **public**; the owner changed its visibility.
@@ -457,3 +457,47 @@ outcome; Claude will review and integrate those branches without rewriting their
   - Dependency audit: success, 0 vulnerabilities.
 - **Local versus remote result:** the local Codespaces `npm test` failure remains recorded above (385/388, recurring worker SIGTERM, cause unknown). The owner-authorized K3-only exception was used. The full remote CI passed; this does not change the local result or establish the SIGTERM root cause.
 - **Integration status:** K3 is pushed and its exact commit passed CI. This addendum records final delivery evidence; the branch remains unmerged pending independent review.
+
+
+## K5 — Integrated XLSX/XLS security acceptance (2026-12-04)
+
+- **Branch and base:** `security/k5-ooxml-semantic-validation-20261204`, equal to `origin/main` at `a70dbce7160d30e09c7b214dbc1a3948a162604f` at the start (fetched; main had not advanced; clean tree; no other branch created).
+- **Scope kept:** `USER_FILE_IMPORT_ENABLED=false` throughout; CSP, network guard script and import guards not weakened; no PR, merge, deploy or submission.
+- **What was done (one work package, no sub-waves):**
+  - OOXML semantic validation with a newly added, pinned `saxes` 6.0.0 (rationale in `docs/dependencies.md`): `src/io/xml.ts`, `src/io/ooxml.ts`; `fileType.ts` and `guards.ts` updated (`_rels/.rels` retained; per-part 1 MiB and aggregate 4 MiB manifest caps; manifests filled in place and decoded with a fatal UTF-8 decoder).
+  - Mid-stream cancellation: typed `ImportCancelled`, checked per inflated chunk.
+  - Memory: found by measurement that zip.js's default 256 KiB chunk lets one compressed chunk expand ~1000x in Chromium's `DecompressionStream`; production chunk size set to 16 KiB. Scripts under `scripts/k5/`.
+  - Initial-load network audit spec `tests/e2e/initialLoad.spec.ts`.
+  - CFB/BIFF validator rewritten (`src/io/cfb.ts`, `src/io/biff.ts`) with a general CFB test builder and 32 adversarial cases. The old validator picked the first Workbook/Book entry in a linear scan, which could differ from the stream SheetJS's case-insensitive, depth-agnostic lookup picks; this differential is now closed by rejecting any duplicate.
+  - Tests: `ooxml.test.ts` (69), `cancellation.test.ts` (6), `cfb.test.ts` (32), every-offset truncation test, seeded fuzz seeds.
+- **Decisions:** XLSX NOT ACCEPTED; XLS NOT ACCEPTED (reasons in `docs/k5-security-evidence.md` section "Decision"). Import stays disabled.
+- **Things that went wrong or needed correcting during the session:**
+  - The network guard flagged the XML namespace URL literals in new source. The guard was not edited; the identifiers are assembled from parts, with a comment (documented in the evidence file).
+  - My first CFB test fixtures had wrong offsets (three tests failed for test mistakes, not validator defects) and were corrected before counting the tests.
+  - `ooxml.test.ts` initially expected "unsafe" for `../evil.xml` in the workbook rels; that path resolves inside the package and is correctly reported as dangling. The expectation was changed with a comment, the validator was not.
+  - A 2,000,000-cell SheetJS fixture written without compression was 72 MB and tripped the 25 MB limit; regenerated with compression.
+- **Local verification, exact:** typecheck pass; `npm test` 22/23 files, 502/505 tests, with the recurring `Worker exited unexpectedly with signal SIGTERM` in `tests/io/sheetjs.test.ts` (cause unknown, not called OOM, not counted as a pass); `tests/io/sheetjs.test.ts --pool=threads` 4/4; build pass; network/CSP guard PASS; Playwright 13/13; `npm audit` 0 vulnerabilities.
+- **Task status:** `tasks.md` not ticked; status notes added under 5.1 and 5.2 only.
+- **Remote CI:** see the addendum below.
+
+
+### K5 post-push verification addendum — 2026-12-04
+
+- **Implementation commit:** `ff8d0417d53fbe78900d1d3fca2bebc660638bfc`, pushed only to `security/k5-ooxml-semantic-validation-20261204`.
+- **Full GitHub Actions CI:** run [47381051422](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47381051422), push-triggered, **success** on that exact SHA: typecheck, unit/property tests (23/23 files, 505/505 tests, no SIGTERM on the runner), production build, network/CSP guard PASS, Playwright 13 passed, `npm audit` success.
+- **Local versus remote:** the local Codespaces `npm test` still showed the `tests/io/sheetjs.test.ts` SIGTERM (22/23 files, 502/505); the remote run did not. Neither result explains the SIGTERM cause.
+- **A green CI run does not establish security acceptance.** XLSX and XLS remain NOT ACCEPTED; user-file import remains disabled pending independent review and owner approval.
+
+
+### K5 focused remediation pass — 2026-12-04
+
+- **Scope:** same branch, no new dependencies, no new K task, `USER_FILE_IMPORT_ENABLED=false`, no PR/merge/deploy. Details and per-item status in `docs/k5-security-evidence.md` section 9.
+- **Outcomes:**
+  - CFB sibling-tree color/order/uniqueness and FAT free-sector checks: implemented and tested, with one documented deviation (`ENDOFCHAIN` tolerated in unused FAT slots because SheetJS's own writer emits it; a strict check rejected our PHE replica).
+  - BIFF BoundSheet/`lbPlyPos` validation (BIFF8 and BIFF5): implemented and tested; worksheet cell records are not read.
+  - OOXML `sheetId` as `xsd:unsignedInt` with numeric uniqueness: implemented and tested.
+  - `DecompressionStream` absent: the test showed the earlier claim (WASM fallback, fails closed) was wrong; Stage A accepted the file through zip.js's bundled JS inflater. Minimal guard added; implemented and tested in Node, not in a real browser lacking the API.
+  - Memory: not resolved, no code. XLSX and XLS remain NOT ACCEPTED.
+- **Things that went wrong or needed correcting:** my first CFB test builder chained siblings by index, which violates MS-CFB ordering, so it was changed to build a name-ordered tree; one existing assertion's mutated field changed for that reason. The strict free-sector check rejected the SheetJS-written replica and was relaxed as documented. `importWorkbook.test.ts` had one fixture that needed a BoundSheet and was updated. Several of my own test expectations were wrong at first (a misdescribed shared-node case, a nested-BOF offset) and were fixed in the tests, not the validator.
+- **Local verification:** `tests/io` 171/174, the missing three being `sheetjs.test.ts` (known SIGTERM, not counted); typecheck, build and network/CSP guard pass. Full suite, Playwright and audit: the single CI run for the pushed commit.
+

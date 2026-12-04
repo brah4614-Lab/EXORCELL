@@ -18,6 +18,7 @@ class FakeWorker {
   onmessageerror: ((ev: MessageEvent) => void) | null = null;
   terminated = false;
   received: ToWorker[] = [];
+  transferLists: Transferable[][] = [];
   readyId: string | null = null;
   behavior: Behavior;
   constructor() {
@@ -25,9 +26,10 @@ class FakeWorker {
     if (this.behavior.ctorThrows) throw new Error('simulated constructor failure');
     FakeWorker.instances.push(this);
   }
-  postMessage(msg: ToWorker): void {
+  postMessage(msg: ToWorker, transfer: Transferable[] = []): void {
     if (this.terminated) return;
     this.received.push(msg);
+    this.transferLists.push(transfer);
     if (msg.kind === 'init') {
       const b = this.behavior.onInit ?? 'ready';
       queueMicrotask(() => {
@@ -71,6 +73,19 @@ describe('WorkerClient lifecycle (unit)', () => {
     w.emit({ kind: 'comparison', requestId: rid, comparison: { method: 'count' } as never });
     await expect(p).resolves.toMatchObject({ kind: 'comparison' });
     expect(c.state.status).toBe('ready');
+  });
+
+  it('transfers source CSV bytes to the worker instead of cloning the large input buffer', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const bytes = new Uint8Array([65, 44, 66]).buffer;
+    const p = c.request({ kind: 'compareSource', sheet: 'S', csvBytes: bytes, hasHeader: true, sameScopeConfirmed: false });
+    const w = FakeWorker.instances[0];
+    expect(w.transferLists.at(-1)).toEqual([bytes]);
+    const rid = w.lastRequestId()!;
+    w.emit({ kind: 'comparison', requestId: rid, comparison: { method: 'count', sourceRecords: 0, sheetRecords: 0, totalMissing: 0, totalExtra: 0, noLossDetected: true, inferredCause: [], findings: [] } });
+    await expect(p).resolves.toMatchObject({ kind: 'comparison' });
   });
 
   it('ignores a ready with a foreign workerId and times out to a retry, then fails visibly', async () => {

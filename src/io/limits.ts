@@ -53,6 +53,14 @@ export class InvalidArchive extends Error {
   }
 }
 
+/** The caller aborted the import (e.g. on cancellation). Never a statement about the file's validity. */
+export class ImportCancelled extends Error {
+  readonly kind = 'cancelled';
+  constructor() {
+    super('The import was cancelled.');
+  }
+}
+
 /** Not an Excel workbook (generic ZIP/CFB, other formats). */
 export class UnsupportedFile extends Error {
   readonly kind = 'unsupported-file';
@@ -63,8 +71,8 @@ export class ParseFailure extends Error {
   readonly kind = 'parse-failure';
 }
 
-export type ImportError = LimitExceeded | InvalidArchive | UnsupportedFile | ParseFailure;
+export type ImportError = LimitExceeded | InvalidArchive | UnsupportedFile | ParseFailure | ImportCancelled;
 
 export function isImportError(e: unknown): e is ImportError {
-  return e instanceof LimitExceeded || e instanceof InvalidArchive || e instanceof UnsupportedFile || e instanceof ParseFailure;
+  return e instanceof LimitExceeded || e instanceof InvalidArchive || e instanceof UnsupportedFile || e instanceof ParseFailure || e instanceof ImportCancelled;
 }
