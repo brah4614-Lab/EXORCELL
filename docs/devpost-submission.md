@@ -1,12 +1,9 @@
 # Devpost submission package — EXORCELL (Kiroween 2026)
 
-> **DRAFT — NOT READY FOR SUBMISSION (2026-12-05).** Direct user-supplied XLSX/XLS import is temporarily disabled because the file-security acceptance gates are incomplete. Update every feature, security and testing claim below after those gates are closed. Do not submit this draft or use it as evidence of current user-file import support.
+> **ARCHIVED PRE-SUBMISSION WORKING DRAFT — NOT THE AUTHORITATIVE SUBMITTED ENTRY (2026-12-05).** The owner reports that the Kiroween Devpost entry was submitted on 2026-12-05 at 00:58 Riyadh time, before the official 01:00 close. This file was prepared before submission and is retained for provenance; it does not prove the exact wording, field values, or video that were submitted. Do not use it to reconstruct or edit the submitted entry. Direct user-supplied XLSX/XLS import remains disabled because its security acceptance gates are incomplete.
 
-Prepared for the project owner. **The owner completes and submits the Devpost form personally.**
-Every statement below can be checked against the repository. Paragraphs marked
-**[ONLY IF RUN]** describe Kiro tasks from `docs/KIRO-TASKS-2026-12-03.md`. Include them only
-if those Kiro sessions actually happened, and replace the bracketed values with the real
-results recorded in `docs/kiro-usage.md`.
+**Historical preparation note:** the owner completed the actual Devpost submission personally. This repository draft is not the submission record.
+This archive is a preparation artifact, not a transcript of the submitted form. K1–K3 Kiro sessions have execution records in `docs/kiro-usage.md`; K4 was not run and remains pending. The submitted Devpost form and uploaded video are not represented as independently inspected here.
 
 ## Form fields
 
@@ -74,16 +71,16 @@ Together they make a forensic auditor that runs offline in a tab.
   - four agent hooks.
 - **The application code** on top of that scaffold was written with **Claude (Anthropic), an AI coding agent**, task by task from the Kiro spec. This covers the detectors, evaluator, Stage-A gate, worker, UI, tests and benchmark. The split is recorded commit by commit in `docs/kiro-usage.md`. Deviations from the spec found while implementing are listed in `docs/spec-changelog.md`.
 - **Verification**, all in CI on every push:
-  - 397 unit and property tests passed across 20 files in the latest PR #11 CI run (47314082748);
-  - adversarial archive regression fixtures, including a 400-run byte-corruption fuzz; the Stage-A gate is still not release-accepted, and the existing truncation loop samples approximately 98 prefix lengths rather than every possible truncation;
-  - 10 Playwright browser tests against the production build. Current flows exercise built-in replicas, comparison, fix preview, exports, cancellation, retry and keyboard access; direct user-file import is intentionally paused. Network silence after ready, CSP and inline-style checks remain enforced;
-  - `npm audit`.
+  - 530 unit and property tests passed across 24 files in main CI run [47448777541](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47448777541) on merge commit `28ffcc5`;
+  - K5 adds namespace-aware OOXML semantic relationship tests, bounded-stream cancellation tests, CFB/BIFF adversarial fixtures and an initial-navigation asset audit. Direct XLSX/XLS imports remain disabled because SheetJS parse-phase memory and BIFF worksheet parsing are not accepted;
+  - 13 Playwright browser tests passed against the production build, covering replicas, source CSV comparison, fix preview, exports, cancellation, retry and keyboard access. A separate live-site smoke test passed in [47448876755](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47448876755);
+  - network/CSP guard passed and `npm audit` reported 0 vulnerabilities.
 
 ## How we used Kiro
 
 The bullets follow the write-up topics in the official rules. State only what is true; each item names where its evidence is.
 
-- **Surfaces.** Kiro CLI V3, running in GitHub Codespaces, for Task 1 and its corrections C1–C3 (session KIRO-20261202-01 in `docs/kiro-usage.md`). **[ONLY IF RUN]** The same Kiro CLI V3 / Codespaces surface for tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`).
+- **Surfaces.** Kiro CLI V3 in GitHub Codespaces for Task 1 and corrections C1–C3, plus K1–K3 (all recorded in `docs/kiro-usage.md`). K4 was planned but not executed and is not claimed.
 - **Spec-driven development.** The project is organised as a Kiro spec. Kiro worked from it in Task 1, and it defined the rest of the build:
   - Requirements → design properties → tasks. Every test file names the Property it checks.
   - Because the spec existed before any code, independent reviews could correct design problems on paper, such as the subnormal-number rule, lazy `IF`, and the Stage-A byte budgets (spec revisions r2.6 → r2.7 in `docs/spec-changelog.md`).
@@ -94,9 +91,9 @@ The bullets follow the write-up topics in the official rules. State only what is
   - re-run the benchmark when detectors change;
   - run the network/CSP guard when `src/` or `index.html` changes;
   - remind to update `docs/dependencies.md` when `package.json` changes.
-  The guard script also runs in CI on every push. **[ONLY IF RUN]** K3: hook executions observed in Kiro: [results].
+  The guard script also runs in CI on every push. K3 did not return direct hook execution output from the CLI: file timestamps provided only indirect evidence consistent with `benchmark-on-save`; its command and exit status were not observed. `core-detector-tests` and `network-csp-guard` execution were not confirmed, and `dependency-docs-reminder` was not exercised. No direct hook-run claim is made.
 - **Property-based testing.** The 17 properties in the Kiro design are implemented with fast-check. Property 17 compares `ROUND` against an independent BigInt oracle over all finite doubles. Testing against it, together with the required boundary cases, exposed a defect in the spec's own algorithm: for values within about 0.5e293 of `Number.MAX_VALUE` it converted back to a Number too early and overflowed (D-01 in `docs/spec-changelog.md`). The oracle now guards that path across every finite double.
-- **MCP / custom agents / powers.** Not used in Kiro for this project. **[ONLY IF RUN]** K1–K4: [what Kiro produced and what it found].
+- **MCP / custom agents / powers.** No MCP/custom-agent invocation is claimed as Kiro work. K1 produced the semantics-table conformance suite, K2 added the contrast-ratio suite, and K3 recorded evidence-based task status and hook-probe limitations. K4 remains pending.
 - **Third-party tools.** Claude (Anthropic) as the implementing coding agent; GitHub Actions; Playwright.
 
 ## Challenges
@@ -115,6 +112,7 @@ The bullets follow the write-up topics in the official rules. State only what is
 
 ## Accomplishments
 
+- PR #13 integrated the K5 safeguards and CSV/preview/evaluator fixes into `main` (`28ffcc5`). Direct XLSX/XLS imports remain intentionally disabled.
 - Synthetic planted-bug benchmark (200 workbooks, 290 planted bugs): 100% precision and recall for all three detectors on the counted expectations, and 0 findings on 50 clean workbooks. Counts are per detector: a shortened total in a totals row is expected from both Range Ghost and Imposter Cell. Ten Imposter expectations that no longer met the majority rule after planting are excluded and reported, not counted as passes. It is clearly labelled synthetic, with its method published.
 - A 300,020-cell sheet is modelled and analysed in about one second (Node).
 - Green CI with real-browser tests of every user flow and network silence.
