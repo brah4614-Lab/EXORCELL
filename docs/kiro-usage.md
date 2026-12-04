@@ -344,7 +344,7 @@ outcome; Claude will review and integrate those branches without rewriting their
   - `git diff --check`: exit 0, no output.
 - **Kiro hooks / Correctness used:** `/hooks` was run earlier by the owner and listed four PostFileSave hooks: `benchmark-on-save`, `core-detector-tests`, `dependency-docs-reminder`, `network-csp-guard`. No hook execution (no HOOK_INSTRUCTION output) was observed in this session. Registration is not evidence of execution.
 - **Defects / specification notes:** no production defect found; all 122 tests passed on first run. Not tested because the spec is silent or ambiguous: MIN/MAX with no numeric values; COUNTA on an empty-string cell; blank-vs-blank comparison; `#NULL!` handling; coercion of scalar (non-range) text/boolean arguments inside aggregates (the spec states only the range behaviour). Low-level ROUND boundaries were left to `tests/core/round.test.ts`.
-- **Commit SHA (if committed):** see the follow-up line below.
-- **Push verification (if pushed):** see the follow-up line below.
+- **Commit SHA (if committed):** `08c252503af9d2bc8c9dd297941d24f53536c78d` (tests + this entry). This SHA line was added in a second, log-only commit.
+- **Push verification (if pushed):** `git push -u origin kiro/k1-semantics-conformance` created the new remote branch (`* [new branch]`) with `08c2525`. No PR opened, `main` untouched.
 - **Unresolved issues / risks:** the `tests/io/sheetjs.test.ts` worker SIGTERM above; the CLI version discrepancy above.
 - **Owner decisions required:** whether the `sheetjs.test.ts` failure is an environment limit of this Codespace (check CI) or needs a separate look.
