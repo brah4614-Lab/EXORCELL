@@ -74,6 +74,6 @@ describe('computed negative subnormal results', () => {
   it('canonicalizes a non-zero negative subnormal computed result to +0', () => {
     const wb = workbook({ S: { A1: -1e-200, A2: 1e-120, B1: '=A1*A2' } });
     const evaluator = new Evaluator(wb, { cone: () => true });
-    expect(isPosZero(evaluator.cellValue('S', 0, 2))).toBe(true);
+    expect(isPosZero(evaluator.cellValue('S', 0, 1))).toBe(true);
   });
 });
