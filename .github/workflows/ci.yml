@@ -23,6 +23,8 @@ jobs:
         run: npm run typecheck
       - name: Unit and property tests
         run: npm test
+      - name: Synthetic detector benchmark
+        run: npm run bench
       - name: Production build
         run: npm run build
       - name: Network/CSP guard (includes production CSP check)
@@ -42,3 +44,12 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+      - name: Upload benchmark evidence
+        if: always() && hashFiles('docs/benchmark-results.md', 'bench/results.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-detector-benchmark
+          path: |
+            docs/benchmark-results.md
+            bench/results.json
+          retention-days: 30
