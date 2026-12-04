@@ -27,7 +27,7 @@ d('SheetJS round trip through the full Stage-A gate', () => {
     const wb = x.utils.book_new();
     x.utils.book_append_sheet(wb, ws, 'Data');
     const bytes = new Uint8Array(x.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
-    const { model, stage } = await importWorkbook('rt.xlsx', bytes, x);
+    const { model, stage } = await importWorkbook('rt.xlsx', bytes, x, { trustedInAppReplica: true });
     expect(stage.container).toBe('xlsx');
     expect(model.sheet('Data')!.getCell(1, 2)).toMatchObject({ formula: 'A2+B2', value: 3 });
   });
@@ -36,7 +36,7 @@ d('SheetJS round trip through the full Stage-A gate', () => {
 d('Reinhart–Rogoff-style replica (task 11.2)', () => {
   it('Range Ghost HIGH with suggested range rows 30–49', async () => {
     const bytes = buildRRReplica(XLSX!);
-    const { model } = await importWorkbook('rr.xlsx', bytes, XLSX!);
+    const { model } = await importWorkbook('rr.xlsx', bytes, XLSX!, { trustedInAppReplica: true });
     const findings = runDetectors(model);
     const rg = findings.filter((f) => f.detector === 'range-ghost');
     expect(rg).toHaveLength(1);
@@ -58,7 +58,7 @@ d('PHE-style replica (task 16.2)', () => {
     const { xls, csv } = buildPHEReplica(XLSX!);
     const genMs = performance.now() - t0;
     const t1 = performance.now();
-    const { model } = await importWorkbook('phe.xls', xls, XLSX!);
+    const { model } = await importWorkbook('phe.xls', xls, XLSX!, { trustedInAppReplica: true });
     const importMs = performance.now() - t1;
     console.log(`[measure] PHE replica generation ${genMs.toFixed(0)} ms, import ${importMs.toFixed(0)} ms (CI runner)`);
     expect(model.container).toBe('xls');

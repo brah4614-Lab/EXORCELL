@@ -1,19 +1,9 @@
 // Network-silence and acceptance flows (tasks 12.1, 12.2; Requirement 2.5 a–g).
 import { test, expect, type Page } from '@playwright/test';
-import * as XLSX from 'xlsx';
 import { assertNoInlineStyles, cspViolations, finish, gotoReady, installCspRecorder, networkRequests, recordRequests } from './fixtures.ts';
 
 const CSP = "default-src 'self'; connect-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
-function haunted(): Buffer {
-  const ws = XLSX.utils.aoa_to_sheet([['Item', 'Q1', 'Q2'], ['a', 1, 10], ['b', 2, 20], ['c', 3, 30], ['d', 4, 40]]) as Record<string, unknown>;
-  ws.B7 = { t: 'n', v: 6, f: 'SUM(B2:B4)' };
-  ws.C7 = { t: 'n', v: 100, f: 'SUM(C2:C5)' };
-  ws['!ref'] = 'A1:C7';
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Budget');
-  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Uint8Array);
-}
 
 test('12.2 the built index.html ships the exact CSP', async ({ page }) => {
   const res = await page.request.get('/');
@@ -40,19 +30,17 @@ async function expectOwnerAttribution(page: Page) {
   expect(layout.overflow, 'horizontal page overflow').toBe(false);
 }
 
-test('(a) user file import and analysis', async ({ page }) => {
+test('(a) direct user-file import stays paused while local replicas remain available', async ({ page }) => {
   const rec = await gotoReady(page);
-  await expectOwnerAttribution(page); // initial screen
-  await page.getByTestId('file-input').setInputFiles({ name: 'budget.xlsx', mimeType: 'application/octet-stream', buffer: haunted() });
-  await expect(page.getByTestId('finding-item').first()).toBeVisible();
-  await expect(page.getByTestId('finding-card')).toContainText('Range Ghost');
-  await expect(page.getByTestId('finding-card')).toContainText('B2:B5');
-  await expect(page.getByTestId('local-badge')).toHaveText(/Processed locally: nothing uploaded/);
-  await expectOwnerAttribution(page); // after an analysis result is displayed
-  await page.setViewportSize({ width: 375, height: 740 }); // mobile viewport
   await expectOwnerAttribution(page);
-  const fontPx = await page.getByTestId('owner-attribution').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(fontPx, 'readable font size on mobile').toBeGreaterThanOrEqual(12);
+  const paused = page.getByTestId('file-import-paused');
+  await expect(paused).toBeVisible();
+  await expect(paused).toContainText(/temporarily disabled/i);
+  await expect(page.getByTestId('file-input')).toHaveCount(0);
+  await expect(page.getByTestId('replica-rr')).toBeVisible();
+  await page.getByTestId('replica-rr').click();
+  await expect(page.getByTestId('finding-card')).toContainText('L30:L49');
+  await expectOwnerAttribution(page);
   await finish(page, rec);
 });
 
@@ -170,6 +158,6 @@ test('keyboard: every primary action is reachable by keyboard', async ({ page })
     const els = [...document.querySelectorAll('button, input, select, [tabindex="0"]')] as HTMLElement[];
     return els.filter((e) => !e.hasAttribute('disabled') && e.tabIndex >= 0 && !(e as HTMLInputElement).type?.includes('file')).map((e) => e.textContent?.trim() ?? e.tagName);
   });
-  expect(focusable.join('|')).toContain('Choose a workbook');
   expect(focusable.filter((t) => /Generate/.test(t))).toHaveLength(2);
+  expect(focusable.join('|')).not.toContain('Choose a workbook');
 });

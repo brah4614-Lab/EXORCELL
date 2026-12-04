@@ -50,10 +50,10 @@ function sheetData(m: WorkbookModel): SheetData[] {
   });
 }
 
-async function analyze(requestId: string, fileName: string, bytes: Uint8Array): Promise<{ summary: ModelSummary; findings: Finding[] }> {
+async function analyze(requestId: string, fileName: string, bytes: Uint8Array, trustedInAppReplica = false): Promise<{ summary: ModelSummary; findings: Finding[] }> {
   const progress = (stage: string, pct: number) => post({ kind: 'progress', requestId, stage, pct });
   const t0 = performance.now();
-  const { model: m, stage } = await importWorkbook(fileName, bytes, sheetjs, { onProgress: progress });
+  const { model: m, stage } = await importWorkbook(fileName, bytes, sheetjs, { onProgress: progress, trustedInAppReplica });
   const t1 = performance.now();
   progress('Calibrating the evaluator', 35);
   const calibration = calibrate(m, addr);
@@ -106,7 +106,7 @@ scope.onmessage = async (ev: MessageEvent<ToWorker>) => {
           files.push(target, { name: PHE_CSV_NAME, mime: 'text/csv', bytes: new TextEncoder().encode(csv) });
         }
         const genMs = Math.round(performance.now() - t0);
-        const r = await analyze(requestId, target.name, target.bytes);
+        const r = await analyze(requestId, target.name, target.bytes, true);
         post({ kind: 'result', requestId, ...r, summary: { ...r.summary, timings: { ...r.summary.timings, replicaGenerationMs: genMs } }, files, csvText });
         return;
       }

@@ -35,7 +35,7 @@ export function App({ client }: { client: WorkerClient }) {
   const [sheetName, setSheetName] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<FixPreviewResult | null>(null);
-  const [lastRequest, setLastRequest] = useState<{ body: RequestBody; replica?: ReplicaId; file?: File } | null>(null);
+  const [lastRequest, setLastRequest] = useState<{ body: RequestBody; replica?: ReplicaId } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
 
   useEffect(() => client.subscribe(setCs), [client]);
@@ -61,10 +61,10 @@ export function App({ client }: { client: WorkerClient }) {
     }
   }, []);
 
-  const run = useCallback(async (body: RequestBody, replica?: ReplicaId, file?: File) => {
+  const run = useCallback(async (body: RequestBody, replica?: ReplicaId) => {
     setError(null);
     setProgress({ stage: 'Starting', pct: 1 });
-    setLastRequest({ body, replica, file });
+    setLastRequest({ body, replica });
     try {
       const res = await client.request(body, (stage, pct) => setProgress({ stage, pct }));
       if (res.kind !== 'result') throw new Error('Unexpected response.');
@@ -81,23 +81,9 @@ export function App({ client }: { client: WorkerClient }) {
     }
   }, [client, handleFailure]);
 
-  const openFile = useCallback(async (file: File) => {
-    if (!/\.(xlsx|xls)$/i.test(file.name)) {
-      setError({ message: 'Please choose an .xlsx or .xls workbook.', retryable: false });
-      return;
-    }
-    if (file.size > 25 * 1024 * 1024) {
-      setError({ message: 'This file exceeds the file size (25 MB) limit, so it was not analyzed.', retryable: false });
-      return;
-    }
-    const bytes = await file.arrayBuffer();
-    void run({ kind: 'analyze', fileName: file.name, bytes }, undefined, file);
-  }, [run]);
-
   const retry = () => {
     if (cs.status === 'failed') { client.retry(); return; }
-    if (lastRequest?.file) void openFile(lastRequest.file); // the transferred bytes are re-read from the file
-    else if (lastRequest) void run(lastRequest.body, lastRequest.replica);
+    if (lastRequest) void run(lastRequest.body, lastRequest.replica);
     else setError(null);
   };
 
@@ -169,7 +155,7 @@ export function App({ client }: { client: WorkerClient }) {
       ) : null}
 
       {!result ? (
-        <DropZone disabled={!ready} onFile={(f) => void openFile(f)} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} />
+        <DropZone disabled={!ready} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} />
       ) : (
         <main className="workspace">
           <div className="sheet-tabs" role="tablist" aria-label="Sheets">

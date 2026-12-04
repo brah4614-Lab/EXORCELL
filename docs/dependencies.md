@@ -41,7 +41,7 @@ These are the packages listed under `dependencies` in `package.json`. Being list
 - **Source:** npm registry
 - **npm integrity (SHA-512, from `package-lock.json`):**
   `sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==`
-- **Notes:** ZIP validation candidate. No production `dependencies` in its `package.json` (reviewed at tag `v2.25.1`). Import via `@zip.js/zip.js/lib/zip-core-native.js` to avoid the WASM/ZipFS build. See `tech.md` for integration requirements. Acceptance remains blocked on adversarial tests and memory-bound evidence.
+- **Notes:** ZIP validation candidate. No production `dependencies` in its `package.json` (reviewed at tag `v2.25.1`). Import via `@zip.js/zip.js/lib/zip-core-native.js` to avoid the WASM/ZipFS build. See `tech.md` for integration requirements. Acceptance remains blocked on complete adversarial coverage, semantic OOXML relationship validation, mid-entry cancellation evidence, worst-case memory-bound evidence and an explicit production-build check that no WASM/worker asset is fetched during initial load. **Direct user-file XLSX/XLS import is disabled in the application until these gates are independently accepted.** The CFB/BIFF recognizer is preliminary and is not a substitute for a separate adversarial XLS acceptance review.
 
 ---
 

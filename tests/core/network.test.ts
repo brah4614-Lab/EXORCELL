@@ -26,7 +26,7 @@ describe('Property 13: no network APIs are used during analysis', () => {
         for (const [r, c, v] of cells) { (data[r] ??= [])[c] = { t: 'n', v }; }
         data[22] = [{ t: 'n', v: 0, f: 'SUM(A1:A10)' }];
         const fake = { read: () => ({ SheetNames: ['S'], Sheets: { S: { '!data': data } } }) };
-        const { model } = await importWorkbook('n.xlsx', zip, fake);
+        const { model } = await importWorkbook('n.xlsx', zip, fake, { trustedInAppReplica: true });
         calibrate(model, addr);
         for (const f of runDetectors(model)) if (f.suggestedFix) previewFix(model, f);
         compareSource(model, { sheet: 'S', csvRows: [['k'], ['1'], ['2']], hasHeader: true, sourceKeyColumn: 0, sheetKeyColumn: 0, sameScopeConfirmed: true });
