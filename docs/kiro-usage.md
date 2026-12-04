@@ -388,3 +388,72 @@ outcome; Claude will review and integrate those branches without rewriting their
 - **Controlled CI-first validation exception:** the local full suite did not pass (see above), so the "full `npm test` must pass before commit" rule was waived for this commit on the owner's instruction. The cause of the SIGTERM is **unknown**; out-of-memory was not proven. The local full suite is NOT claimed to pass. **A full GitHub Actions run on the pushed K2 commit (unit/property tests, typecheck, build, network/CSP guard, Playwright E2E, dependency audit) is mandatory before any PR is opened; it is pending at the time of writing.**
 - **Commit SHA / push verification:** `157fbd7c2b3dcb8d84ba7e1d3ec9ae7b261109ac` (test + this entry; staged check `git diff --cached --check` exit 0, exactly two files staged). `git push -u origin kiro/k2-contrast` created the new remote branch (`* [new branch]`). No PR opened, `main` untouched. This line was added in a second, log-only commit.
 - **Unresolved issues / risks:** the `tests/io/sheetjs.test.ts` worker SIGTERM in this Codespace; CI result pending.
+
+### KIRO-20261204-K3 — K3: real hook executions and evidence-based task status
+
+- **Date/time:** 2026-12-04, ~08:14–08:30 UTC (machine clock, `date -u`); Riyadh time not recorded.
+- **Environment:** Kiro CLI in GitHub Codespaces (machine ID `acp-client`); `kiro-cli --version` printed `kiro-cli 3.8.2`. Node v24.22.2 (from the benchmark header).
+- **Branch / start:** `kiro/k3-hooks-and-tasks`, created from `origin/main` = `4ef17511dd56704fb6d68d1a256769b0b3739336`. Local and remote K3 branches did not exist; tree was clean. (The branch was created inside the existing `/workspaces/EXORCELL-k2` worktree, which previously held `kiro/k2-contrast`.) The new branch's upstream is currently `origin/main`, not an own remote branch.
+- **`/hooks` listing:** NOT obtained. The agent cannot type the interactive `/hooks` slash command. The four definitions in `.kiro/hooks/*.json` were read directly (all `PostFileSave`, `enabled: true`): `core-detector-tests` (`npm test`, matcher `(^|/)src/(core|detectors)/`, 60 s), `benchmark-on-save` (`npm run --if-present bench`, matcher `(^|/)bench/|(^|/)src/detectors/`, 120 s), `network-csp-guard` (`bash scripts/kiro-hooks/check-network-csp.sh`, matcher `(^|/)src/|(^|/)index\.html$`, 30 s), `dependency-docs-reminder` (echo reminder, matcher `package(-lock)?.json`, 10 s). JSON presence is not evidence of execution.
+- **Probe writes (Kiro `fs_write` tool, `src/detectors/.kiro-hook-probe.md`):**
+  - Write 1 (`probe 1`, plus a trailing newline): created. No HOOK_INSTRUCTION or hook output was returned to the agent. No side-effect check was made between the writes, so whether any hook ran after write 1 is unknown.
+  - Write 2 (`probe 2`, plus a trailing newline), file mtime 08:15:01: no HOOK_INSTRUCTION or hook output was returned. However, at 08:15:15 `git status` showed `docs/benchmark-results.md` modified, with `docs/benchmark-results.md` and `bench/results.json` both mtime 08:15:03, about 2 s after the write. That is consistent with `benchmark-on-save` (`npm run --if-present bench`) having run. It is indirect evidence only: Kiro reported no command, output or exit status, so exit status is not known. The diff was timing and Node version only (Node v22.23.5 → v24.22.2; model build 488 → 905 ms; detectors 246 → 440 ms; corpus 272 → 337 ms); TP/FP/FN counts unchanged. Restored with `git checkout -- docs/benchmark-results.md bench/results.json`.
+  - `core-detector-tests` and `network-csp-guard`: no execution observed (no output, no process found at 08:15:15 via `ps`, no artefact). Cannot say they did not run; they left no trace the agent could see. `core-detector-tests` has a 60 s timeout and `npm test` takes ~28 s here.
+  - `dependency-docs-reminder`: NOT EXERCISED (package files were not edited).
+- **Probe deletion:** Kiro's file-writing tool cannot delete files, so the probe was removed with `rm` (limitation of the task wording). Afterwards `git status --short` was empty (clean).
+- **Task checkboxes changed (tasks.md, checkbox state only, 31 lines).** Verifying commands, all run this session, each exit 0 (`npx vitest run <file> --reporter=verbose`):
+  - `tests/core/a1.test.ts` (4 passed): 2.1, 2.2, 2.
+  - `tests/core/parser.test.ts` (7 passed): 3.1, 3.2, 3, 4.1, 4.2, 4.
+  - `tests/io/importWorkbook.test.ts` (7 passed) and `tests/io/stageAFallthrough.test.ts` (6 passed): 5.3.
+  - `tests/core/model.test.ts` (4 passed): 5.4, 8.2 (Property 11).
+  - `tests/detectors/rangeGhost.test.ts` (10 passed): 6.1, 6.2, 6.3.
+  - `tests/detectors/imposterCell.test.ts` (7 passed): 7.1, 7.1b, 7.2, 7.
+  - `tests/worker/client.test.ts` (9 passed) + `tests/core/network.test.ts` (1 passed): 9.2, 9.3.
+  - `tests/core/evaluator.test.ts` (13 passed): 13.1, and Properties 8 and 14 in 13.3. `tests/core/round.test.ts` (37 passed) and `tests/core/numericBoundaries.test.ts` (20 passed): 13.2b, Property 17 in 13.3.
+  - `tests/detectors/truncation.test.ts` (10 passed): 15.1, 15.4.
+  - `tests/detectors/fixPreview.test.ts` (3 passed): 17.1, 17.2, 17.
+  - `npm run bench` (exit 0; TP/FP/FN identical to the committed file: RG 101/0/0, IC 211/0/0, TW 64/0/0; outputs restored): 18.1, 18.2.
+- **Left unchecked, and why:**
+  - 1 scaffold: no single command verifies its many criteria.
+  - 5.1: tests cover generic ZIP/CFB rejection and CFB/BIFF, but not XLSX classification after OOXML parts and relationships are validated.
+  - 5.2: `tests/io/guards.test.ts` (31) passes, but the required production-build network-silence check for WASM/worker assets is an e2e item and was not run.
+  - 5.5: the real SheetJS `cellFormula` path is only exercised in `tests/io/sheetjs.test.ts`, which crashes.
+  - 5.6: Property 10 passes under Vitest; the "production build configuration" part is unverified. Parent 5 depends on these.
+  - 6.0: no test asserts the one-pass index or the dense benchmark. Parent 6 depends on it.
+  - 8.1: no test asserts the 16-hex ID format. Parent 8 depends on it.
+  - 9.1: no test of the real `analyze.worker.ts`. Parent 9 depends on it.
+  - 10, 11.1, 12, 15.3, 16.1, 20: need the UI/e2e (Playwright browsers are not installed; not downloaded).
+  - 11.2 and 16.2 (and parent 11, 16): the replica tests live in `tests/io/sheetjs.test.ts`, run alone this session with `--reporter=verbose`: only the first test passed, then the same SIGTERM; 3 of 4 tests did not complete.
+  - 13.2: the lowConfidence label is only tested at a 50% rate, not at the 99% threshold. Parents 13 and 14 depend on it (14 requires 13).
+  - 15.2: the CSV size/row limits are not tested. Parent 15 depends on it.
+  - 18.3 / parent 18: no verifying command.
+  - 19 (contrast test exists on `main`, but the other criteria are untested), 21 (needs e2e), 22–27 (required to stay unchecked).
+- **Pre-commit gate results:**
+  - `npm test`: **exit 1**. 18 of 19 files passed, 385 of 388 tests passed, 1 unhandled error: `Worker exited unexpectedly with signal SIGTERM during started state while running test file …/tests/io/sheetjs.test.ts`. Same recurring failure as K1/K2; cause unknown (not claimed to be out of memory).
+  - `bash scripts/kiro-hooks/check-network-csp.sh`: exit 0, PASS. Caution: it checked a pre-existing `dist/index.html` left over from the K2 build earlier in this worktree (same source tree as `main` for the guarded files; no rebuild this session), so the production check ran against that older build.
+  - The required `npm test` gate failed, so the first pass stopped without committing.
+- **Unresolved:** `sheetjs.test.ts` SIGTERM; real hook executions not directly observed; `/hooks` listing not obtained; commit SHA and push: none.
+- **Owner-authorized exception (one time, K3 only):** the owner explicitly authorized committing despite the local `npm test` failure above (exit 1, 18/19 files, 385/388 tests, SIGTERM in `tests/io/sheetjs.test.ts`, cause unknown). This is an exception, NOT a passing test result; the local suite was not rerun. Full GitHub Actions CI on the pushed commit remains mandatory.
+- **Finalization checks (08:26 UTC):**
+  - Workspace verified: branch `kiro/k3-hooks-and-tasks`, HEAD = `origin/main` = `4ef17511dd56704fb6d68d1a256769b0b3739336`, only `tasks.md` and `docs/kiro-usage.md` modified, no untracked files, no tracked diff in `docs/benchmark-results.md` or `bench/results.json`.
+  - Every ticked checkbox was re-audited against the targeted commands listed above; none removed. 22–27 remain unchecked.
+  - Fresh `npm run build`: exit 0 (`dist/index.html` mtime 08:26:07, chunk-size warning only). This supersedes the stale-`dist/` caveat above.
+  - `bash scripts/kiro-hooks/check-network-csp.sh` on that fresh build: exit 0, PASS, including production CSP checks (approved CSP exactly once, one meta tag, no `&#39;`, `connect-src 'none'`, `worker-src blob:`, no `data:` in `worker-src`).
+  - `gh auth status`: logged in as `brah4614-Lab`.
+- **Commit SHA / push / CI:** recorded in the final report; CI result pending at the time of writing.
+
+
+### K3 post-push verification addendum — 2026-12-04
+
+- **Verification timestamp:** 2026-12-04, 08:28 UTC (GitHub Actions completion timestamp).
+- **K3 implementation commit:** `dff14f6656d7656f5a281bc74eae3a94ed33c62d`.
+- **Push verification:** `git push -u origin kiro/k3-hooks-and-tasks` succeeded. GitHub confirmed that the remote branch head matched the commit SHA above. The branch is based on `main` at `4ef17511dd56704fb6d68d1a256769b0b3739336`; no intervening main commit was present at the verification point.
+- **Full GitHub Actions CI:** run [47297570219](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47297570219), triggered by push, completed with **success** on the exact K3 commit SHA above.
+  - Typecheck: success.
+  - Unit and property tests: success, 19/19 files and 388/388 tests passed.
+  - Production build: success.
+  - Network/CSP guard, including production CSP: success.
+  - Playwright E2E: success, 10 passed.
+  - Dependency audit: success, 0 vulnerabilities.
+- **Local versus remote result:** the local Codespaces `npm test` failure remains recorded above (385/388, recurring worker SIGTERM, cause unknown). The owner-authorized K3-only exception was used. The full remote CI passed; this does not change the local result or establish the SIGTERM root cause.
+- **Integration status:** K3 is pushed and its exact commit passed CI. This addendum records final delivery evidence; the branch remains unmerged pending independent review.
