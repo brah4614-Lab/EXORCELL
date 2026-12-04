@@ -144,6 +144,23 @@ describe('OOXML: workbook sheets and relationships', () => {
     await rejected(pkg({ workbookRels: rels, contentTypes: ct, workbook: v.workbook.replace('</sheets>', '<sheet name="sheet1" sheetId="2" r:id="rId2"/></sheets>') }, extra), /duplicate sheet name/);
     await rejected(pkg({ workbookRels: rels, contentTypes: ct, workbook: v.workbook.replace('</sheets>', '<sheet name="B" sheetId="1" r:id="rId2"/></sheets>') }, extra), /duplicate sheetId/);
   });
+  it('sheetId follows xsd:unsignedInt: boundaries and numeric (not lexical) uniqueness', async () => {
+    const rels = v.workbookRels.replace('</Relationships>', `<Relationship Id="rId2" Type="${T}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`);
+    const ct = v.contentTypes.replace('</Types>', '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+    const extra = [{ name: 'xl/worksheets/sheet2.xml', data: '<worksheet/>' }];
+    const second = (id: string, first = '1') => pkg({
+      workbookRels: rels, contentTypes: ct,
+      workbook: v.workbook.replace('sheetId="1"', `sheetId="${first}"`).replace('</sheets>', `<sheet name="B" sheetId="${id}" r:id="rId2"/></sheets>`),
+    }, extra);
+    for (const ok of ['0', '4294967295', '00004294967295', '+7']) expect((await run(second(ok))).err, ok).toBeNull();
+    for (const bad of ['4294967296', '99999999999', '-1', '', '1.0', '1e3', 'abc', '00000000004294967296']) {
+      await rejected(second(bad), /invalid sheet entry/);
+    }
+    await rejected(second('0001'), /duplicate sheetId/);
+    await rejected(second('+1'), /duplicate sheetId/);
+    await rejected(second('4294967295', '04294967295'), /duplicate sheetId/);
+    await rejected(second('0', '-0'), /duplicate sheetId/);
+  });
   it('two sheets cannot share a worksheet part', async () => {
     const rels = v.workbookRels.replace('</Relationships>', `<Relationship Id="rId2" Type="${T}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`);
     await rejected(pkg({ workbookRels: rels, workbook: v.workbook.replace('</sheets>', '<sheet name="B" sheetId="2" r:id="rId2"/></sheets>') }), /duplicate sheet part/);

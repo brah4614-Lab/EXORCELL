@@ -5,7 +5,7 @@ import { importWorkbook, type SheetJsLike, type SheetJsWorkbook } from '../../sr
 import { InvalidArchive, LimitExceeded, UnsupportedFile } from '../../src/io/limits.ts';
 import { validateXls } from '../../src/io/cfb.ts';
 import { buildZip, minimalXlsxEntries, type EntrySpec } from './zipBuilder.ts';
-import { buildCfb, biff8Globals } from './cfbBuilder.ts';
+import { buildCfb, biff8Globals, biffWorkbook } from './cfbBuilder.ts';
 
 function spySheetJs(result?: SheetJsWorkbook): SheetJsLike & { calls: number } {
   const spy = {
@@ -58,8 +58,8 @@ describe('import gate', () => {
   });
 
   it('accepts a CFB with a Workbook stream starting with a BIFF8 BOF (regular and mini stream)', async () => {
-    const big = new Uint8Array(5000); big.set(biff8Globals());
-    const small = new Uint8Array(300); small.set(biff8Globals());
+    const big = new Uint8Array(5000); big.set(biffWorkbook().data);
+    const small = new Uint8Array(300); small.set(biffWorkbook().data);
     expect(validateXls(buildCfb('Workbook', big))).toEqual({ stream: 'Workbook', biff: 'BIFF8' });
     expect(validateXls(buildCfb('Book', small))).toEqual({ stream: 'Book', biff: 'BIFF8' });
     const xl = spySheetJs();

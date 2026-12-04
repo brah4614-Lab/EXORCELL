@@ -3,7 +3,7 @@
 // and is claimed once), a directory tree reachable from the root without cycles or shared
 // nodes, exactly one Workbook/Book stream (no case-variant or nested duplicate that SheetJS's
 // lenient name lookup could pick instead), chains for EVERY stream, mini stream, mini FAT and
-// directory that are in bounds, acyclic, exactly as long as their declared size, and never
+// overlapping each other (and sibling trees obeying MS-CFB colour/order rules, unclaimed FAT slots free); finally a BIFF BOF + framed globals substream with validated BoundSheet references (biff.ts).
 // overlapping each other; finally a BIFF BOF + framed globals substream (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
@@ -28,7 +28,7 @@ export interface XlsInfo { readonly stream: 'Workbook' | 'Book'; readonly biff: 
 
 const bad = (d: string): never => { throw new InvalidArchive('malformed legacy XLS container', d); };
 
-interface DirEntry { idx: number; name: string; type: number; left: number; right: number; child: number; start: number; size: number }
+interface DirEntry { idx: number; name: string; type: number; color: number; left: number; right: number; child: number; start: number; size: number }
 
 class Container {
   readonly bytes: Uint8Array;
@@ -109,7 +109,7 @@ function readDirectory(c: Container, sectors: number[]): DirEntry[] {
         for (let i = 0; i < nameLen / 2 - 1; i++) name += String.fromCharCode(c.dv.getUint16(p + i * 2, true));
       }
       out.push({
-        idx: out.length, name, type: c.bytes[p + 66], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
+        idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
         child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
         size: c.dv.getUint32(p + 120, true) + c.dv.getUint32(p + 124, true) * 0x100000000,
       });
@@ -126,6 +126,7 @@ function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number): 
   if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) bad(`directory entry ${d.idx}: name length ${nameLen}`);
   if (c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
   if (d.size > 0xffffffff) bad(`directory entry ${d.idx}: stream size above 4 GB`);
+  if (d.color !== 0 && d.color !== 1) bad(`directory entry ${d.idx}: color flag ${d.color} is neither red nor black`);
 }
 
 /** Every allocated entry must be reachable from the root exactly once; returns the root's own level. */
@@ -162,6 +163,39 @@ function checkTree(entries: DirEntry[]): Set<number> {
   return level;
 }
 
+const RED = 0;
+/** Simple (single code unit) uppercase mapping; characters whose full mapping expands are left unchanged. */
+const upper = (ch: string): string => { const u = ch.toUpperCase(); return u.length === 1 ? u : ch; };
+/** MS-CFB 2.6.4 name order: shorter stored name length first, then uppercased UTF-16 code units. */
+function compareNames(a: string, b: string): number {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = 0; i < a.length; i++) {
+    const x = upper(a[i]).charCodeAt(0);
+    const y = upper(b[i]).charCodeAt(0);
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
+/** MS-CFB 2.6.4 sibling-tree rules: black root, no red node with a red child, strict ordering (so unique names). */
+function checkSiblingTrees(entries: DirEntry[]): void {
+  for (const owner of entries) {
+    if ((owner.type !== 1 && owner.type !== 5) || owner.child === NOSTREAM) continue;
+    if (entries[owner.child].color === RED) bad(`directory entry ${owner.child}: the root of a sibling tree must be black`);
+    const stack = [{ i: owner.child, lo: -1, hi: -1, parentRed: false }];
+    while (stack.length) {
+      const { i, lo, hi, parentRed } = stack.pop() as { i: number; lo: number; hi: number; parentRed: boolean };
+      const e = entries[i];
+      const red = e.color === RED;
+      if (red && parentRed) bad(`directory entry ${i}: a red node has a red parent`);
+      if (lo >= 0 && compareNames(e.name, entries[lo].name) <= 0) bad(`directory entry ${i}: sibling name is not greater than entry ${lo} (order or duplicate)`);
+      if (hi >= 0 && compareNames(e.name, entries[hi].name) >= 0) bad(`directory entry ${i}: sibling name is not less than entry ${hi} (order or duplicate)`);
+      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i, parentRed: red });
+      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi, parentRed: red });
+    }
+  }
+}
+
 function selectWorkbook(entries: DirEntry[], rootLevel: Set<number>): DirEntry {
   const hits = entries.filter((e) => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
   if (hits.length === 0) throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
@@ -192,6 +226,7 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   const entries = readDirectory(c, dirChain);
   const root = entries[0];
   const selected = selectWorkbook(entries, checkTree(entries));
+  checkSiblingTrees(entries);
 
   const sectorsOf = (e: DirEntry): number[] => {
     const ch = c.chain(e.start, `stream ${e.idx}`);
@@ -226,9 +261,26 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
       if (e === selected) reader = makeReader(c, ch, c.ss, (s) => c.off(s));
     }
   }
+  checkFreeSectors(c);
   if (!reader || selected.size < 12) bad('workbook stream too short');
   const biff = checkBiffGlobals(reader as StreamReader, selected.size);
   return { stream: selected.name.toUpperCase() === 'WORKBOOK' ? 'Workbook' : 'Book', biff };
+}
+
+/**
+ * MS-CFB 2.3/4.1: a sector no chain claimed, and a FAT slot past the last physical sector, must be FREESECT.
+ * Documented deviation: ENDOFCHAIN is tolerated there. SheetJS's own XLS writer (which produces our PHE
+ * replica) fills unused FAT slots with ENDOFCHAIN; a slot nothing points at cannot start or join a chain
+ * the validator follows. Every other value (a sector number, FATSECT, DIFSECT) is rejected.
+ */
+function checkFreeSectors(c: Container): void {
+  const ok = (v: number): boolean => v === FREESECT || v === ENDOFCHAIN;
+  for (let s = 0; s < c.count; s++) {
+    if (!c.owner[s] && !ok(c.fat[s])) bad(`sector ${s} is not part of any chain but is not marked free`);
+  }
+  for (let s = c.count; s < c.fat.length; s++) {
+    if (!ok(c.fat[s])) bad(`FAT entry ${s} lies beyond the last sector but is not marked free`);
+  }
 }
 
 function loadMiniFat(c: Container, first: number, num: number): Uint32Array {

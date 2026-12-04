@@ -487,3 +487,17 @@ outcome; Claude will review and integrate those branches without rewriting their
 - **Full GitHub Actions CI:** run [47381051422](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47381051422), push-triggered, **success** on that exact SHA: typecheck, unit/property tests (23/23 files, 505/505 tests, no SIGTERM on the runner), production build, network/CSP guard PASS, Playwright 13 passed, `npm audit` success.
 - **Local versus remote:** the local Codespaces `npm test` still showed the `tests/io/sheetjs.test.ts` SIGTERM (22/23 files, 502/505); the remote run did not. Neither result explains the SIGTERM cause.
 - **A green CI run does not establish security acceptance.** XLSX and XLS remain NOT ACCEPTED; user-file import remains disabled pending independent review and owner approval.
+
+
+### K5 focused remediation pass — 2026-12-04
+
+- **Scope:** same branch, no new dependencies, no new K task, `USER_FILE_IMPORT_ENABLED=false`, no PR/merge/deploy. Details and per-item status in `docs/k5-security-evidence.md` section 9.
+- **Outcomes:**
+  - CFB sibling-tree color/order/uniqueness and FAT free-sector checks: implemented and tested, with one documented deviation (`ENDOFCHAIN` tolerated in unused FAT slots because SheetJS's own writer emits it; a strict check rejected our PHE replica).
+  - BIFF BoundSheet/`lbPlyPos` validation (BIFF8 and BIFF5): implemented and tested; worksheet cell records are not read.
+  - OOXML `sheetId` as `xsd:unsignedInt` with numeric uniqueness: implemented and tested.
+  - `DecompressionStream` absent: the test showed the earlier claim (WASM fallback, fails closed) was wrong; Stage A accepted the file through zip.js's bundled JS inflater. Minimal guard added; implemented and tested in Node, not in a real browser lacking the API.
+  - Memory: not resolved, no code. XLSX and XLS remain NOT ACCEPTED.
+- **Things that went wrong or needed correcting:** my first CFB test builder chained siblings by index, which violates MS-CFB ordering, so it was changed to build a name-ordered tree; one existing assertion's mutated field changed for that reason. The strict free-sector check rejected the SheetJS-written replica and was relaxed as documented. `importWorkbook.test.ts` had one fixture that needed a BoundSheet and was updated. Several of my own test expectations were wrong at first (a misdescribed shared-node case, a nested-BOF offset) and were fixed in the tests, not the validator.
+- **Local verification:** `tests/io` 171/174, the missing three being `sheetjs.test.ts` (known SIGTERM, not counted); typecheck, build and network/CSP guard pass. Full suite, Playwright and audit: the single CI run for the pushed commit.
+

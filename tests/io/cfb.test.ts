@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { validateXls } from '../../src/io/cfb.ts';
 import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
 import { InvalidArchive, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
-import { biff8Globals, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
+import { biff8Globals, biffWorkbook, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
 
 const NOSTREAM = 0xffffffff;
 const ENDOFCHAIN = 0xfffffffe;
@@ -116,7 +116,7 @@ describe('CFB: directory', () => {
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 1, L), 4000, true)), /out of bounds/);
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 2, R), 3, true)), /unallocated entry/);
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 2, L), 1, true)), /referenced twice/);
-    bad(mut(b, (d, l) => d.setUint32(dirOff(l, 1, R), NOSTREAM, true)), /unreachable/);
+    bad(mut(b, (d, l) => d.setUint32(dirOff(l, 1, L), NOSTREAM, true)), /unreachable/);
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 0, R), 1, true)), /root entry has siblings/);
   });
   it('root rules and entry fields', () => {
@@ -230,6 +230,139 @@ describe('BIFF: workbook-globals substream', () => {
     const tiny = new Uint8Array(biff8Globals().subarray(0, 20));
     bad(withStream(tiny), /no EOF|too short/);
     bad(withStream(new Uint8Array([9, 8, 16, 0, 0, 6, 5, 0])), /too short/);
+  });
+});
+
+describe('CFB: MS-CFB 2.6.4 sibling trees and 2.3 free-sector bookkeeping', () => {
+  const three = (): Built => buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }, { name: 'Other', data: new Uint8Array(100) }, { name: 'Zzzzz', data: new Uint8Array(100) }] });
+  const color = (l: Layout, i: number) => l.dirEntryOffset(i) + 67;
+  const rename = (b: Built, idx: number, name: string) => mut(b, (d, l) => {
+    const p = l.dirEntryOffset(idx);
+    for (let i = 0; i < 32; i++) d.setUint16(p + i * 2, 0, true);
+    for (let i = 0; i < name.length; i++) d.setUint16(p + i * 2, name.charCodeAt(i), true);
+    d.setUint16(p + 64, (name.length + 1) * 2, true);
+  });
+  it('valid: red children under a black root, and length-before-alphabet ordering', () => {
+    const b = three(); // Workbook(1) root; Other(2) left; Zzzzz(3) right of Other
+    expect(validateXls(b.bytes).biff).toBe('BIFF8');
+    expect(validateXls(mut(b, (_d, l, by) => { by[color(l, 2)] = 0; })).biff).toBe('BIFF8');
+    const short = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }, { name: 'Zzz', data: new Uint8Array(100) }] });
+    expect(validateXls(short.bytes).biff).toBe('BIFF8'); // 'Zzz' sorts before 'Workbook' because it is shorter
+  });
+  it('rejects an invalid color flag and a red sibling-tree root', () => {
+    const b = two();
+    bad(mut(b, (_d, l, by) => { by[color(l, 2)] = 2; }), /color flag/);
+    bad(mut(b, (_d, l, by) => { by[color(l, 1)] = 0; }), /root of a sibling tree must be black/);
+  });
+  it('rejects a red node with a red child', () => {
+    bad(mut(three(), (_d, l, by) => { by[color(l, 2)] = 0; by[color(l, 3)] = 0; }), /red parent/);
+  });
+  it('rejects wrong order: a longer name on the left, a shorter name on the right (length first)', () => {
+    const b = two(); // Workbook(1) with Other(2) as its left child
+    bad(mut(b, (d, l) => { d.setUint32(dirOff(l, 1, L), NOSTREAM, true); d.setUint32(dirOff(l, 1, R), 2, true); }), /not greater than entry 1/);
+    const z = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }, { name: 'Zzz', data: new Uint8Array(100) }] });
+    bad(mut(z, (d, l) => { d.setUint32(dirOff(l, 1, L), NOSTREAM, true); d.setUint32(dirOff(l, 1, R), 2, true); }), /not greater than entry 1/);
+  });
+  it('rejects a descendant that violates an ancestor bound, and case-variant duplicate siblings', () => {
+    // Zzzzz(3) under Other(2).right is fine; hang it under Other.left instead: Zzzzz < Other is false.
+    bad(mut(three(), (d, l) => { d.setUint32(dirOff(l, 2, R), NOSTREAM, true); d.setUint32(dirOff(l, 2, L), 3, true); }), /not less than entry 2/);
+    bad(rename(three(), 3, 'oTHER'), /order or duplicate/);
+  });
+  it('rejects a node shared by two sibling trees', () => {
+    const b = buildCfbEx({ streams: [{ name: 'Dir', data: new Uint8Array(0) }, { name: 'Workbook', data: workbookStream(9000) }] });
+    bad(mut(b, (d, l, by) => { by[l.dirEntryOffset(1) + 66] = 1; d.setUint32(dirOff(l, 1, C), 2, true); }), /referenced twice/);
+  });
+  it('rejects an unclaimed sector that is not FREESECT, and a non-free FAT slot past the last sector', () => {
+    const pad = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }], fatPad: 3 });
+    expect(validateXls(pad.bytes).biff).toBe('BIFF8');
+    const unclaimed = pad.layout.totalSectors - 1;
+    bad(mut(pad, (d, l) => d.setUint32(l.fatEntryOffset(unclaimed), FATSECT, true)), /not part of any chain/);
+    bad(mut(pad, (d, l) => d.setUint32(l.fatEntryOffset(unclaimed), 0, true)), /not part of any chain/);
+    expect(pad.layout.totalSectors).toBeLessThan(128);
+    bad(mut(pad, (d, l) => d.setUint32(l.fatEntryOffset(pad.layout.totalSectors), 5, true)), /beyond the last sector/);
+    // Deviation kept for SheetJS-written XLS (our PHE replica): ENDOFCHAIN in an unused slot is tolerated.
+    expect(validateXls(mut(pad, (d, l) => d.setUint32(l.fatEntryOffset(pad.layout.totalSectors), ENDOFCHAIN, true))).biff).toBe('BIFF8');
+    expect(validateXls(mut(pad, (d, l) => d.setUint32(l.fatEntryOffset(unclaimed), ENDOFCHAIN, true))).biff).toBe('BIFF8');
+  });
+});
+
+describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
+  type W = ReturnType<typeof biffWorkbook>;
+  const xls = (data: Uint8Array) => buildCfbEx({ streams: [{ name: 'Workbook', data }] }).bytes;
+  const edit = (w: W, f: (b: Uint8Array, dv: DataView) => void, cut?: number): Uint8Array => {
+    const b = w.data.slice(); f(b, new DataView(b.buffer));
+    return xls(cut === undefined ? b : b.subarray(0, cut));
+  };
+  const two = () => biffWorkbook(0x0600, [{ name: 'Data' }, { name: 'Chart', dt: 2 }]);
+  const body = (w: W, i: number) => w.bound[i] + 4; // first byte of the BoundSheet body
+  it('valid: worksheet + chart sheet (BIFF8) and a BIFF5 workbook', () => {
+    expect(validateXls(xls(two().data)).biff).toBe('BIFF8');
+    expect(validateXls(xls(biffWorkbook(0x0500, [{ name: 'Old' }, { name: 'Two' }]).data)).biff).toBe('BIFF5');
+  });
+  it('a workbook with a worksheet containing an embedded chart substream is accepted', () => {
+    const w = biffWorkbook();
+    const bof = (dt: number) => [0x09, 0x08, 16, 0, 0, 6, dt, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0];
+    const eof = [0x0a, 0, 0, 0];
+    const d = new Uint8Array([...w.data.subarray(0, w.globalsEnd), ...bof(0x10), ...bof(0x20), ...eof, ...eof]);
+    expect(validateXls(xls(d)).biff).toBe('BIFF8');
+  });
+  it('rejects no BoundSheet, bad record lengths, name fields and hidden state', () => {
+    bad(xls(biffWorkbook(0x0600, []).data), /no BoundSheet/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 0; }), /name length 0/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 32; }), /name length 32/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 3; }), /does not fill its record/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 7] = 2; }), /name flags/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 4] = 3; }), /hidden state/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 5] = 3; }), /sheet type 3/);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 8] = 0x3a; }), /forbidden character/); // ':'
+    bad(edit(two(), (b) => { b[body(two(), 0) + 8] = 0x27; }), /forbidden character/); // leading '
+    bad(edit(two(), (b) => { b[body(two(), 0) + 8] = 0x00; }), /forbidden character/);
+    bad(edit(two(), (b) => { 'cHART'.split('').forEach((c, i) => { b[body(two(), 0) + 8 + i] = c.charCodeAt(0); }); b[body(two(), 0) + 6] = 5; }), /does not fill|duplicate sheet name/);
+    const dup = biffWorkbook(0x0600, [{ name: 'Data' }, { name: 'dATA' }]);
+    bad(xls(dup.data), /duplicate sheet name/);
+    const biff5 = biffWorkbook(0x0500, [{ name: 'Old' }]);
+    bad(edit(biff5, (b) => { b[body(biff5, 0) + 6] = 9; }), /does not fill its record/);
+  });
+  it('macro and VBA sheet types are unsupported, not guessed', () => {
+    bad(edit(two(), (b) => { b[body(two(), 0) + 5] = 1; }), /Macro and VBA/, UnsupportedFile);
+    bad(edit(two(), (b) => { b[body(two(), 0) + 5] = 6; }), /Macro and VBA/, UnsupportedFile);
+  });
+  it('rejects duplicate, out-of-range, inside-globals and non-BOF offsets', () => {
+    const w = two();
+    const setPos = (i: number, v: number) => edit(w, (_b, dv) => dv.setUint32(body(w, i), v, true));
+    bad(setPos(1, w.subs[0]), /share the offset/);
+    bad(setPos(0, w.data.length), /outside the sheet area/);
+    bad(setPos(0, 0xffffffff), /outside the sheet area/);
+    bad(setPos(0, 0), /outside the sheet area/);
+    bad(setPos(0, w.globalsEnd - 4), /outside the sheet area/);
+    bad(setPos(0, w.subs[0] + 2), /does not point at a BOF/);
+    bad(setPos(0, w.subs[0] + 20), /does not point at a BOF/); // lands on the substream's EOF record
+  });
+  it('rejects overlapping substreams (a sheet pointing at another sheet\'s embedded BOF)', () => {
+    const w = biffWorkbook(0x0600, [{ name: 'A' }, { name: 'B', dt: 2 }]);
+    const bof = (dt: number) => [0x09, 0x08, 16, 0, 0, 6, dt, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0];
+    const eof = [0x0a, 0, 0, 0];
+    const d = new Uint8Array([...w.data.subarray(0, w.globalsEnd), ...bof(0x10), ...bof(0x20), ...eof, ...eof]);
+    const dv = new DataView(d.buffer);
+    dv.setUint32(body(w, 1), w.subs[0] + 20, true); // B -> the chart BOF nested in A
+    bad(xls(d), /overlap/);
+  });
+  it('rejects mismatched BOF types and a BOF version that differs from the workbook', () => {
+    bad(xls(biffWorkbook(0x0600, [{ name: 'A', bofDt: 0x20 }]).data), /does not match its BoundSheet type/);
+    bad(xls(biffWorkbook(0x0600, [{ name: 'A', dt: 2, bofDt: 0x10 }]).data), /does not match its BoundSheet type/);
+    bad(xls(biffWorkbook(0x0600, [{ name: 'A', bofDt: 0x05 }]).data), /does not match its BoundSheet type/);
+    const w = two();
+    bad(edit(w, (b) => { b[w.subs[1] + 4] = 0x00; b[w.subs[1] + 5] = 0x05; }), /BOF version differs/);
+    bad(edit(w, (b) => { b[w.subs[0] + 2] = 8; }), /BOF record length/);
+  });
+  it('rejects truncated or unterminated sheet substreams', () => {
+    const w = two();
+    bad(edit(w, () => undefined, w.data.length - 4), /no EOF|outside the sheet area/); // last substream loses its EOF
+    bad(edit(w, () => undefined, w.subs[1] + 10), /overruns|no EOF/); // cut inside the BOF
+    bad(edit(w, () => undefined, w.subs[1]), /outside the sheet area/); // second sheet entirely missing
+    bad(edit(w, (b) => { b[w.subs[0] + 22] = 4; }), /EOF record with a body|overruns/);
+    const nest = (b: Uint8Array) => { b[w.subs[0] + 24 - 4] = 0x09; b[w.subs[0] + 24 - 3] = 0x08; }; // EOF -> unmatched BOF
+    bad(edit(w, nest), /BOF record length|overruns|no EOF|does not match/);
   });
 });
 

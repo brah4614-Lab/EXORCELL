@@ -14,11 +14,34 @@ export function bofBiff8(): Uint8Array {
   return b;
 }
 
-/** BOF + a few records + EOF: a well-framed workbook-globals substream. `version` 0x0600 (BIFF8) or 0x0500 (BIFF5). */
+export interface SheetSpec { name: string; dt?: number; bofDt?: number }
+export interface BiffWorkbook { data: Uint8Array; bound: number[]; subs: number[]; globalsEnd: number }
+const rec = (id: number, body: number[]) => [id & 255, id >> 8, body.length & 255, body.length >> 8, ...body];
+const bofRec = (version: number, dt: number) => rec(0x0809, [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]);
+
+/** Globals (BOF, BoundSheet per sheet, one filler record, EOF) followed by one BOF..EOF substream per sheet. */
+export function biffWorkbook(version = 0x0600, sheets: SheetSpec[] = [{ name: 'Sheet1' }]): BiffWorkbook {
+  const biff8 = version === 0x0600;
+  const boundLen = (n: string) => 4 + 4 + (biff8 ? 4 : 3) + n.length;
+  const globalsLen = 20 + sheets.reduce((a, sh) => a + boundLen(sh.name), 0) + 6 + 4;
+  const subLen = 20 + 4;
+  const out: number[] = [...bofRec(version, 5)];
+  const bound: number[] = []; const subs: number[] = [];
+  sheets.forEach((sh, i) => {
+    const pos = globalsLen + i * subLen;
+    bound.push(out.length); subs.push(pos);
+    const name = [...sh.name].map((c) => c.charCodeAt(0));
+    out.push(...rec(0x0085, [pos & 255, (pos >> 8) & 255, (pos >> 16) & 255, pos >>> 24, 0, sh.dt ?? 0, name.length, ...(biff8 ? [0] : []), ...name]));
+  });
+  out.push(...rec(0x0042, [0xb0, 0x04]), ...rec(0x000a, []));
+  sheets.forEach((sh) => out.push(...bofRec(version, sh.bofDt ?? ((sh.dt ?? 0) === 2 ? 0x20 : 0x10)), ...rec(0x000a, [])));
+  return { data: new Uint8Array(out), bound, subs, globalsEnd: globalsLen };
+}
+
+/** The globals substream only (BOF, one BoundSheet, a record, EOF): used by framing tests that corrupt it. */
 export function biff8Globals(version = 0x0600): Uint8Array {
-  const rec = (id: number, body: number[]) => [id & 255, id >> 8, body.length & 255, body.length >> 8, ...body];
-  const bof = rec(0x0809, [version & 255, version >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]);
-  return new Uint8Array([...bof, ...rec(0x0042, [0xb0, 0x04]), ...rec(0x000a, [])]);
+  const w = biffWorkbook(version);
+  return w.data.subarray(0, w.globalsEnd);
 }
 
 export interface StreamSpec { name: string; data: Uint8Array }
@@ -119,20 +142,35 @@ export function buildCfbEx(opts: CfbOptions): { bytes: Uint8Array; layout: Layou
     const p = dirEntryOffset(i);
     dv.setUint32(p + 68, NOSTREAM, true); dv.setUint32(p + 72, NOSTREAM, true); dv.setUint32(p + 76, NOSTREAM, true);
   }
-  const entry = (i: number, name: string, type: number, start: number, size: number, right: number, child: number) => {
+  const entry = (i: number, name: string, type: number, start: number, size: number, left: number, right: number, child: number) => {
     const p = dirEntryOffset(i);
     for (let k = 0; k < name.length; k++) dv.setUint16(p + k * 2, name.charCodeAt(k), true);
     dv.setUint16(p + 64, (name.length + 1) * 2, true);
     out[p + 66] = type; out[p + 67] = 1;
-    dv.setUint32(p + 72, right, true); dv.setUint32(p + 76, child, true);
+    dv.setUint32(p + 68, left, true); dv.setUint32(p + 72, right, true); dv.setUint32(p + 76, child, true);
     dv.setUint32(p + 116, start, true); dv.setUint32(p + 120, size, true);
   };
-  entry(0, 'Root Entry', 5, nMini ? containerSectors[0] : ENDOFCHAIN, nMini * 64, NOSTREAM, opts.streams.length ? 1 : NOSTREAM);
+  // Sibling tree under the root: plain BST (MS-CFB order: name length first, then uppercase), all black.
+  const L = opts.streams.map(() => NOSTREAM); const R = opts.streams.map(() => NOSTREAM);
+  const cmp = (a: number, b: number) => {
+    const x = opts.streams[a].name; const y = opts.streams[b].name;
+    if (x.length !== y.length) return x.length - y.length;
+    return x.toUpperCase() < y.toUpperCase() ? -1 : x.toUpperCase() > y.toUpperCase() ? 1 : 0;
+  };
+  for (let i = 1; i < opts.streams.length; i++) {
+    let n = 0;
+    for (;;) {
+      const side = cmp(i, n) < 0 ? L : R;
+      if (side[n] === NOSTREAM) { side[n] = i + 1; break; }
+      n = side[n] - 1;
+    }
+  }
+  entry(0, 'Root Entry', 5, nMini ? containerSectors[0] : ENDOFCHAIN, nMini * 64, NOSTREAM, NOSTREAM, opts.streams.length ? 1 : NOSTREAM);
   const streamStart: number[] = [];
   opts.streams.forEach((s, i) => {
     const start = s.data.length === 0 ? ENDOFCHAIN : mini[i] ? miniStart[i] : streamSectors[i][0];
     streamStart.push(start);
-    entry(i + 1, s.name, 2, start, s.data.length, i + 1 < opts.streams.length ? i + 2 : NOSTREAM, NOSTREAM);
+    entry(i + 1, s.name, 2, start, s.data.length, L[i], R[i], NOSTREAM);
   });
   return {
     bytes: out,
@@ -148,7 +186,7 @@ export function buildCfb(streamName: string, content: Uint8Array): Uint8Array {
 
 /** A BIFF8 Workbook stream of `size` bytes: valid globals first, zero padding after. */
 export function workbookStream(size: number, version = 0x0600): Uint8Array {
-  const g = biff8Globals(version);
+  const g = biffWorkbook(version).data;
   const out = new Uint8Array(Math.max(size, g.length));
   out.set(g);
   return out;

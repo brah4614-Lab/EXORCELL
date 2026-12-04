@@ -114,3 +114,30 @@ describe('Stage A fails closed', () => {
     ), { numRuns: 400, seed: 20261204 });
   });
 });
+
+describe('Stage A without DecompressionStream', () => {
+  it('rejects explicitly (typed, before zip.js, SheetJS, any fetch or fallback inflater)', async () => {
+    const g = globalThis as { DecompressionStream?: unknown; fetch?: unknown };
+    const saved = { ds: g.DecompressionStream, fetch: g.fetch };
+    const requests: unknown[] = [];
+    try {
+      g.fetch = (...a: unknown[]) => { requests.push(a); throw new Error('network is forbidden'); };
+      for (const missing of [undefined, class { constructor() { throw new TypeError('unsupported format'); } }]) {
+        g.DecompressionStream = missing;
+        const xl = spy();
+        const err = await importWorkbook('f.xlsx', valid, xl, { trustedInAppReplica: true }).then(() => null, (e) => e);
+        expect(isImportError(err), String(err)).toBe(true);
+        expect((err as { kind: string }).kind).toBe('unsupported-file');
+        expect((err as Error).message).toMatch(/DecompressionStream is unavailable/);
+        expect(xl.calls).toBe(0);
+      }
+      expect(requests).toHaveLength(0);
+    } finally {
+      g.DecompressionStream = saved.ds;
+      g.fetch = saved.fetch;
+    }
+    const ok = spy();
+    await importWorkbook('f.xlsx', valid, ok, { trustedInAppReplica: true });
+    expect(ok.calls).toBe(1);
+  });
+});

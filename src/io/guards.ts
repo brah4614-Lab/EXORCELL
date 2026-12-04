@@ -9,7 +9,7 @@
 //    Cancellation is observed inside the write path (every inflated chunk), not only between
 //    entries, and is reported as ImportCancelled, never as archive corruption.
 import { ZipReader, Uint8ArrayReader, configure } from '@zip.js/zip.js/lib/zip-core-native.js';
-import { FILE_LIMITS, ImportCancelled, InvalidArchive, LimitExceeded } from './limits.ts';
+import { FILE_LIMITS, ImportCancelled, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 import { normalizeEntryName } from './zipNames.ts';
 import { preflightZip, type ZipStructure } from './zipStructure.ts';
 
@@ -58,10 +58,24 @@ export interface StageAOptions {
   readonly lowerActualBudget?: { readonly entry?: number; readonly total?: number };
 }
 
+/**
+ * zip.js's native core silently falls back to a bundled pure-JS inflater when the browser has no
+ * DecompressionStream('deflate-raw'). That path is not covered by the memory measurements above, so
+ * Stage A refuses to use it: any deflated entry in such a browser is an explicit, typed rejection.
+ */
+function requireNativeInflate(): void {
+  const DS = (globalThis as { DecompressionStream?: new (format: string) => unknown }).DecompressionStream;
+  try {
+    if (typeof DS === 'function') { new DS('deflate-raw'); return; }
+  } catch { /* unsupported format: fall through to the rejection */ }
+  throw new UnsupportedFile('This browser cannot safely unpack compressed workbook files (DecompressionStream is unavailable), so the file was not analyzed.');
+}
+
 export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promise<StageAResult> {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new LimitExceeded('A', 'file-size', bytes.length, FILE_LIMITS.maxFileBytes);
   if (opts.signal?.aborted) throw new ImportCancelled();
   const structure = preflightZip(bytes);
+  if (structure.entries.some((e) => e.method !== 0)) requireNativeInflate();
 
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
   let entries;

@@ -43,6 +43,19 @@ const SHEET_KINDS = Object.keys(SHEET_CONTENT_TYPE) as SheetKind[];
 /** The only workbook location the project specification supports. */
 export const WORKBOOK_PART = 'xl/workbook.xml';
 
+/**
+ * xsd:unsignedInt (0..4294967295). Accepts the lexical forms of the XSD integer family (optional sign, leading
+ * zeros) and returns the canonical decimal string used to compare numeric values, or null when invalid.
+ */
+export function unsignedIntKey(raw: string): string | null {
+  const m = /^([+-]?)(\d+)$/.exec(raw);
+  if (!m) return null;
+  const digits = m[2].replace(/^0+(?=\d)/, '');
+  if (digits === '0') return '0';
+  if (m[1] === '-' || digits.length > 10 || Number(digits) > 4294967295) return null;
+  return digits;
+}
+
 export interface OoxmlSheet { readonly name: string; readonly sheetId: string; readonly relId: string; readonly part: string; readonly kind: SheetKind }
 export interface OoxmlPackage { readonly variant: OoxmlVariant; readonly sheets: readonly OoxmlSheet[] }
 
@@ -201,16 +214,17 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
   for (const el of sheetEls) {
     const name = attrValue(el, 'name'); const sheetId = attrValue(el, 'sheetId');
     if (!name) fail('invalid sheet entry', 'missing name');
-    if (!sheetId || !/^\d{1,10}$/.test(sheetId)) fail('invalid sheet entry', `${JSON.stringify(name)}: bad sheetId`);
+    const idKey = sheetId === undefined ? null : unsignedIntKey(sheetId);
+    if (idKey === null) fail('invalid sheet entry', `${JSON.stringify(name)}: bad sheetId`);
     const rAttr = el.attrs.filter((a) => a.local === 'id' && (a.uri === NS.relTransitional || a.uri === NS.relStrict));
     if (rAttr.length !== 1) fail('invalid sheet entry', `${JSON.stringify(name)}: exactly one r:id is required`);
     if (rAttr[0].uri !== REL_BASE[variant]) fail('contradictory OOXML namespaces', `${JSON.stringify(name)}: r:id uses the ${variant === 'strict' ? 'transitional' : 'strict'} namespace`);
     const relId = rAttr[0].value;
     const upper = (name as string).toUpperCase();
     if (names.has(upper)) fail('duplicate sheet name', JSON.stringify(name));
-    if (ids.has(sheetId as string)) fail('duplicate sheetId', sheetId as string);
+    if (ids.has(idKey as string)) fail('duplicate sheetId', `${sheetId as string} (numeric value ${idKey as string})`);
     if (rids.has(relId)) fail('duplicate sheet relationship ID', relId);
-    names.add(upper); ids.add(sheetId as string); rids.add(relId);
+    names.add(upper); ids.add(idKey as string); rids.add(relId);
     const rel = relById.get(relId);
     if (!rel) fail('unresolved sheet relationship', `${JSON.stringify(name)} -> ${JSON.stringify(relId)}`);
     const kind = SHEET_KINDS.find((k) => variantOfRelType((rel as Rel).type, k) === variant);

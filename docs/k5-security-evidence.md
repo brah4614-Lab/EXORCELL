@@ -85,7 +85,7 @@ The test asserts: same-origin only; the set of paths equals `/` plus the assets 
 
 The network guard script flags literal `http(s)://` strings in `src/`. XML namespace identifiers are opaque names, so `ooxml.ts` and `xml.ts` assemble them from parts (`scheme + '://' + rest`). The guard was not edited. These strings are compared, never fetched.
 
-Limitation: zip.js falls back to a WASM inflater when the browser has no `DecompressionStream`. In such a browser the CSP (`connect-src 'none'`) would block the fetch and the import would fail closed. Not exercised here.
+Correction (see section 9): this paragraph originally said zip.js falls back to a WASM inflater without `DecompressionStream` and would fail closed under the CSP. That was not tested and was wrong for the native core entry point in use: it falls back to a bundled pure-JS inflater, makes no request, and the import succeeded. Stage A now rejects that case explicitly.
 
 ## 5. Adversarial test accuracy
 
@@ -98,7 +98,7 @@ Limitation: zip.js falls back to a WASM inflater when the browser has no `Decomp
 
 `tests/io/cfb.test.ts` (32 cases) uses a new general CFB builder (`tests/io/cfbBuilder.ts`: v3/v4, mini and regular streams, multi-sector FAT, DIFAT) and edits exact fields. It covers the list in the task, every truncation offset of a small container, a seeded 900-run corruption sample and the SheetJS hand-off (zero calls on every rejection). Real SheetJS-written BIFF8 and BIFF5 files and the 65,536-row PHE replica pass the validator.
 
-Why still NOT ACCEPTED: BIFF is not checked after the globals substream; the red-black ordering of directory siblings and the free-sector bookkeeping are not validated; the SheetJS BIFF parse-phase memory is unmeasured; no independent review.
+Why still NOT ACCEPTED (as of the first K5 commit; section 9 supersedes the validation gaps): BIFF is not checked after the globals substream; the red-black ordering of directory siblings and the free-sector bookkeeping are not validated; the SheetJS BIFF parse-phase memory is unmeasured; no independent review.
 
 ## 7. Test results
 
@@ -114,3 +114,42 @@ Remote CI: GitHub Actions run 47381051422 on commit `ff8d0417d53fbe78900d1d3fca2
 4. Cancellation is not wired from the worker to `importWorkbook` (the app terminates the worker instead).
 5. zip.js behaviour without `DecompressionStream`.
 6. Independent security review and explicit owner approval (required before any re-enable).
+
+## 9. Focused remediation pass (2026-12-04, same branch)
+
+Each item below is reported on its own. `USER_FILE_IMPORT_ENABLED` is still `false`; XLSX and XLS are still NOT ACCEPTED.
+
+### 9.1 CFB directory and FAT checks (`src/io/cfb.ts`): implemented and tested
+- Color flag read for every allocated entry; values other than 0 (red) and 1 (black) are rejected.
+- The root of each sibling tree (the child of every storage and of the root entry) must be black; a red node with a red parent is rejected. No black-height rule is applied (MS-CFB does not state one).
+- Sibling order and uniqueness use the MS-CFB 2.6.4 rule: stored name length first, then per-UTF-16-unit simple uppercase. Bounds are carried down each tree (every node must lie strictly between its ancestors), so a duplicate anywhere in a sibling tree is rejected, not only a duplicate parent/child pair. The simple uppercase is approximated with `toUpperCase()` per code unit and keeps the character when the full mapping expands to several characters (for example U+00DF). A few characters whose simple mapping differs from that approximation are not distinguished.
+- Each allocated entry belongs to exactly one tree: this was already enforced by the reachability walk (shared node, cycle, unreachable); a cross-storage sharing test was added.
+- Free-sector bookkeeping: a sector no chain claims, and every FAT slot past the last physical sector, must be FREESECT. **Documented deviation:** `ENDOFCHAIN` is also tolerated in those slots, because SheetJS's own XLS writer (the source of the PHE replica) fills unused slots with `ENDOFCHAIN`; a strict check rejected that replica. A slot nothing points at cannot join a followed chain. Any sector number, `FATSECT` or `DIFSECT` there is rejected. The mini FAT's unused slots are not checked.
+- Existing fixtures: the test builder now places siblings in a real name-ordered tree (before, it chained siblings by index, which MS-CFB ordering forbids). One existing assertion changed its mutated field from `right` to `left` for the same reason (`1.R=NOSTREAM` became `1.L=NOSTREAM`); its expectation (`unreachable`) is unchanged.
+- Verified with real files: a 6.8 MB SheetJS-written BIFF8 (PHE replica), a two-sheet BIFF8 and a BIFF5 file all pass the validator.
+
+### 9.2 BIFF sheet references (`src/io/biff.ts`): implemented and tested
+- The globals record walk now parses every BoundSheet record (0x0085, BIFF8 and BIFF5 layouts): record length must equal the name layout exactly; `cch` 1 to 31; BIFF8 string flags; hidden state at most 2; forbidden name characters (NUL, 0x03, `: \ * ? / [ ]`) and a leading or trailing apostrophe; case-insensitive uniqueness; at least one BoundSheet.
+- `lbPlyPos` must be unique, at or after the end of the globals and inside the stream, and must point at a BOF whose type matches the BoundSheet type (worksheet 0x10, chart 0x20), whose version equals the workbook's and whose length equals the globals BOF's. The substream is then walked record by record (nested BOF/EOF pairs, for example an embedded chart, are allowed) to its closing EOF inside the stream. Substream ranges must not overlap.
+- Macro (1) and VBA (6) sheet types are rejected as unsupported; other types are invalid. No worksheet cell records are read.
+- Test fixtures: `biff8Globals()` now includes a BoundSheet and `workbookStream()` includes one sheet substream. `importWorkbook.test.ts` builds its accepted fixtures with `biffWorkbook()`.
+- Note: the MS-XLS dialog-sheet case (worksheet type with `fDialog`) is not distinguished; both share BOF type 0x10 and no WsBool record is read.
+
+### 9.3 OOXML `sheetId` (`src/io/ooxml.ts`): implemented and tested
+`sheetId` must be an `xsd:unsignedInt` (0 to 4,294,967,295; optional sign and leading zeros accepted as in the XSD lexical space, `-0` equals 0, other negatives rejected). Uniqueness compares the canonical numeric value, so `1`, `0001` and `+1` collide. Boundary and duplicate-representation tests were added.
+
+### 9.4 `DecompressionStream` unavailable (`src/io/guards.ts`): implemented and tested
+Test first: with `DecompressionStream` removed, Stage A **accepted** a deflated package through zip.js's bundled pure-JS inflater (zero `fetch` calls). So the earlier "WASM, blocked by CSP, fails closed" statement was wrong, and the real exposure was an unmeasured inflate path: the 16 KiB chunk measurements apply to the native stream only. Fix: when any entry is deflated, Stage A requires a working `new DecompressionStream('deflate-raw')` before zip.js runs; otherwise it throws `UnsupportedFile` ("This browser cannot safely unpack compressed workbook files ..."). The test covers both an absent and a throwing constructor, asserts zero SheetJS calls and zero `fetch` calls, and that the guard is restored afterwards. No WASM or fallback was added; CSP and network guard untouched. Not exercised in a real browser without `DecompressionStream` (none available here).
+
+### 9.5 Memory: not resolved, NOT ACCEPTED retained
+The exact unresolved issue: SheetJS (`XLSX.read`) allocates the whole workbook structure (all sheets and cells) before the Stage-B limits (50 sheets, 2,000,000 non-empty cells) are applied, so Stage B cannot prevent the allocation. Measured once: 2,000,000 numeric cells in an 18 MB XLSX needed +505 MiB over baseline in Node; Stage A permits up to 200 MiB of XML. No XLS parse-phase measurement exists. No small deterministic pre-SheetJS bound was found within the current architecture (it would need a second XML or BIFF cell counter, which was excluded). The Stage-A measurements in section 3 are not a memory guarantee for the import as a whole. Environment limitation unchanged: one Chromium version and Node on Linux; no multi-browser matrix was added.
+
+### 9.6 Verification of this pass
+Local, changed code only: `npx vitest run tests/io` (7 files): 171 passed of 174, the three missing being `tests/io/sheetjs.test.ts`, which again ended with the known SIGTERM worker exit (not counted as a pass, cause still unknown). `cfb.test.ts` 47 tests (32 original plus 15 new), `ooxml.test.ts` 70, `stageAFallthrough.test.ts` with the new `DecompressionStream` test. Real SheetJS-written BIFF8/BIFF5/PHE files were validated in a throwaway test (not committed). `npm run typecheck` pass, `npm run build` pass, network/CSP guard PASS. The full suite, Playwright, network/CSP e2e and dependency audit are left to the single CI run for the pushed commit (recorded below after it completes).
+
+### 9.7 Blockers after this pass
+1. SheetJS parse-phase memory for XLSX and XLS (9.5).
+2. BIFF is validated to sheet references only; worksheet substream contents are not interpreted.
+3. Memory and compatibility evidence from one browser/OS only; `DecompressionStream`-less browsers untested.
+4. Independent security review and explicit owner approval.
+(Directory ordering and free-sector checks, `sheetId` range and the `DecompressionStream` fallback are no longer blockers; cancellation wiring is out of scope because the app cancels by terminating the worker.)
