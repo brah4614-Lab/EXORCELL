@@ -2,7 +2,7 @@
 
 **Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro work and, in clearly separated sections, non-Kiro engineering assistance. It is not a planned-work checklist and must never contain invented actions or test results.
 
-**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K4 (`docs/KIRO-TASKS-2026-12-03.md`) use the same surface and remain **pending**: the owner has not run them yet.
+**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K3 have execution records below. K4 has no completed session record in this file and remains **pending**; do not infer execution from the existence of its branch.
 
 **Current state (2026-12-04):**
 - The repository is **public**; the owner changed its visibility.

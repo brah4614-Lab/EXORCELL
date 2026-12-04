@@ -52,7 +52,10 @@ inclusion: always
 | Before parsing, CSV | File size | 50 MB |
 | After parsing (SheetJS already ran; the model is discarded) | Sheets | 50 |
 | | Non-empty cells | 2,000,000 |
-| After parsing, CSV | Rows | 2,000,000 |
+| During CSV parsing | Rows | 250,000 |
+| | Columns per row | 256 |
+| | Non-empty or empty field cells | 2,000,000 |
+| | Maximum field length | 1 MiB |
 
 ### Formula limits: exceeding these marks only that cell `Unsupported` (import continues)
 

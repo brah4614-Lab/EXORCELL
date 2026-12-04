@@ -52,6 +52,10 @@ describe('Truncation Wraith: source comparison table (design.md)', () => {
     expect(r.totalMissing).toBe(1);
     expect(r.findings[0].evidence.missingKeys).toEqual([{ key: 'A', count: 1 }]);
   });
+  it('does not issue a confirmed key result when the source key column contains blanks', () => {
+    expect(() => cmp(['A', '', 'C'], ['A', 'B'], { scope: true })).toThrow(/blank values/);
+  });
+
   it('tail-cut must-hold cases', () => {
     expect(isTailCut(['A', 'B', 'C', 'D'], ['A', 'B'])).toBe(true);
     expect(isTailCut(['A', 'B', 'C', 'D'], ['B', 'A'])).toBe(false);
@@ -93,6 +97,11 @@ describe('Property 7: truncation comparison is exact and honest', () => {
 });
 
 describe('CSV parser', () => {
+  it('rejects excessive columns, oversized fields and row-count exhaustion', () => {
+    expect(() => parseCsv(Array.from({ length: 257 }, () => 'x').join(','))).toThrow(/256-column/);
+    expect(() => parseCsv('x'.repeat(1024 * 1024 + 1))).toThrow(/1 MiB field-size/);
+    expect(() => parseCsv(Array.from({ length: 250_001 }, () => 'x').join('\\n'))).toThrow(/250,000-row/);
+  });
   it('parses RFC 4180 quoting, CRLF and a BOM', () => {
     expect(parseCsv('﻿a,b\r\n"x,1","he said ""hi"""\n\n"multi\nline",2')).toEqual([
       ['a', 'b'], ['x,1', 'he said "hi"'], ['multi\nline', '2'],

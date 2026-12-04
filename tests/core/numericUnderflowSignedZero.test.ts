@@ -46,6 +46,10 @@ describe('signed underflowing formula literals', () => {
       '=-1E-320%',
       '=-(1E-320)',
       '=ROUND(--1E-320,330)',
+      '=-"1e-400"',
+      '=-"1E-320"',
+      '=--"1e-400"',
+      '=ROUND(-"1E-320",330)',
     ]) {
       expect(isPosZero(evaluate(formula)), formula).toBe(true);
     }
