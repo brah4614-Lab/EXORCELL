@@ -40,7 +40,7 @@ const outputs = [
 
 for (const file of outputs) {
   if (file.bytes.length === 0 || !startsWith(file.bytes, file.signature)) {
-    throw new Error(\`Generated replica \${file.name} is empty or has an invalid container signature.\`);
+    throw new Error('Generated replica ' + file.name + ' is empty or has an invalid container signature.');
   }
   writeFileSync(join(outputDirectory, file.name), file.bytes);
 }
@@ -55,4 +55,4 @@ const report = [
   { name: PHE_CSV_NAME, bytes: csvBytes.length, sha256: createHash('sha256').update(csvBytes).digest('hex') },
 ];
 
-process.stdout.write(\`\${JSON.stringify({ outputDirectory, files: report }, null, 2)}\\n\`);
+process.stdout.write(JSON.stringify({ outputDirectory, files: report }, null, 2) + '\\n');
