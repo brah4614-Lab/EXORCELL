@@ -1,6 +1,6 @@
 # Devpost submission package — EXORCELL (Kiroween 2026)
 
-> **DRAFT — NOT READY FOR SUBMISSION (2026-12-04).** Direct user-supplied XLSX/XLS import is temporarily disabled because the file-security acceptance gates are incomplete. Update every feature, security and testing claim below after those gates are closed. Do not submit this draft or use it as evidence of current user-file import support.
+> **DRAFT — NOT READY FOR SUBMISSION (2026-12-05).** Direct user-supplied XLSX/XLS import is temporarily disabled because the file-security acceptance gates are incomplete. Update every feature, security and testing claim below after those gates are closed. Do not submit this draft or use it as evidence of current user-file import support.
 
 Prepared for the project owner. **The owner completes and submits the Devpost form personally.**
 Every statement below can be checked against the repository. Paragraphs marked
@@ -22,7 +22,7 @@ results recorded in `docs/kiro-usage.md`.
 | Bonus categories | Only those the owner qualifies for (see the end of this file) |
 | Application URL | https://brah4614-lab.github.io/EXORCELL/ |
 | Repository | https://github.com/brah4614-Lab/EXORCELL |
-| Video | YouTube link after upload (public) |
+| Video | https://youtu.be/RH8ho4MUF5w (owner-supplied URL; confirm Public visibility and duration under 3 minutes before submission) |
 | Built with | kiro, typescript, react, vite, web-workers, sheetjs, zip.js, vitest, fast-check, playwright, github-actions, github-pages |
 | Testing access | Public static site, no login. Built-in illustrative replicas and analysis flows are available; direct user-file import is temporarily disabled pending security acceptance. Reconfirm any access-duration promise before submission. |
 
@@ -138,6 +138,8 @@ None. The project was created during the submission period. Third-party librarie
 
 ## YouTube upload
 
+- **Video URL (provided by owner):** https://youtu.be/RH8ho4MUF5w
+- **Verification status:** Upload reported by owner; public visibility, exact duration and private-window playback have not been independently verified here.
 - **Title:** EXORCELL: catching the spreadsheet errors that change conclusions (Kiroween 2026)
 - **Visibility:** Public
 - **Captions:** upload `EXORCELL-demo.en.srt` as English subtitles (the video also has burned-in captions).
@@ -164,7 +166,7 @@ None. The project was created during the submission period. Third-party librarie
 
 1. The repository is **public**, and the MIT license shows in the About panel.
 2. GitHub Pages is enabled, and the live URL opens and analyses a replica.
-3. The video is uploaded to YouTube as **Public**, and the link works in a private window.
+3. The video is **Public**, is **under 3 minutes**, opens in a private window, shows the working application, and contains no unlicensed third-party trademarks or copyrighted material.
 4. `docs/kiro-usage.md` contains an entry for every Kiro session actually run. Remove every **[ONLY IF RUN]** paragraph that did not happen.
 5. Category: Frankenstein. Bonus categories only where eligible:
    - Startup: needs founder status, LinkedIn and a startup website.
