@@ -25,7 +25,7 @@ const valid = buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.xml', data:
 async function outcome(bytes: Uint8Array): Promise<{ ok: boolean; err?: unknown; calls: number; seen: Uint8Array[] }> {
   const xl = spy();
   try {
-    await importWorkbook('f.xlsx', bytes, xl);
+    await importWorkbook('f.xlsx', bytes, xl, { trustedInAppReplica: true });
     return { ok: true, calls: xl.calls, seen: xl.seen };
   } catch (err) {
     return { ok: false, err, calls: xl.calls, seen: xl.seen };
@@ -45,7 +45,7 @@ describe('Stage A fails closed', () => {
     ctl.abort();
     await expect(stageA(valid, { signal: ctl.signal })).rejects.toSatisfy(isImportError);
     const xl = spy();
-    await expect(importWorkbook('f.xlsx', valid, xl, { signal: ctl.signal })).rejects.toSatisfy(isImportError);
+    await expect(importWorkbook('f.xlsx', valid, xl, { signal: ctl.signal, trustedInAppReplica: true })).rejects.toSatisfy(isImportError);
     expect(xl.calls).toBe(0);
   });
 

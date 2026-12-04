@@ -152,13 +152,13 @@ describe('import: non-finite SheetJS values are rejected, never coerced', () => 
     ['invalid date', { t: 'd', v: new Date(NaN) }],
   ] as const) {
     it(`rejects ${label} with ParseFailure`, async () => {
-      await expect(importWorkbook('a.xlsx', buildZip(minimalXlsxEntries()), sheetjs(cell))).rejects.toBeInstanceOf(ParseFailure);
+      await expect(importWorkbook('a.xlsx', buildZip(minimalXlsxEntries()), sheetjs(cell), { trustedInAppReplica: true })).rejects.toBeInstanceOf(ParseFailure);
     });
   }
 
   it('accepts ±MAX_VALUE unchanged', async () => {
     const xl: SheetJsLike = { read: () => ({ SheetNames: ['S'], Sheets: { S: { '!data': [[{ t: 'n', v: MAX }, { t: 'n', v: -MAX }]] } } }) };
-    const { model } = await importWorkbook('a.xlsx', buildZip(minimalXlsxEntries()), xl);
+    const { model } = await importWorkbook('a.xlsx', buildZip(minimalXlsxEntries()), xl, { trustedInAppReplica: true });
     expect(model.sheet('S')!.getCell(0, 0)!.value).toBe(MAX);
     expect(model.sheet('S')!.getCell(0, 1)!.value).toBe(-MAX);
   });
