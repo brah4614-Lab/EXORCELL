@@ -47,7 +47,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
     if (f.size > CSV_MAX_BYTES) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
     try {
       const bytes = await f.arrayBuffer();
-      setCsv({ name: f.name, bytes });
+      setCsv({ name: f.name, bytes: new Uint8Array(bytes) });
     } catch (e) {
       setFileError(e instanceof TypeError ? 'The source CSV must be valid UTF-8.' : 'The source CSV could not be read.');
     }
