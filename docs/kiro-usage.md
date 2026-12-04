@@ -388,3 +388,90 @@ outcome; Claude will review and integrate those branches without rewriting their
 - **Controlled CI-first validation exception:** the local full suite did not pass (see above), so the "full `npm test` must pass before commit" rule was waived for this commit on the owner's instruction. The cause of the SIGTERM is **unknown**; out-of-memory was not proven. The local full suite is NOT claimed to pass. **A full GitHub Actions run on the pushed K2 commit (unit/property tests, typecheck, build, network/CSP guard, Playwright E2E, dependency audit) is mandatory before any PR is opened; it is pending at the time of writing.**
 - **Commit SHA / push verification:** `157fbd7c2b3dcb8d84ba7e1d3ec9ae7b261109ac` (test + this entry; staged check `git diff --cached --check` exit 0, exactly two files staged). `git push -u origin kiro/k2-contrast` created the new remote branch (`* [new branch]`). No PR opened, `main` untouched. This line was added in a second, log-only commit.
 - **Unresolved issues / risks:** the `tests/io/sheetjs.test.ts` worker SIGTERM in this Codespace; CI result pending.
+
+### KIRO-20261204-K4 — K4: independent review of the numeric-boundary commit abe7611
+
+- **Date/time:** 2026-12-04, ~08:39–08:55 UTC (machine clock, `date -u`); Riyadh time not recorded.
+- **Environment:** Kiro CLI in GitHub Codespaces (machine ID `acp-client`); `kiro-cli --version` printed `kiro-cli 3.8.2`.
+- **Branch / base:** `kiro/k4-review-abe7611`, created from `origin/main` = `4ef17511dd56704fb6d68d1a256769b0b3739336` (tree clean; neither local nor remote K4 branch existed). PR #9 / the K3 branch were not used as base. `origin/kiro/k3-hooks-and-tasks` had moved to `fa99a76` during this session; not touched.
+- **Reviewed commit:** `abe76110047141cbda85729faba808d14276ab62`, parent `66a9a20c3bd91cfd871a13fa9a692ed5860af144` (complete diff read for all six files). Production code was not modified.
+- **Spec sources read:** `requirements.md` (Req. 1, 3, 14), `design.md` (Property 17 and numeric sections), `tech.md` (Evaluator semantics, Excel worksheet numeric domain, ROUND algorithm), `docs/spec-changelog.md` (D-01..D-04).
+- **Existing tests read:** `tests/core/numericBoundaries.test.ts`, `round.test.ts`, `roundOracle.ts`, `tests/io/importWorkbook.test.ts`, `stageAFallthrough.test.ts`.
+
+#### Review matrix
+
+Classifications use only: REQUIRED, PERMITTED, CONTRADICTED, NOT SPECIFIED / OWNER INTERPRETATION, NOT APPLICABLE. "Owner" = owner approval/decision needed.
+
+| # | Behavior change | Requirement | Exact specification text | Classification | Evidence and reasoning | Owner |
+|---|---|---|---|---|---|---|
+| A1 | SheetJS `t:'n'` NaN/±Infinity → `ParseFailure` (whole import stops) | Req 1.4; tech.md numeric domain | Req 1.4: "IF the file cannot be parsed THEN EXORCELL SHALL show a plain-language error and SHALL NOT show partial findings." tech.md: "`NaN` and `Infinity` are invalid inputs and give `#VALUE!`" | NOT SPECIFIED / OWNER INTERPRETATION | The tech.md sentence sits in the evaluator/ROUND domain paragraph and names a cell-level `#VALUE!` result, not a whole-file failure. Failing the import is compatible with Req 1.4 and prevents partial findings, but the spec does not say a non-finite cell makes the file "unparseable". `ParseFailure` is a typed import error with a plain message naming the cell address, and it is thrown before `new WorkbookModel`, so no model or finding exists. Real SheetJS delivery of NaN/Infinity was not tested (tests inject a fake SheetJS). Recorded as D-02. | Owner-approved (D-02): fail-closed project policy, not a claim that `ParseFailure` is mandated by Req 1 |
+| A2 | `t:'d'` invalid Date → `ParseFailure` | Req 1.4 | same as A1 | NOT SPECIFIED / OWNER INTERPRETATION | Same reasoning. Side observation, outside this commit: `cellDates:false` is passed to SheetJS, so `t:'d'` is not normally produced; a valid Date is stored as epoch milliseconds (`getTime()`), not an Excel serial. | Owner-approved with A1 |
+| B | `makeCell` throws `RangeError` on non-finite number | Req 14.3 principle; tech.md rule 6 | tech.md rule 6: "The app never shows a number it could not actually compute." | PERMITTED | Deliberate internal invariant, not the public error contract. The only production caller creating cells from external data is `importWorkbook`, whose `toCellInput` throws `ParseFailure` first for `t:'n'` and `t:'d'`; other cell types cannot yield a number. If a RangeError did escape, `analyze.worker.ts` maps any non-import error to kind `internal-error` (not a raw leak). Residual: `fromCell` still maps a non-finite stored value to `#NUM!` while tech.md says non-finite inputs give `#VALUE!`; unreachable after the invariant, so only dead-code inconsistency. | No |
+| C | Numeric literal beyond binary64 (`1E+400`) → unsupported | tech.md Unsupported list | tech.md: "an unknown function, array formula, defined name, external link, cycle, or formula over formula limits yields a typed `Unsupported(reason)`" | NOT SPECIFIED / OWNER INTERPRETATION | An out-of-range literal is not in the list. The choice is consistent with Req 14 "SHALL NOT display an `Unsupported` result as a number" and the no-guessing principle. Observed: `parseFormula('1+1E+400+2')` and `makeCell` report `["parse-error:number-out-of-range"]`; the tokenizer returns at the bad token, so the whole formula is unsupported, not just the literal. `1.7976931348623157E+308` is preserved exactly (existing test). Underflow is treated differently: `1E-400` parses to +0 (no unsupported), consistent with canonicalisation but asymmetric with overflow. Recorded as D-02. | Owner-approved: conservative project interpretation, not a normative requirement |
+| D1 | Ordinary numeric text `"3"` | tech.md Text | "in arithmetic, numeric text (e.g. `"3"`) is converted to a number" | REQUIRED | Unchanged by the commit; covered by existing evaluator and semantics tests. | No |
+| D2 | `"1e400"`, `"-1e400"` → `#VALUE!` | tech.md Text; numeric domain | "any other text gives `#VALUE!`"; "a mathematically rounded result outside the maximum finite range gives `#NUM!`" | NOT SPECIFIED / OWNER INTERPRETATION | The text is syntactically numeric, so "any other text" does not clearly cover it, and the `#NUM!` sentence is about rounded results. The changelog (D-03) itself says "The spec does not say"; D-03 is an owner interpretation, not a normative requirement. D-03's claim that Excel's VALUE does the same was not verified in this session. Not an infinity, not clamped: consistent with every rule that is stated. | Owner-approved (D-03) as an EXORCELL project interpretation; not independently proven to match Microsoft Excel |
+| D3 | Positive text underflow `"1e-400"` → +0 | numeric domain | Req 14: "canonicalize non-zero finite numeric values with `0 < abs(x) < 2.22507385850721E-308` to positive zero" | PERMITTED | `Number("1e-400")` is +0 and a subnormal text (`"1e-320"`) is canonicalised to +0; both satisfy the wording. Covered (positive only) by existing test. | No |
+| D4 | Negative text underflow `"-1e-400"` | numeric domain; D-03 | Req 14: "EXORCELL SHALL preserve the IEEE negative-zero sign when present; negative zero is distinct from subnormal underflow." D-03: "Text that underflows (`"1e-400"`) becomes +0 like any subnormal." | NOT SPECIFIED / OWNER INTERPRETATION; owner rule (D-03/D-04 rule A): non-zero text underflow is +0 regardless of sign. Implementation MISMATCH 1 | The implementation returns exact -0 (JS `Number("-1e-400")` is -0 and `canonicalNumber` keeps -0). The normative text has no rule for text. The only underflow-to-zero rule that is explicit (ROUND, tech.md Step 7) says binary64 conversion underflow "differs from exact signed zero" and returns positive 0 regardless of sign; D-03 says +0. | Resolved by owner rule; production fix needed separately |
+| D5 | `"NaN"`, `"Infinity"` → `#VALUE!` | tech.md Text | "any other text gives `#VALUE!`" | REQUIRED | Rejected by the `NUMERIC_TEXT` pattern before conversion (existing test). | No |
+| F1 | ROUND non-finite `x` or `n` → `#VALUE!` | tech.md numeric domain; Req 14.6 | "`NaN` and `Infinity` are invalid inputs and give `#VALUE!`" | REQUIRED | Existing `numericBoundaries.test.ts` (6 argument pairs) and `round.test.ts`. Input errors (`#VALUE!`) are separate from mathematical overflow (`#NUM!`). | No |
+| F2 | ROUND/arithmetic overflow → `#NUM!`, ±MAX_VALUE unchanged | Req 14.6; tech.md | "The result is `#NUM!` if `Number(numStr)` is not finite." "Returning `x` unchanged on any overflow condition is not permitted." | REQUIRED | Existing tests: `ROUND(MAX,-308)`, `ROUND(1.7E+308,-308)`, `num()`, arithmetic overflow cells B1–B7, B15. | No |
+| G | Req 3 (workbook view) | Req 3.1–3.4 | Req 3.1: "WHEN analysis completes THEN EXORCELL SHALL render the selected sheet in a scrollable grid showing values and, on selection, the cell's formula." | NOT APPLICABLE | Req 3 governs the grid/UI (display, highlighting, scrolling, virtualisation) and contains no numeric-boundary criterion. The only indirect link: Req 14.3's no-Unsupported-as-number rule affects what the grid may display. | No |
+| H | Stage-A tests (`stageAFallthrough.test.ts`) | Req 1.2, 1.3, 1.6 | Req 1.6: "THE "before parsing" file limits SHALL be checked before SheetJS is called." | PERMITTED (test-only addition; no production change in the commit for Stage A) | See the Stage-A assessment below. | No |
+
+#### Req 1 / Stage-A assessment (separate from numeric boundaries)
+
+- **What `stageAFallthrough.test.ts` proves:** for one small valid package: the valid baseline reaches SheetJS once with exactly the validated bytes; a pre-aborted signal gives a typed import error with 0 SheetJS calls; empty, signature-only and tiny inputs give typed errors; 16 bytes appended after the end-of-central-directory record are rejected; a set of truncated prefixes are each rejected with a typed error and 0 SheetJS calls; 400 fast-check runs of 1–4 random byte XOR edits each end either in a typed import error with 0 SheetJS calls, or in a pass with exactly 1 call.
+- **What it does not prove:** the test title says "every truncation" but the loop steps by `floor(length/97)` bytes, so only about 98 prefix lengths are checked, not every length. The fuzz mutates one small fixture, uses uniform random positions, and accepts "clean pass" without checking that the accepted bytes are semantically valid. It does not exercise structure-aware mutations, large or highly compressed archives, memory bounds, ZIP64, or CFB/XLS input. The specific attack classes of Req 1.6 are covered by other tests (`tests/io/guards.test.ts`, Property 15 in `importWorkbook.test.ts`), not by this file. 400 random mutations are a regression check, not evidence of complete adversarial coverage.
+
+#### Owner decisions (recorded after the first review pass)
+
+- **D-02 approved:** non-finite SheetJS numbers and invalid dates reject the import via `ParseFailure`; no partial workbook or findings. A fail-closed project policy, not a claim that Req 1 mandates that exception type.
+- **D-03 approved as an EXORCELL project interpretation:** finite numeric text converts; numeric text that converts to Infinity (`"1e400"`) gives `#VALUE!`; `"NaN"`/`"Infinity"` give `#VALUE!`; any non-zero numeric text below the worksheet minimum becomes +0 regardless of sign; exact text `"-0"` preserves -0. Not claimed to match Microsoft Excel in every edge case.
+- **D-04 rule A:** any non-zero value with `0 < abs(x) < 2.22507385850721e-308` becomes +0 regardless of sign (imported values, numeric text, negative subnormal formula literals, non-zero computed results, non-zero decimal ROUND results converting to zero or a subnormal). **Rule B:** exact IEEE -0 is preserved where the result is exactly -0 (value -0, text `"-0"`, `ROUND(-0.1,0)`, an operation whose IEEE result is exactly -0).
+- **Out-of-range literal** `1E+400` stays Unsupported (`parse-error:number-out-of-range`): owner-approved conservative interpretation, not a normative requirement.
+- The earlier instruction to accept -0 for `=ROUND(-1E-320,330)` is superseded.
+
+#### Sign investigation (Object.is) and findings
+
+New file `tests/core/numericBoundaries.kiro.test.ts` (14 tests: 11 pass, 3 `it.fails` documenting mismatches). Every sign assertion uses `Object.is`; expectations follow rules A and B above.
+
+| Case | Rule | Observed |
+|---|---|---|
+| exact `-0` stored (makeCell, import, `=A3`, `=A3*1`) | B | -0, matches |
+| exact text `"-0"`, `" -0.0 "` | B | -0, matches |
+| `excelRound(-0.1,0)`, `excelRound(-0,2)`, formula `=ROUND(-0.1,0)` | B | -0, matches |
+| negative non-zero stored/imported subnormals (-5e-324, -1e-320, -MIN_NORMAL_F64), `=A4` | A | +0, matches |
+| computed negative subnormal `=A1*A2` (-1e-200 × 1e-120) | A | +0, matches |
+| `toNumber("-1e-320")`, `toNumber("-5e-324")`, `toNumber("1e-400")` | A | +0, matches |
+| direct `excelRound(-1e-320,330)`, `excelRound(-5e-324,324)` | A | +0, matches |
+| literals `=1E-320`/`=1E-400` (positive) | A | +0, matches |
+| existing B14 `=-A7*A7` (exact IEEE -0 after underflow past subnormals) | B (existing test; the product is exactly -0 in IEEE) | -0, matches |
+| **MISMATCH 1:** `toNumber("-1e-400")` | A (D-03) | **-0**, expected +0 |
+| **MISMATCH 2:** `=ROUND(-1E-320,330)` | A | **-0**, expected +0 |
+| **MISMATCH 3 (additional, found while applying rule A):** `=-1E-320`, `=-1E-400` | A | **-0**, expected +0 |
+
+- **Cause of 2 and 3:** the literal is canonicalised to +0 first, then unary minus gives an exact -0, and ROUND preserves it. At function level `excelRound(-1e-320,330)` is +0. Cause of 1: `Number("-1e-400")` is -0 and `canonicalNumber` keeps an exact -0.
+- **Reproductions:** `Object.is(toNumber('-1e-400'), -0)`; evaluator on `=ROUND(-1E-320,330)`, `=-1E-320`, `=-1E-400` → `Object.is(result, -0)`.
+- All three are pinned with `it.fails` (they pass while the defect exists and fail once it is fixed). They are review findings; production code was not changed in K4 and each fix needs a separate, independently reviewed change tested against the approved domain. Values equal 0 and display as "0", so no detector finding is affected (not tested exhaustively).
+- The first-pass "pinned current behaviour" test (-0 for `"-1e-400"`) was removed as superseded.
+
+#### Coverage map (no duplication added)
+
+- Overflow, ±MAX_VALUE, `num`, `fromCell`, text beyond range, literal beyond range, non-finite import, invalid date, ROUND invalid inputs/overflow: `numericBoundaries.test.ts`.
+- ROUND required cases, counterexamples, signed zero, Property 17 against the independent oracle (all finite doubles, n in [-400, 400], exponent boundaries, 15-digit ties): `round.test.ts` with `roundOracle.ts`. The oracle file states and shows no `toPrecision`/`toExponential`; production `round.ts` reads the coefficient from the `toPrecision` string (a documented D-01 deviation from tech.md Steps 3–4, which would overflow near MAX_VALUE).
+- Gaps filled by the new file: negative subnormal through `makeCell` and `importWorkbook`; exact -0 through import; exact text `"-0"`; negative text subnormal and underflow; formula-level negative subnormal results; literal sign behaviour; the formula form of the required ROUND case. Two small checks overlap `round.test.ts` on purpose (direct `excelRound(-1e-320,330)` and `excelRound(-0.1,0)`) to show the sign causes side by side.
+
+#### Commands and results
+
+- **First pass (before owner decisions):** focused vitest exit 0 (78 passed | 2 expected fail); `npm run build` exit 0; `check-network-csp.sh` exit 0; `npm test` exit 1 (19 of 20 files, 394 passed | 2 expected fail, 1 unhandled error: `Worker exited unexpectedly with signal SIGTERM during started state while running test file …/tests/io/sheetjs.test.ts`; cause unknown).
+- **After owner decisions:** `npx vitest run tests/core/numericBoundaries.kiro.test.ts tests/core/numericBoundaries.test.ts tests/core/round.test.ts tests/io/importWorkbook.test.ts tests/io/stageAFallthrough.test.ts --reporter=verbose`: exit 0, 5 files, 81 passed | 3 expected fail (84).
+- Final state (08:51 UTC): `npm run build` exit 0; `bash scripts/kiro-hooks/check-network-csp.sh` on that fresh build exit 0 (PASS, production CSP checks included); `git diff --check` exit 0.
+- Commit SHA, push verification and CI result: see the follow-up line below (added after they occur).
+- **Owner-authorized K4-only CI-first exception:** the local `npm test` failure above is not a pass and was not rerun. Full GitHub Actions CI on the pushed commit remains mandatory.
+- **Hooks:** no hook execution was observed.
+
+#### Verdict and remaining decisions
+
+- No evidence that `abe7611` breaks a REQUIRED rule: overflow, ±MAX_VALUE, non-finite ROUND inputs, subnormal-to-+0 for stored values and ROUND function inputs, and exact -0 preservation behave as specified.
+- Against the owner-approved rule A, three negative-underflow paths still produce -0 (MISMATCH 1–3). Separate production fixes are required.
+- Stage-A coverage limit: the title "every truncation" overstates the loop, which steps by `floor(length/97)` and samples about 98 prefix lengths rather than every length (see the Stage-A assessment). The existing file was not modified.
