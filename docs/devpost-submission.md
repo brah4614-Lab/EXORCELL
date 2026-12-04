@@ -114,7 +114,7 @@ The bullets follow the write-up topics in the official rules. State only what is
 
 - PR #13 integrated the K5 safeguards and CSV/preview/evaluator fixes into `main` (`28ffcc5`). Direct XLSX/XLS imports remain intentionally disabled.
 - Synthetic planted-bug benchmark (200 workbooks, 290 planted bugs): 100% precision and recall for all three detectors on the counted expectations, and 0 findings on 50 clean workbooks. Counts are per detector: a shortened total in a totals row is expected from both Range Ghost and Imposter Cell. Ten Imposter expectations that no longer met the majority rule after planting are excluded and reported, not counted as passes. It is clearly labelled synthetic, with its method published.
-- A 300,020-cell sheet is modelled and analysed in about one second (Node).
+- A 300,020-cell sheet was modelled in 335 ms and analyzed by the three detectors in 246 ms on a Node v24.22.3 CI runner (2026-12-05); this is not a browser measurement.
 - Green CI with real-browser tests of every user flow and network silence.
 
 ## What we learned

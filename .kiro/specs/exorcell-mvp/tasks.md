@@ -122,10 +122,10 @@ Rules for this plan:
 
 ### Day 3 milestone — benchmark, Thursday Dec 3
 
-- [ ] 18. Benchmark for the three shipped detectors
+- [x] 18. Benchmark for the three shipped detectors
   - [x] 18.1 Seeded generator with ground truth for detectors 1–3
   - [x] 18.2 `bench/run.ts` → `docs/benchmark-results.md` (per-detector TP/FP/FN, precision, recall, seed, version)
-  - [ ] 18.3 Fix weaknesses the benchmark reveals; re-run
+  - [x] 18.3 Re-run after remediation; CI seed-20261203 benchmark on 2026-12-05 produced 0 misses and did not reveal new eligible false positives (PR #14 CI run 47449686722).
   - _Requirements: 10.1–10.3, 10.5_
 ## Day 4 — Friday, Dec 4: final validation, documentation and owner-gated release decisions
 
@@ -144,7 +144,7 @@ Rules for this plan:
 - [x] 23. README: one-line differentiator first; problem; how to run; supported subset and limits; benchmark table labeled "synthetic planted-bug benchmark" (three shipped detectors only); replica framing with references from `docs/sources.md`; privacy statement and CSP; license; explicitly state XLSX availability only if the Dec 2 gate passed (updated K5 evidence and current CSV limits; direct XLSX/XLS import disclosed as disabled)
 - [x] 24. Maintain `docs/kiro-usage.md` for **every Kiro work session**; prepare Devpost "How we used Kiro" from actual evidence (specs, Correctness/PBT, steering, hooks, concrete before/after examples, review corrections and task-level implementation sessions). Never invent prompts, tool actions, tests or results. (K1–K3 have execution records; K4 remains explicitly pending; K3 hook outcomes are qualified as indirect/unconfirmed.)
 - [ ] 25. Create a demo video under 3 minutes (do not publish/upload without owner's explicit approval; no copyrighted music): hook (≤ 20 s); validated replica flows; benchmark numbers; network panel showing zero requests; Kiro workflow glimpse; accurately disclose any disabled file format
-- [ ] 26. Final checks: source repository content, visible MIT license, `.kiro/` at root, validated app build, all required tests green, benchmark file current. Any repository visibility change or public app URL requires owner's explicit approval; do not perform either as part of this task.
+- [x] 26. Final checks: source repository content, visible MIT license, `.kiro/` at root, validated app build, tests green, benchmark file current. Verified on PR #14 candidate by CI run 47449686722: 24 files / 530 tests, build, CSP, 13 E2E tests, npm audit 0 vulnerabilities, and attached synthetic-detector-benchmark artifact 15902500630. Public repo and Pages remain owner-authorized.
 - [x] 27. Devpost submission — owner reports submitting on 2026-12-05 at 00:58 Riyadh, two minutes before the official 01:00 close. This is an owner-reported status, not a claim that this repository independently read the Devpost submission record.
 
 
@@ -152,5 +152,5 @@ Rules for this plan:
 
 - Devpost status: owner reports submitted at 00:58 Riyadh; original submission content/video was not altered by post-submission project updates.
 - PR #13 merged to `main` as `28ffcc5`; exact-main CI, Pages deployment and live-site smoke test passed (runs 47448777541, 47448777601, 47448876755).
-- Verified completions are checked above. Items intentionally left open include the XLSX/XLS security gate (5.1/5.2/5.5/5.6), drop-zone/import-dependent flows (10, 12.1), the offline replica export helper (11.1), the Range Ghost one-pass index benchmark (6.0), benchmark rerun/follow-up (18.3), and final evidence closure (25/26). K4 remains unexecuted.
+- Verified completions are checked above. Items intentionally left open include the XLSX/XLS security gate (5.1/5.2/5.5/5.6), drop-zone/import-dependent flows (10, 12.1), the offline replica export helper (11.1), the Range Ghost one-pass index benchmark (6.0), the demo-video duration/content audit (25), and K4.
 - Do not enable user-file XLSX or XLS import: SheetJS parse-phase memory, BIFF worksheet validation, cross-browser evidence and independent review remain release blockers.
