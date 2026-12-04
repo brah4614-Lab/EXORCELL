@@ -110,3 +110,78 @@ Do not re-enable user-file import until all relevant criteria pass:
 - **No merge or deployment occurred as part of this PR at the time recorded.** The owner-gated Devpost submission, video upload and repository visibility were not changed.
 
 The import pause is a temporary release safeguard. Re-enabling XLSX/XLS requires the independent acceptance items in section 6, a reviewed implementation and fresh CI on the exact integration commit.
+
+
+## 9. Final integrated state — post-PR #11
+
+**Verification timestamp:** 2026-12-04, 10:25 UTC  
+**Current `main`:** `2c181641c3580fed8175561a1367baf3771064bb`
+
+### 9.1 Security mitigation integrated
+
+- PR [#11](https://github.com/brah4614-Lab/EXORCELL/pull/11) was merged on 2026-12-04 at 10:19:23 UTC.
+- Merge commit: `2c181641c3580fed8175561a1367baf3771064bb`.
+- `USER_FILE_IMPORT_ENABLED` is explicitly `false`.
+- The import API rejects untrusted XLSX/XLS requests before inspecting their bytes or invoking SheetJS.
+- The file picker and drag/drop entry points are removed from the public UI.
+- Generated in-browser replicas remain available through the explicit internal-only import path.
+- README, dependency record and Devpost draft now state that user-file import is disabled and that the submission package is not ready.
+- The public site remains an illustrative-replica demo; it is not currently a general-purpose user-workbook auditor.
+
+### 9.2 Post-merge verification on the exact current main SHA
+
+GitHub Actions CI run [47315477665](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47315477665) passed on `2c181641c3580fed8175561a1367baf3771064bb`:
+- TypeScript: success.
+- Unit/property tests: 20/20 files, 397/397 tests passed.
+- Production build: success.
+- Network/CSP guard: success.
+- Playwright E2E: 10/10 passed.
+- Dependency audit: 0 vulnerabilities.
+
+GitHub Pages deployment [47314819240](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47314819240) succeeded on the same SHA.
+
+Live-site check [47314927840](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47314927840) also succeeded on the same SHA.
+
+These results validate the mitigated public demo. They do not validate user-file import, because that path is intentionally disabled.
+
+### 9.3 Current task-plan status
+
+At this SHA, `tasks.md` records 31 checked task/subtask entries and 41 unchecked entries.
+
+The principal import blockers remain open:
+- **5.1:** document/container identification has basic checks, but OOXML package-root and workbook relationships are not semantically validated.
+- **5.2:** Stage-A has substantial structural ZIP checks, sequential bounded inflation, CRC verification and adversarial fixtures, but the security-acceptance evidence remains incomplete for mid-entry cancellation, worst-case memory bounds and initial-load asset auditing. The sampled truncation loop must not be described as exhaustive.
+- **5.5–5.6:** the broader import/model acceptance and production-configuration non-mutation criteria have not been formally closed in the task plan.
+
+The CFB/BIFF recognizer remains preliminary. Do not enable XLS merely because the ZIP/XLSX gate is later accepted.
+
+Other outstanding task areas include the findings-ID invariant, real-worker integration evidence, evaluator calibration at the specified 99% threshold, Range Ghost impact numbers, CSV limit/sequence coverage, PHE replica acceptance, benchmark follow-up, UI/export completion and final clean-build/release checks.
+
+Tasks 22–27 remain unchecked. This audit does not authorize a Devpost submission, public video upload or repository visibility change.
+
+### 9.4 Official submission deadline discrepancy
+
+The internal task plan says **18:00 Riyadh on 4 December 2026**. The official Kiroween rules instead state **4 December 2026 at 2:00 PM Pacific Standard Time**.
+
+The official deadline converts to **5 December 2026 at 01:00 Riyadh time (UTC+3)**. Source: https://kiroween.devpost.com/rules
+
+Use the official rules as the deadline authority; update the internal date in a separately reviewed documentation change. No submission has been made or authorized by this audit.
+
+### 9.5 Next work package — K5: XLSX/XLS security acceptance
+
+K5 should be a dedicated security-acceptance workstream, not a general feature sprint. Keep `USER_FILE_IMPORT_ENABLED=false` throughout K5.
+
+Recommended order:
+
+1. **OOXML semantic validation:** validate the package-root `_rels/.rels` OfficeDocument relationship, its target, workbook relationship IDs and worksheet targets; reject missing, external, duplicated, traversing or mismatched targets. Add malformed and adversarial relationship fixtures.
+2. **Mid-entry cancellation:** make cancellation observable during a single large decompression stream, stop the inflater promptly, return a typed import cancellation and prove SheetJS is never called.
+3. **Worst-case resource evidence:** define and measure peak memory for the documented compressed and decompressed limits, including manifest retention and inflater buffers. Record method, environment and observed peak; do not infer a memory bound from the byte counters alone.
+4. **Initial-load network audit:** capture production requests from navigation start through worker-ready, and prove no external worker or WASM asset is fetched. Preserve the existing post-ready network-silence checks.
+5. **Adversarial test accuracy:** either test every truncation offset for the bounded fixture or rename the sampled test accurately; add deterministic coverage for the omitted attack surfaces without claiming the 400-run mutation check is a proof.
+6. **Separate CFB/BIFF acceptance:** build adversarial legacy-XLS fixtures and verify FAT/DIFAT, directory, mini-stream, chain bounds/cycles, BOF and parser handoff. Keep XLS disabled if this is not independently complete.
+7. **End-to-end gate:** prove that no user-supplied bytes reach SheetJS before every relevant gate passes; run the full CI and browser suite on the exact candidate commit.
+8. **Controlled re-enable:** only after independent review and owner approval, enable each accepted format explicitly. XLSX acceptance must not implicitly enable XLS.
+
+K5 completion means an evidence-backed security decision. A green CI run alone is not sufficient. The public demo may remain available with built-in replicas while user-file imports stay disabled.
+
+**Current release decision:** NOT READY for user-file import and NOT READY for Devpost submission. The mitigation is integrated, deployed and verified; the remaining security gates and owner-gated submission actions are still open.
