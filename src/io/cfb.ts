@@ -3,8 +3,10 @@
 // and is claimed once), a directory tree reachable from the root without cycles or shared
 // nodes, exactly one Workbook/Book stream (no case-variant or nested duplicate that SheetJS's
 // lenient name lookup could pick instead), chains for EVERY stream, mini stream, mini FAT and
-// overlapping each other (and sibling trees obeying MS-CFB colour/order rules, unclaimed FAT slots free); finally a BIFF BOF + framed globals substream with validated BoundSheet references (biff.ts).
-// overlapping each other; finally a BIFF BOF + framed globals substream (biff.ts).
+// directory that are in bounds, acyclic, exactly as long as their declared size, and never
+// overlapping each other; sibling trees that obey the MS-CFB colour and name-order rules with every
+// unclaimed FAT slot free; finally a BIFF BOF + framed globals substream whose BoundSheet references
+// are validated (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
 import { InvalidArchive, UnsupportedFile } from './limits.ts';
