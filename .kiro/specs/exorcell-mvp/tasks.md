@@ -2,9 +2,9 @@
 
 **Approved baseline:** r2.7 (owner approval recorded 2026-12-01); see `docs/spec-changelog.md` and `docs/STATUS-2026-12-01.md`.
 
-Target: submission-ready by **Dec 4, 2026, 18:00 Riyadh time** (official deadline Dec 4, 2:00 PM PT = Dec 5, 01:00 Riyadh).
+**Historical internal target:** Dec 4, 2026, 18:00 Riyadh. **Official close:** Dec 5, 2026, 01:00 Riyadh (Dec 4, 2:00 PM Pacific). The owner reports submitting the Devpost entry at 00:58 Riyadh on Dec 5; this is owner-reported, not an independently retrieved Devpost audit record.
 
-**Four-day execution window (Riyadh):** Dec 1–4, 2026. Day 1 foundations and ZIP guard implementation; Day 2 closes the hard XLSX security gate by 23:59; Day 3 evaluator, truncation, replicas and benchmark; Day 4 clean build/tests, documentation and preparation for owner-gated release. Internal target remains Dec 4, 18:00; official close remains Dec 5, 01:00.
+**Four-day execution window (Riyadh):** Dec 1–4, 2026. Day 1 foundations and ZIP guard implementation; Day 2 closes the hard XLSX security gate by 23:59; Day 3 evaluator, truncation, replicas and benchmark; Day 4 clean build/tests, documentation and preparation for owner-gated release. The internal target was a planning milestone, not the official close. The owner reports submission at 00:58 Riyadh on Dec 5, before the 01:00 official close.
 
 Rules for this plan:
 - Property tests are written **with** each module, never postponed to the end; `fast-check` is dev-only and never enters the production bundle.
@@ -17,7 +17,7 @@ Rules for this plan:
 
 ## Day 1 — Tuesday, Dec 1: scaffold, core foundations and XLSX gate implementation
 
-- [ ] 1. Scaffold the project
+- [x] 1. Scaffold the project
   - Vite **8.4.0** (pin the exact patch version; record it in `docs/dependencies.md`; inspect the generated runtime for `?worker&inline` on that version before committing to the CSP); React + TypeScript strict; Vitest **5.1.2**; `fast-check` as a **dev-only** property-testing dependency; Playwright
   - SheetJS from the official CDN tarball, **pinned to an exact version**; ZIP validation candidate `@zip.js/zip.js@2.25.1` (BSD-3-Clause), subject to the strict integration and adversarial acceptance gates in `tech.md`; commit `package-lock.json`
   - `LICENSE` (MIT), `README.md` stub, `docs/dependencies.md` (version + license per **runtime** dependency; record dev-only test tools separately; Vite **8.4.0** version listed), `docs/sources.md`, `docs/spec-changelog.md`; `docs/kiro-usage.md` is pre-created as the mandatory session log
@@ -49,7 +49,7 @@ Rules for this plan:
   - [ ] 5.6 Property 10 (non-mutation through every public path, also in the production build configuration)
   - _Requirements: 1.1–1.6, 9.2_
 - [ ] 6. Range Ghost detector
-  - [ ] 6.0 Build reusable per-sheet data-block and aggregate indexes in one pass; avoid full-sheet rescan per aggregate candidate; add dense-formula benchmark.
+  - [ ] 6.0 Build reusable per-sheet data-block and aggregate indexes in one pass; avoid full-sheet rescan per aggregate candidate; add dense-formula benchmark. (No new one-pass-index/dense-detector benchmark evidence was produced in this remediation.)
   - [x] 6.1 Data-block walk (numeric constants **and** numeric formulas; stop at overlapping aggregates), sibling check across the row/column per Requirement 4.3, suggested range, evidence
   - [x] 6.2 Unit tests on hand-built models
   - [x] 6.3 Properties 3, 4 and 5
@@ -64,12 +64,12 @@ Rules for this plan:
   - [x] 7.1b Formula-density check (≥ 2/3 formulas) before a sequence counts as a run; hard-coded rule uses nearest formula neighbours within 2 cells
   - [x] 7.2 Unit tests, Property 6 and Property 6b (sparse formulas raise no imposters)
   - _Requirements: 5.1–5.7_
-- [ ] 8. Findings layer
-  - [ ] 8.1 Types, SHA-256 (16 hex) IDs, sorting
+- [x] 8. Findings layer
+  - [x] 8.1 Types, SHA-256 (16 hex) IDs, sorting (independent hash/format/determinism regression test added in PR #13)
   - [x] 8.2 Property 11 (determinism)
   - _Requirements: 8.1, 8.2, 8.5_
-- [ ] 9. Worker and client
-  - [ ] 9.1 `analyze.worker.ts`, imported with `?worker&inline`, self-contained (no dynamic import); answers `init` with `ready` echoing the `workerId`; `requestId` on every other message; progress between batches; distinguishes protocol `{ kind: 'error' }` (typed result) from browser `Worker error` event (crash)
+- [x] 9. Worker and client
+  - [x] 9.1 `analyze.worker.ts`, imported with `?worker&inline`, self-contained (no dynamic import); answers `init` with `ready` echoing the `workerId`; `requestId` on every other message; progress between batches; distinguishes protocol `{ kind: 'error' }` (typed result) from browser `Worker error` event (crash)
   - [x] 9.2 `worker/client.ts` (`WorkerClient`): **receives worker constructor as a parameter** (`new WorkerClient(WorkerCtor)` — do not hard-code the import); state machine `starting → ready → busy → ready`, `restarting`, `failed`; new `workerId` per instance; ignore foreign `ready`; cancel = terminate + call the constructor again (fresh Blob URL, never reused) + wait for `ready` with 10 s timeout; **post-ready crash** (`error`/`messageerror` after `ready`) = same terminate + restart path + 10 s timeout + one retry + `failed` on second failure, with visible error reason and user-controlled Retry (no automatic replay of interrupted analysis); protocol `{ kind: 'error' }` message = transition `busy → ready` only (no restart); `error`/`messageerror` listeners attached for the full lifetime of every worker instance; stale-result dropping by both `workerId` and `requestId`
   - [x] 9.3 Properties 13 (no network, unit level) and 16 (worker lifecycle, using a fake worker constructor that can: answer with wrong `workerId`, time out before `ready`, crash before `ready`, crash after `ready` while busy, return stale `requestId`, fail on restart)
   - _Requirements: 2.1, 9.2, 13.1, 13.3–13.7_
@@ -78,12 +78,12 @@ Rules for this plan:
   - [ ] 10.2 Click a finding → scroll and outline its cells
   - _Requirements: 2.3, 3.1–3.4, 8.1–8.3, 13.3_
 - [ ] 11. Reinhart–Rogoff-style replica
-  - [ ] 11.1 `src/demo/replicas.ts` `buildRRReplica()`; "Load replica" button that generates it in memory; download button; `scripts/makeReplicas.ts` uses the same function
-  - [ ] 11.2 Replica test: Range Ghost `HIGH`, suggested range rows 30–49
+  - [ ] 11.1 `src/demo/replicas.ts` `buildRRReplica()`; "Load replica" button that generates it in memory; download button; `scripts/makeReplicas.ts` uses the same function (the in-browser generator, button and download work; the separate `scripts/makeReplicas.ts` helper is absent, so this subtask remains open)
+  - [x] 11.2 Replica test: Range Ghost `HIGH`, suggested range rows 30–49
   - _Requirements: 11.1, 11.3–11.5_
 - [ ] 12. Network-silence browser test
   - [ ] 12.1 Playwright against `vite preview`, one test per flow, each starting from "ready" and failing on any request: (a) user file import + analysis; (b) each replica; (c) source CSV comparison; (d) fix preview; (e) JSON/Markdown export and replica download; (f) start a long analysis, cancel, analyze again; (g) simulate worker start-up failure via `page.addInitScript(() => { const orig = URL.createObjectURL; let n = 0; URL.createObjectURL = function(...a) { if (n++ === 0) throw new Error('simulated'); return orig.apply(this, a); }; })` before `page.goto` — verify: the app shows the failure reason and a Retry button; clicking Retry produces a working worker; the blocked fallback creates no network request; zero network requests throughout.
-  - [ ] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`); assert zero CSP violations and no runtime inline style attributes/unapproved style blocks across flows.
+  - [x] 12.2 Assert the built `index.html` contains the CSP with `connect-src 'none'` and `worker-src blob:` (and does NOT contain `data:` or `'unsafe-inline'` in `worker-src`); assert zero CSP violations and no runtime inline style attributes/unapproved style blocks across flows.
   - Re-run 12.1 after tasks 15, 17 and 20, since those add source comparison, fix preview and export flows
   - _Requirements: 2.1, 2.2, 2.5, 13.5, 13.6, 13.7_
 
@@ -97,52 +97,60 @@ Rules for this plan:
 
 ## Day 3 — Thursday, Dec 3: evaluator, truncation, previews and measured accuracy
 
-- [ ] 13. Evaluator
+- [x] 13. Evaluator
   - [x] 13.1 AST interpreter with the semantics table in `tech.md` (blanks, text, booleans, errors, cached values), memoized evaluated-path recompute, lazy `IF`, cycle detection, path-sensitive `Unsupported` propagation
-  - [ ] 13.2 Calibration against cached values; per-sheet agreement rate; "low confidence" label below 99%
+  - [x] 13.2 Calibration against cached values; per-sheet agreement rate; "low confidence" label below 99% (99% / 98% threshold boundary regression added in PR #13)
   - [x] 13.2b `IF` (lazy), `IFERROR` (Excel errors only), and `ROUND` using the **BigInt decimal coefficient algorithm** in `tech.md`: (1) normalise `x` to 15 sig digits using the ECMAScript `toPrecision` larger-coefficient tie rule; (2) extract M (15-digit BigInt integer) and E via the production decimal representation; (3) compute `shift = E + n`; (4) apply Cases A–D entirely in BigInt; (5) convert `k` to a Number by building the exact decimal string `numStr` from `k.toString()` and `n` (see Step 7 in tech.md) and calling `Number(numStr)` — **never** `Number(k) * Math.pow(10, -n)`, which underflows to 0 for large positive `n` such as 330; return `#NUM!` if `Number(numStr)` is not finite. All required test cases including all three counterexamples: `ROUND(1.2345678901234567E-300,309)=1.23456789E-300`; `ROUND(1.7E+308,-308)=#NUM!`; `ROUND(1E-320,330)=0`, `ROUND(1E-320,324)=0`, `ROUND(5E-324,324)=0`, `ROUND(-1E-320,330)=0` after Excel worksheet numeric canonicalization; `ROUND(2.22507385850721E-308,308)=0` because the non-zero decimal result `2E-308` converts to a binary64 subnormal and must flush to positive zero; and the 15-digit normalization tie cases `ROUND(1234567890123445,-1)=1234567890123450` and `ROUND(1000000000000005,-1)=1000000000000010`. Add `Object.is` assertions for `ROUND(-0,2) === -0`, `ROUND(+0,2) === +0`, `ROUND(-0.1,0) === -0`, and imported non-zero subnormals canonicalizing to `+0`.
   - [x] 13.3 Properties 8 (vs reference implementation), 14 (Unsupported propagates only on evaluated paths; include lazy-IF untaken-branch regressions) and 17 (IF / IFERROR / ROUND — using the independent oracle in design.md Property 17; oracle decodes binary64 into an exact rational and uses independent BigInt quotient/remainder normalization (no `toPrecision`/`toExponential`); it shares only the final `Number(decimalString)` conversion with production; generation covers all four Cases A–D, all three counterexample inputs, the Excel worksheet numeric domain, explicit subnormal-to-zero cases, signed-zero preservation cases (imported `-0`, `ROUND(-0,n)`, negative normal inputs rounding to `-0`, and subnormal inputs/results flushing to `+0`), boundary values around the minimum positive normal and values near MAX_VALUE with negative n)
   - _Requirements: 14.1–14.6_
-- [ ] 14. Range Ghost impact numbers (before/after) using the evaluator *(requires task 13 to be complete first)*
+- [x] 14. Range Ghost impact numbers (before/after) using the evaluator *(requires task 13 to be complete first)*
   - _Requirements: 4.2_
-- [ ] 15. Truncation Wraith
+- [x] 15. Truncation Wraith
   - [x] 15.1 Limit signal (`HIGH`, "possible truncation")
-  - [ ] 15.2 CSV parser with limits; multiset key comparison and the full table in design.md (`CONFIRMED` only with keys + same-scope confirmation; `HIGH` otherwise; `NOTE` for extras); inferred cause `tail-cut` (strict-prefix sequence match) / `limit-hit` / `unknown`, always labeled "inferred"; unit tests for the five must-hold sequence cases in design.md (reordered, middle removed, duplicates)
-  - [ ] 15.3 `SourceCompare.tsx`: sheet, `hasHeader` toggle, key column on each side, same-scope confirmation checkbox (unchecked by default)
+  - [x] 15.2 CSV parser with limits; multiset key comparison and the full table in design.md (`CONFIRMED` only with keys + same-scope confirmation; `HIGH` otherwise; `NOTE` for extras); inferred cause `tail-cut` (strict-prefix sequence match) / `limit-hit` / `unknown`, always labeled "inferred"; unit tests for the five must-hold sequence cases in design.md (reordered, middle removed, duplicates)
+  - [x] 15.3 `SourceCompare.tsx`: sheet, `hasHeader` toggle, key column on each side, same-scope confirmation checkbox (unchecked by default)
   - [x] 15.4 Property 7 (including the `[A, A, B]` vs `[A, B]` case)
   - _Requirements: 6.1–6.11_
-- [ ] 16. PHE-style replica
-  - [ ] 16.1 `buildPHEReplica()`: legacy XLS with data ending exactly at row 65,536 and a `TestId` key; CSV with more records. **The XLS rows (rows 2–65,536, in row order) must appear as the first records of the CSV in the same key-column order; additional CSV records follow after them so that the XLS key sequence is a strict prefix of the CSV key sequence** (required for `tail-cut` inference). **Measure actual generation time on a representative laptop before choosing a threading strategy.** If synchronous main-thread generation freezes the UI for an unacceptable duration, run generation inside the worker with a progress/completion message; otherwise a main-thread 'Generating replica…' spinner is acceptable. Do not state an unverified time range. In-browser button and download.
-  - [ ] 16.2 Replica test: `HIGH` without source; `HIGH` with source and keys but no scope confirmation; `CONFIRMED` with keys + scope confirmation, correct missing count, inferred cause `tail-cut` + `limit-hit`
+- [x] 16. PHE-style replica
+  - [x] 16.1 `buildPHEReplica()`: legacy XLS with data ending exactly at row 65,536 and a `TestId` key; CSV with more records. **The XLS rows (rows 2–65,536, in row order) must appear as the first records of the CSV in the same key-column order; additional CSV records follow after them so that the XLS key sequence is a strict prefix of the CSV key sequence** (required for `tail-cut` inference). **Measure actual generation time on a representative laptop before choosing a threading strategy.** If synchronous main-thread generation freezes the UI for an unacceptable duration, run generation inside the worker with a progress/completion message; otherwise a main-thread 'Generating replica…' spinner is acceptable. Do not state an unverified time range. In-browser button and download.
+  - [x] 16.2 Replica test: `HIGH` without source; `HIGH` with source and keys but no scope confirmation; `CONFIRMED` with keys + scope confirmation, correct missing count, inferred cause `tail-cut` + `limit-hit`
   - _Requirements: 11.2–11.4_
-- [x] 17. Fix preview
+- [x] 17. Fix preview (bounded 200-cell preview now exposes total count and truncation state)
   - [x] 17.1 Overlay model, apply suggested fix, before/after values, re-run detector
   - [x] 17.2 Property 12
   - _Requirements: 9.1–9.3_
 
 ### Day 3 milestone — benchmark, Thursday Dec 3
 
-- [ ] 18. Benchmark for the three shipped detectors
+- [x] 18. Benchmark for the three shipped detectors
   - [x] 18.1 Seeded generator with ground truth for detectors 1–3
   - [x] 18.2 `bench/run.ts` → `docs/benchmark-results.md` (per-detector TP/FP/FN, precision, recall, seed, version)
-  - [ ] 18.3 Fix weaknesses the benchmark reveals; re-run
+  - [x] 18.3 Re-run after remediation; CI seed-20261203 benchmark on 2026-12-05 produced 0 misses and did not reveal new eligible false positives (PR #14 CI run 47449686722).
   - _Requirements: 10.1–10.3, 10.5_
 ## Day 4 — Friday, Dec 4: final validation, documentation and owner-gated release decisions
 
-> **Owner-only release gates:** No GitHub visibility change, deployment/publication, public video upload, or Devpost submission without the owner's separate explicit approval. The repository remains private and `main` remains unchanged unless the owner later authorizes otherwise.
+> **Historical owner-only release gates (written before the owner actions):** The owner subsequently authorized and completed the public repository, GitHub Pages deployment, and personal Devpost submission. Their verified/owner-reported status is recorded in the 2026-12-05 reconciliation below. This plan does not authorize changes to the already-submitted Devpost entry or its video.
 
-- [ ] 19. Haunted UI polish
+- [x] 19. Haunted UI polish
   - Theme, glow with reduced-motion fallback, icons and text labels, keyboard navigation, contrast check, diagnostics panel
   - _Requirements: 12.1–12.5, 14.4_
-- [ ] 20. Exports: findings as JSON and Markdown (generated locally, Blob download)
+- [x] 20. Exports: findings as JSON and Markdown (generated locally, Blob download)
   - _Requirements: 8.4_
-- [ ] 21. Clean `npm ci && npm run build && npm test && npm run test:e2e`
+- [x] 21. Clean `npm ci && npm run build && npm test && npm run test:e2e` (main CI run 47448777541: 24 files / 530 tests; 13 Playwright tests; npm audit 0 vulnerabilities)
   - _Requirements: 15.3_
-- [ ] 22. Static deployment (**owner's explicit approval required before publishing**)
+- [x] 22. Static deployment (owner-authorized; Pages deployment 47448777601 and live-site check 47448876755 both passed on main `28ffcc5`)
   - _Requirements: 13.2_
 
-- [ ] 23. README: one-line differentiator first; problem; how to run; supported subset and limits; benchmark table labeled "synthetic planted-bug benchmark" (three shipped detectors only); replica framing with references from `docs/sources.md`; privacy statement and CSP; license; explicitly state XLSX availability only if the Dec 2 gate passed
-- [ ] 24. Maintain `docs/kiro-usage.md` for **every Kiro work session**; prepare Devpost "How we used Kiro" from actual evidence (specs, Correctness/PBT, steering, hooks, concrete before/after examples, review corrections and task-level implementation sessions). Never invent prompts, tool actions, tests or results.
+- [x] 23. README: one-line differentiator first; problem; how to run; supported subset and limits; benchmark table labeled "synthetic planted-bug benchmark" (three shipped detectors only); replica framing with references from `docs/sources.md`; privacy statement and CSP; license; explicitly state XLSX availability only if the Dec 2 gate passed (updated K5 evidence and current CSV limits; direct XLSX/XLS import disclosed as disabled)
+- [x] 24. Maintain `docs/kiro-usage.md` for **every Kiro work session**; prepare Devpost "How we used Kiro" from actual evidence (specs, Correctness/PBT, steering, hooks, concrete before/after examples, review corrections and task-level implementation sessions). Never invent prompts, tool actions, tests or results. (K1–K3 have execution records; K4 remains explicitly pending; K3 hook outcomes are qualified as indirect/unconfirmed.)
 - [ ] 25. Create a demo video under 3 minutes (do not publish/upload without owner's explicit approval; no copyrighted music): hook (≤ 20 s); validated replica flows; benchmark numbers; network panel showing zero requests; Kiro workflow glimpse; accurately disclose any disabled file format
-- [ ] 26. Final checks: source repository content, visible MIT license, `.kiro/` at root, validated app build, all required tests green, benchmark file current. Any repository visibility change or public app URL requires owner's explicit approval; do not perform either as part of this task.
-- [ ] 27. Submit on Devpost **before 18:00 Riyadh on Dec 4** (**owner's explicit approval before submitting**). No submission is authorized by completion of preceding tasks.
+- [x] 26. Final checks: source repository content, visible MIT license, `.kiro/` at root, validated app build, tests green, benchmark file current. Verified on PR #14 candidate by CI run 47449686722: 24 files / 530 tests, build, CSP, 13 E2E tests, npm audit 0 vulnerabilities, and attached synthetic-detector-benchmark artifact 15902500630. Public repo and Pages remain owner-authorized.
+- [x] 27. Devpost submission — owner reports submitting on 2026-12-05 at 00:58 Riyadh, two minutes before the official 01:00 close. This is an owner-reported status, not a claim that this repository independently read the Devpost submission record.
+
+
+## Post-submission reconciliation — 2026-12-05
+
+- Devpost status: owner reports submitted at 00:58 Riyadh; original submission content/video was not altered by post-submission project updates.
+- PR #13 merged to `main` as `28ffcc5`; exact-main CI, Pages deployment and live-site smoke test passed (runs 47448777541, 47448777601, 47448876755).
+- Verified completions are checked above. Items intentionally left open include the XLSX/XLS security gate (5.1/5.2/5.5/5.6), drop-zone/import-dependent flows (10, 12.1), the offline replica export helper (11.1), the Range Ghost one-pass index benchmark (6.0), the demo-video duration/content audit (25), and K4.
+- Do not enable user-file XLSX or XLS import: SheetJS parse-phase memory, BIFF worksheet validation, cross-browser evidence and independent review remain release blockers.

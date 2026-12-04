@@ -200,3 +200,34 @@ Full evidence, method and numbers: `docs/k5-security-evidence.md`. Branch `secur
 | 2.7 XLS CFB/BIFF preliminary | **Hardened, not accepted.** Full chain/overlap/tree/selection validation, BOF plus globals record walk, 32 adversarial cases; BIFF beyond the globals substream, directory ordering, SheetJS BIFF memory and independent review remain open. |
 
 **K5 decision:** XLSX NOT ACCEPTED. XLS NOT ACCEPTED. Direct user-file import remains disabled. Release status is unchanged: NOT READY for user-file import and NOT READY for Devpost submission until the open items above, an independent review and owner approval are done.
+
+
+## 11. Post-submission and K5 integration reconciliation — 2026-12-05
+
+**Current main:** `28ffcc5ed3b3f775391941587700f357bfb473f7`  
+**PR:** [#13](https://github.com/brah4614-Lab/EXORCELL/pull/13), merged.  
+**Owner-reported Devpost submission:** 2026-12-05 00:58 Riyadh time, before the official 01:00 close. The form/video content was not independently retrieved in this audit; no edits to the submitted entry or its submitted video were made.
+
+### 11.1 Post-merge verification on exact `main` SHA
+
+- CI [47448777541](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47448777541): success on the exact merge commit; TypeScript, **24/24 test files and 530/530 unit/property tests**, production build, Network/CSP guard, **13/13 Playwright E2E tests**, dependency audit (**0 vulnerabilities**).
+- GitHub Pages deployment [47448777601](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47448777601): success on the same SHA.
+- Live-site smoke test [47448876755](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47448876755): **1/1 passed** against the public site; verifies the published build loads and has zero network requests after ready.
+- The public repository and application remain available. These results verify the mitigated replica demo; they do not validate user-file XLSX/XLS import, which remains disabled.
+
+### 11.2 Correctness and resource remediations integrated by PR #13
+
+- CSV: transfer file bytes to the worker rather than duplicating a 50 MB UTF-8 string in the UI; enforce strict UTF-8 decoding, 50 MiB input size, 250,000 rows, 256 columns, 2,000,000 fields and 1 MiB per field; handle incomplete/blank key columns as a visible incomplete NOTE, never a false no-loss/CONFIRMED result.
+- Fix preview: retain the 200-change display bound but compute the full affected-change count and visibly disclose truncation.
+- Evaluator: preserve Excel's positive-zero normalization for unary-negative underflowing numeric-text expressions while preserving exact negative zero; add quoted-underflow regression cases.
+- Calibration and finding IDs: test the exact 99% low-confidence boundary and the deterministic 16-hex SHA-256 ID contract.
+- K5: namespace-aware OOXML relationship checks, sequential bounded ZIP extraction and CRC/overlap checks, chunk-level cancellation, CFB/BIFF structural hardening and initial-load asset evidence. Full details remain in `docs/k5-security-evidence.md`.
+
+### 11.3 Remaining blockers — do not re-enable import
+
+- `USER_FILE_IMPORT_ENABLED` remains `false`, with rejection at the `importWorkbook()` API boundary before byte inspection or SheetJS invocation.
+- XLSX remains **NOT ACCEPTED** because SheetJS parse-phase memory is still unbounded after Stage A. The recorded +505 MiB observation for a two-million-cell workbook is empirical and does not establish a universal memory bound.
+- XLS remains **NOT ACCEPTED**: BIFF worksheet records and the SheetJS XLS parse-phase memory are not fully validated.
+- Wider browser/OS evidence and an independent security review remain absent.
+- The synthetic benchmark was rerun in CI on 2026-12-05 on the PR #14 candidate (run [47449686722](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47449686722)); artifact [15902500630](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47449686722/artifacts/15902500630) contains `docs/benchmark-results.md` and `bench/results.json`. Results: seed 20261203, generator 1.1.0, Node v24.22.3; 200 workbooks, 290 planted bugs, 0 findings on 50 clean workbooks, TP/FP/FN 101/0/0, 211/0/0, 64/0/0; no misses. Dense sheet 300,020 cells: model 335 ms, detectors 246 ms; corpus 194 ms. This remains a synthetic benchmark, not real-world accuracy or browser performance. Task 18.3 and benchmark freshness under task 26 are now evidenced.
+
