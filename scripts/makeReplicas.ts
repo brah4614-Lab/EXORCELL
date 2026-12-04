@@ -45,7 +45,7 @@ for (const file of outputs) {
   writeFileSync(join(outputDirectory, file.name), file.bytes);
 }
 
-if (phe.csv.length === 0 || !phe.csv.startsWith('TestId,SpecimenDate,Region,Result\\n')) {
+if (phe.csv.length === 0 || !phe.csv.startsWith('TestId,SpecimenDate,Region,Result\n')) {
   throw new Error('Generated PHE source CSV is empty or has an unexpected header.');
 }
 writeFileSync(join(outputDirectory, PHE_CSV_NAME), csvBytes);
@@ -55,4 +55,4 @@ const report = [
   { name: PHE_CSV_NAME, bytes: csvBytes.length, sha256: createHash('sha256').update(csvBytes).digest('hex') },
 ];
 
-process.stdout.write(JSON.stringify({ outputDirectory, files: report }, null, 2) + '\\n');
+process.stdout.write(JSON.stringify({ outputDirectory, files: report }, null, 2) + '\n');
