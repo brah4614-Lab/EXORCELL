@@ -6,6 +6,8 @@ import type { ErrorCode, Node } from './parser/ast.ts';
 import { parseFormula } from './parser/parser.ts';
 import { patternOf } from './r1c1.ts';
 import { collectUnsupported } from './parser/ast.ts';
+import { canonicalNumber, MIN_WORKSHEET_NORMAL } from './numericDomain.ts';
+export { canonicalNumber, MIN_WORKSHEET_NORMAL };
 
 export type ContainerType = 'xlsx' | 'xls' | 'unknown';
 export type CellValue = number | string | boolean | null | Readonly<{ error: ErrorCode | string }>;
@@ -27,14 +29,6 @@ export const LIMITS: Readonly<Record<ContainerType, Limits>> = Object.freeze({
   xlsx: Object.freeze({ maxRows: MAX_ROWS_XLSX, maxCols: MAX_COLS_XLSX }),
   unknown: Object.freeze({ maxRows: MAX_ROWS_XLSX, maxCols: MAX_COLS_XLSX }),
 });
-
-/** Smallest positive normal binary64 as Excel writes it; smaller magnitudes are not worksheet values. */
-export const MIN_WORKSHEET_NORMAL = 2.22507385850721e-308;
-
-/** Excel worksheet numeric domain: non-zero subnormals become +0; exact -0 is preserved. */
-export function canonicalNumber(x: number): number {
-  return x !== 0 && Math.abs(x) < MIN_WORKSHEET_NORMAL ? 0 : x;
-}
 
 export interface SheetView {
   readonly name: string;

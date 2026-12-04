@@ -18,7 +18,7 @@ function numText(n: number): string {
 /** Formats an AST as A1 formula text (without '='). Unsupported nodes render as reason markers. */
 export function formatFormula(node: Node): string {
   switch (node.type) {
-    case 'num': return numText(node.value);
+    case 'num': return node.raw ?? numText(node.value);
     case 'str': return `"${node.value.replace(/"/g, '""')}"`;
     case 'bool': return node.value ? 'TRUE' : 'FALSE';
     case 'err': return node.value;

@@ -1,6 +1,7 @@
 // Evaluator value domain and coercions (semantics table in .kiro/steering/tech.md).
 import type { ErrorCode } from '../parser/ast.ts';
-import { canonicalNumber, type CellValue } from '../model.ts';
+import type { CellValue } from '../model.ts';
+import { canonicalNumber, hasNonZeroDecimalSignificand } from '../numericDomain.ts';
 
 export interface Blank { readonly kind: 'blank' }
 export interface ExcelError { readonly kind: 'error'; readonly code: ErrorCode }
@@ -49,8 +50,13 @@ export function toNumber(v: Value): number | ExcelError | Unsupported {
     if (v.trim() === '' || !NUMERIC_TEXT.test(v)) return err('#VALUE!');
     // Text naming a number outside the binary64 range is not numeric text: #VALUE!, as for
     // any other text (it is not converted to an infinity or a clamped value).
-    const x = Number(v);
-    return Number.isFinite(x) ? canonicalNumber(x) : err('#VALUE!');
+    const text = v.trim();
+    const x = Number(text);
+    if (!Number.isFinite(x)) return err('#VALUE!');
+    // Number("-1e-400") is IEEE -0. The source decimal is non-zero, so worksheet
+    // underflow must become +0; exact zero text such as "-0" keeps its sign.
+    if (x === 0 && hasNonZeroDecimalSignificand(text)) return 0;
+    return canonicalNumber(x);
   }
   if (isBlank(v)) return 0;
   return v;

@@ -22,6 +22,16 @@ export const cellKey = (sheet: string, row: number, col: number): string => `${s
 
 const MAX_RANGE_CELLS = 5_000_000;
 
+/**
+ * True when a unary/percent-only expression wraps a non-zero numeric literal that was
+ * already below the worksheet minimum. Its sign belongs to that literal and must be
+ * applied before the worksheet boundary canonicalizes the non-zero value to +0.
+ */
+function isUnderflowingNumericLiteral(node: Node): boolean {
+  if (node.type === 'unary' || node.type === 'percent') return isUnderflowingNumericLiteral(node.arg);
+  return node.type === 'num' && node.raw !== undefined;
+}
+
 export class Evaluator {
   readonly #wb: WorkbookView;
   readonly #cone: ConePredicate;
@@ -95,6 +105,8 @@ export class Evaluator {
       case 'range': return unsupported('range-in-scalar-context');
       case 'unsupported': return unsupported(node.reason);
       case 'unary': {
+        // Preserve the distinction between a signed non-zero underflowing literal and exact -0.
+        if (node.op === '-' && isUnderflowingNumericLiteral(node.arg)) return 0;
         const v = toNumber(ev(node.arg));
         if (typeof v !== 'number') return v;
         return node.op === '-' ? -v : v;
