@@ -139,7 +139,7 @@ None. The project was created during the submission period. Third-party librarie
 ## YouTube upload
 
 - **Video URL (provided by owner):** https://youtu.be/RH8ho4MUF5w
-- **Verification status:** Upload reported by owner; public visibility, exact duration and private-window playback have not been independently verified here.
+- **Verification status:** Confirmed by the project owner: correct title, duration under the event limit, Public visibility, and successful playback.
 - **Title:** EXORCELL: catching the spreadsheet errors that change conclusions (Kiroween 2026)
 - **Visibility:** Public
 - **Captions:** upload `EXORCELL-demo.en.srt` as English subtitles (the video also has burned-in captions).
