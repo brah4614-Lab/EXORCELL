@@ -386,5 +386,5 @@ outcome; Claude will review and integrate those branches without rewriting their
   Minimum: `--muted` (#b9ad95) on `--panel-2` (#1f1b27) = 7.61:1 (required 4.5:1). All 30 pairs pass.
 - **Kiro hooks:** no hook execution (no HOOK_INSTRUCTION output) was observed in this session.
 - **Controlled CI-first validation exception:** the local full suite did not pass (see above), so the "full `npm test` must pass before commit" rule was waived for this commit on the owner's instruction. The cause of the SIGTERM is **unknown**; out-of-memory was not proven. The local full suite is NOT claimed to pass. **A full GitHub Actions run on the pushed K2 commit (unit/property tests, typecheck, build, network/CSP guard, Playwright E2E, dependency audit) is mandatory before any PR is opened; it is pending at the time of writing.**
-- **Commit SHA / push verification:** recorded below after they occur.
+- **Commit SHA / push verification:** `157fbd7c2b3dcb8d84ba7e1d3ec9ae7b261109ac` (test + this entry; staged check `git diff --cached --check` exit 0, exactly two files staged). `git push -u origin kiro/k2-contrast` created the new remote branch (`* [new branch]`). No PR opened, `main` untouched. This line was added in a second, log-only commit.
 - **Unresolved issues / risks:** the `tests/io/sheetjs.test.ts` worker SIGTERM in this Codespace; CI result pending.
