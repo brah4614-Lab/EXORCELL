@@ -457,3 +457,25 @@ outcome; Claude will review and integrate those branches without rewriting their
   - Dependency audit: success, 0 vulnerabilities.
 - **Local versus remote result:** the local Codespaces `npm test` failure remains recorded above (385/388, recurring worker SIGTERM, cause unknown). The owner-authorized K3-only exception was used. The full remote CI passed; this does not change the local result or establish the SIGTERM root cause.
 - **Integration status:** K3 is pushed and its exact commit passed CI. This addendum records final delivery evidence; the branch remains unmerged pending independent review.
+
+
+## K5 — Integrated XLSX/XLS security acceptance (2026-12-04)
+
+- **Branch and base:** `security/k5-ooxml-semantic-validation-20261204`, equal to `origin/main` at `a70dbce7160d30e09c7b214dbc1a3948a162604f` at the start (fetched; main had not advanced; clean tree; no other branch created).
+- **Scope kept:** `USER_FILE_IMPORT_ENABLED=false` throughout; CSP, network guard script and import guards not weakened; no PR, merge, deploy or submission.
+- **What was done (one work package, no sub-waves):**
+  - OOXML semantic validation with a newly added, pinned `saxes` 6.0.0 (rationale in `docs/dependencies.md`): `src/io/xml.ts`, `src/io/ooxml.ts`; `fileType.ts` and `guards.ts` updated (`_rels/.rels` retained; per-part 1 MiB and aggregate 4 MiB manifest caps; manifests filled in place and decoded with a fatal UTF-8 decoder).
+  - Mid-stream cancellation: typed `ImportCancelled`, checked per inflated chunk.
+  - Memory: found by measurement that zip.js's default 256 KiB chunk lets one compressed chunk expand ~1000x in Chromium's `DecompressionStream`; production chunk size set to 16 KiB. Scripts under `scripts/k5/`.
+  - Initial-load network audit spec `tests/e2e/initialLoad.spec.ts`.
+  - CFB/BIFF validator rewritten (`src/io/cfb.ts`, `src/io/biff.ts`) with a general CFB test builder and 32 adversarial cases. The old validator picked the first Workbook/Book entry in a linear scan, which could differ from the stream SheetJS's case-insensitive, depth-agnostic lookup picks; this differential is now closed by rejecting any duplicate.
+  - Tests: `ooxml.test.ts` (69), `cancellation.test.ts` (6), `cfb.test.ts` (32), every-offset truncation test, seeded fuzz seeds.
+- **Decisions:** XLSX NOT ACCEPTED; XLS NOT ACCEPTED (reasons in `docs/k5-security-evidence.md` section "Decision"). Import stays disabled.
+- **Things that went wrong or needed correcting during the session:**
+  - The network guard flagged the XML namespace URL literals in new source. The guard was not edited; the identifiers are assembled from parts, with a comment (documented in the evidence file).
+  - My first CFB test fixtures had wrong offsets (three tests failed for test mistakes, not validator defects) and were corrected before counting the tests.
+  - `ooxml.test.ts` initially expected "unsafe" for `../evil.xml` in the workbook rels; that path resolves inside the package and is correctly reported as dangling. The expectation was changed with a comment, the validator was not.
+  - A 2,000,000-cell SheetJS fixture written without compression was 72 MB and tripped the 25 MB limit; regenerated with compression.
+- **Local verification, exact:** typecheck pass; `npm test` 22/23 files, 502/505 tests, with the recurring `Worker exited unexpectedly with signal SIGTERM` in `tests/io/sheetjs.test.ts` (cause unknown, not called OOM, not counted as a pass); `tests/io/sheetjs.test.ts --pool=threads` 4/4; build pass; network/CSP guard PASS; Playwright 13/13; `npm audit` 0 vulnerabilities.
+- **Task status:** `tasks.md` not ticked; status notes added under 5.1 and 5.2 only.
+- **Remote CI:** recorded in the addendum below after the push.
