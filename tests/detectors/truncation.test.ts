@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { compareSource, detectTruncationLimit, isTailCut } from '../../src/detectors/truncation.ts';
-import { parseCsv, CsvError } from '../../src/io/sourceCsv.ts';
+import { CSV_MAX_BYTES, decodeCsvBytes, parseCsv, CsvError, validateCsvByteLength } from '../../src/io/sourceCsv.ts';
 import { WorkbookModel, type CellInput } from '../../src/core/model.ts';
 
 function sheetWithKeys(keys: string[], container: 'xls' | 'xlsx' = 'xlsx', startRow = 0): WorkbookModel {
@@ -105,6 +105,11 @@ describe('Property 7: truncation comparison is exact and honest', () => {
 });
 
 describe('CSV parser', () => {
+  it('rejects invalid UTF-8 and rejects oversized byte buffers before decoding', () => {
+    expect(() => decodeCsvBytes(new Uint8Array([0xc3, 0x28]))).toThrow(/valid UTF-8/);
+    expect(() => validateCsvByteLength(CSV_MAX_BYTES)).not.toThrow();
+    expect(() => validateCsvByteLength(CSV_MAX_BYTES + 1)).toThrow(CsvError);
+  });
   it('rejects excessive columns, oversized fields and row-count exhaustion', () => {
     expect(() => parseCsv(Array.from({ length: 257 }, () => 'x').join(','))).toThrow(/256-column/);
     expect(() => parseCsv('x'.repeat(1024 * 1024 + 1))).toThrow(/1 MiB field-size/);

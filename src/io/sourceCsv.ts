@@ -5,6 +5,22 @@ export const CSV_MAX_COLUMNS = 256;
 export const CSV_MAX_CELLS = 2_000_000;
 export const CSV_MAX_FIELD_CHARS = 1024 * 1024;
 
+export function validateCsvByteLength(byteLength: number): void {
+  if (!Number.isSafeInteger(byteLength) || byteLength < 0 || byteLength > CSV_MAX_BYTES) {
+    throw new CsvError('The source CSV exceeds the 50 MB file-size limit.', undefined, 'csv-size');
+  }
+}
+
+/** Decode untrusted UTF-8 bytes only after enforcing the byte limit. */
+export function decodeCsvBytes(bytes: Uint8Array): string {
+  validateCsvByteLength(bytes.byteLength);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new CsvError('The source CSV must be valid UTF-8.', undefined, 'csv-encoding');
+  }
+}
+
 export class CsvError extends Error {
   readonly row?: number;
   readonly limit?: string;
