@@ -86,6 +86,15 @@ describe('pre-SheetJS worksheet resource budget', () => {
     expect(sheetjs.calls).toBe(0);
   });
 
+  it('rejects reversed worksheet dimensions before SheetJS', async () => {
+    const xml = PREFIX.replace('<sheetData>', '<dimension ref="XFD1:A1"/><sheetData>') +
+      '<row r="1"><c r="A1"/></row>' + SUFFIX;
+    const { sheetjs, result } = await attempt(packageWithWorksheet(xml));
+    expect(result).toBeInstanceOf(InvalidArchive);
+    expect(result).toMatchObject({ reason: 'reversed worksheet dimension' });
+    expect(sheetjs.calls).toBe(0);
+  });
+
   it('rejects an oversized XML part from its declared size before inflation and SheetJS', async () => {
     const xml = PREFIX + '<!--' + 'x'.repeat(8 * 1024 * 1024) + '-->' + SUFFIX;
     const { sheetjs, result } = await attempt(packageWithWorksheet(xml));

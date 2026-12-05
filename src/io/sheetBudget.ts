@@ -147,7 +147,9 @@ class WorksheetScanner {
       if (ref) {
         const pieces = ref.split(':');
         if (pieces.length > 2) fail(this.part, 'invalid worksheet dimension', ref);
+        const start = address(pieces[0], this.part);
         const end = address(pieces[pieces.length - 1], this.part);
+        if (start.row > end.row || start.column > end.column) fail(this.part, 'reversed worksheet dimension', ref);
         this.dimensionSlots = Math.max(this.dimensionSlots, end.row * end.column);
         if (this.dimensionSlots > XLSX_PREFLIGHT_LIMITS.maxDenseSlots) {
           throw new LimitExceeded('A', 'worksheet-dense-slots', this.dimensionSlots, XLSX_PREFLIGHT_LIMITS.maxDenseSlots);
