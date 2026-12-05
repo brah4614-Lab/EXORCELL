@@ -71,7 +71,7 @@ class PackageXmlScanner implements PartScanner {
   constructor(part: string, onElement: () => void) {
     this.part = part;
     this.onElement = onElement;
-    this.parser.on('doctype', () => fail(this.part, 'XML DTD is not allowed'));
+    this.parser.on('doctype', () => fail(this.part, 'XML DOCTYPE/DTD is not allowed'));
     this.parser.on('comment', () => fail(this.part, 'XML comments are not allowed before SheetJS'));
     this.parser.on('cdata', () => fail(this.part, 'XML CDATA sections are not allowed before SheetJS'));
     this.parser.on('processinginstruction', () => fail(this.part, 'XML processing instructions are not allowed before SheetJS'));
@@ -82,6 +82,8 @@ class PackageXmlScanner implements PartScanner {
       this.onElement();
       if (this.depth > XLSX_PREFLIGHT_LIMITS.maxXmlDepth) fail(this.part, 'XML nesting is too deep');
       if (this.elements > XLSX_PREFLIGHT_LIMITS.maxXmlElements) fail(this.part, 'XML has too many elements');
+      const attrs = Object.values(_tag.attributes).filter((a) => !a.uri.endsWith('/xmlns/'));
+      if (attrs.length > XLSX_PREFLIGHT_LIMITS.maxAttributesPerElement) fail(this.part, 'XML element has too many attributes');
     });
     this.parser.on('closetag', () => { this.depth--; });
   }
@@ -98,7 +100,7 @@ class PackageXmlScanner implements PartScanner {
     try { tail = this.decoder.decode(); }
     catch { fail(this.part, 'XML is not valid UTF-8'); }
     this.writeText(tail);
-    if (!this.rootSeen) fail(this.part, 'XML has no document element');
+    if (!this.rootSeen) fail(this.part, 'malformed XML part', 'no document element');
     try { this.parser.close(); }
     catch (e) {
       if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
