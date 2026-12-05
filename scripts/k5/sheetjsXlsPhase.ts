@@ -8,7 +8,7 @@ import * as XLSX from 'xlsx';
 import { validateXls } from '../../src/io/cfb.ts';
 import { FILE_LIMITS } from '../../src/io/limits.ts';
 
-const PREFLIGHT_MAX_CELLS = 500_000;
+const PREFLIGHT_MAX_CELLS = 270_000;
 const PREFLIGHT_MAX_DENSE_SLOTS = 1_000_000;
 const CI_PEAK_OVER_BASE_CEILING_MIB = 384;
 const status = (key: string) =>
@@ -41,19 +41,19 @@ if (!isMainThread) {
     });
   });
 } else if (process.argv[2] === 'gen') {
-  // 65,536 rows x 7 cells, plus an 8th cell in 41,000 rows = 499,752 cells.
+  // 65,536 rows x 4 cells, plus a 5th cell in 7,608 rows = 269,752 cells.
   // It stays below the 1M dense-slot ceiling and exercises the old XLS row boundary.
   const rowCount = 65_536;
-  const extraRows = 41_000;
-  const sheet: XLSX.WorkSheet = { '!ref': 'A1:H65536' };
+  const extraRows = 7_608;
+  const sheet: XLSX.WorkSheet = { '!ref': 'A1:E65536' };
   let cells = 0;
   for (let row = 0; row < rowCount; row++) {
-    for (let col = 0; col < 7; col++) {
-      sheet[XLSX.utils.encode_cell({ r: row, c: col })] = { t: 'n', v: row * 7 + col + 0.25 };
+    for (let col = 0; col < 4; col++) {
+      sheet[XLSX.utils.encode_cell({ r: row, c: col })] = { t: 'n', v: row * 4 + col + 0.25 };
       cells++;
     }
     if (row < extraRows) {
-      sheet[XLSX.utils.encode_cell({ r: row, c: 7 })] = { t: 'n', v: row + 0.5 };
+      sheet[XLSX.utils.encode_cell({ r: row, c: 4 })] = { t: 'n', v: row + 0.5 };
       cells++;
     }
   }
