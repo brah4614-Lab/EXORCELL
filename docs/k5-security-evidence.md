@@ -5,10 +5,12 @@ Date: 2026-12-04. Branch: `security/k5-ooxml-semantic-validation-20261204`, star
 
 ## Decision
 
+**Current-state note (2026-12-05):** Sections 1–10 preserve earlier review snapshots. Section 11 is the latest branch-only implementation and evidence record and supersedes older interim statements in those sections where they say that worksheet BIFF scanning or XLS parse-phase memory probes do not exist. The current acceptance decision remains NOT ACCEPTED for both formats.
+
 | Format | Decision | Deciding reasons |
 |---|---|---|
-| XLSX | **NOT ACCEPTED** | Memory of the SheetJS parse phase (after Stage A) is not bounded; no independent review. Everything else in section 9.5 items 1 to 5 and 7 is implemented and evidenced below. |
-| XLS | **NOT ACCEPTED** | CFB container checks are now strong and tested, but BIFF is validated only up to the end of the workbook-globals substream, the SheetJS BIFF parse phase has no memory evidence, and there is no independent review. |
+| XLSX | **NOT ACCEPTED** | Pre-SheetJS XML/cell/dense-slot limits and empirical SheetJS parse-phase memory probes are implemented, but memory is not a formal cross-runtime bound and no independent security review or broader OS/device evidence exists. |
+| XLS | **NOT ACCEPTED** | CFB and bounded BIFF workbook/worksheet preflight are implemented, and XLS parse-phase memory has Linux/Node measurements; however, the scanner does not semantically parse every BIFF record type, cross-runtime evidence is incomplete, and no independent security review exists. |
 
 Acceptance of one format does not enable the other, and neither is enabled.
 
@@ -206,7 +208,7 @@ PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747]
 
 ## 11. Post-H2 and legacy-XLS remediation — 2026-12-05 (branch-only; not yet merged)
 
-**Implementation branch:** `fix/security-ooxml-parser-parity-20261205`. **Application/security implementation commit:** `35fdf245b7644ab1b137a064e451770e53c1e190` (the commit covered by the initial full validation run 47477082154). **Latest branch head:** `b2de22ca994473aee6679df39d010abdef5cd3a3`; the commits after the implementation commit through this head are documentation/evidence reconciliations, not parser/runtime changes. `USER_FILE_IMPORT_ENABLED=false` remained unchanged throughout.
+**Implementation branch:** `fix/security-ooxml-parser-parity-20261205`. **Latest application/security implementation commit and tested head:** `c0469534464b2407ea68652a3f6fead80615cde4`. Exact-head push and PR validation runs [47480289942](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47480289942) and [47480294493](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47480294493) both succeeded. `USER_FILE_IMPORT_ENABLED=false` remained unchanged throughout.
 
 ### 11.1 SheetJS OOXML tokenization differential (H2): closed in code and regression-tested
 - src/io/sheetBudget.ts now validates every XML-like package part read from the archive (.xml, .rels, .vml) through a streaming, fatal-UTF-8 saxes parser before SheetJS, rather than scanning only worksheet XML.
@@ -223,18 +225,16 @@ PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747]
 
 ### 11.3 Exact implementation-head CI evidence
 
-The security implementation and namespace-differential regression tests are on branch head `f9b7ffcc43fedeaf32b036cfd943f346a86c2214`. GitHub Actions [47479650340](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47479650340) completed successfully on this exact head:
+The latest application/security implementation head is `c0469534464b2407ea68652a3f6fead80615cde4`. Both GitHub Actions [47480289942](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47480289942) (push) and [47480294493](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47480294493) (pull request) completed successfully on this exact head:
 - Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
-- Unit/property suite: **25/25 test files; 561/561 tests**. The suite includes three foreign-namespace rejection cases before the real SheetJS adapter and one compatibility case for valid prefix-qualified SpreadsheetML row/cell elements.
+- Unit/property suite: **25/25 test files; 564/564 tests**. This includes foreign/misplaced workbook sheet-token rejection, nested relationship/content-type rejection, worksheet structural namespace rejection, and valid-prefix compatibility tests.
 - Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
 - Dependency audit: **0 vulnerabilities**.
 - Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
-- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 142 MiB, peak 217 MiB, **+75 MiB**.
-- XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 133 MiB, peak 436 MiB, **+303 MiB**.
-- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 123 MiB, peak 317 MiB, **+194 MiB**.
+- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 140 MiB, peak 207 MiB, **+66 MiB**.
+- XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 130 MiB, peak 436 MiB, **+306 MiB**.
+- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 120 MiB, peak 317 MiB, **+197 MiB**.
 - All three measurements were below the CI fail threshold of 384 MiB. They are single-run, Linux/Node measurements, not universal memory guarantees for browsers/devices.
 
-The later documentation-only reconciliation commit (if any) must not be represented as a new application/security implementation. The measurements above remain tied to the exact tested code head, not to any later docs-only commit.
-
 ### 11.4 Acceptance decision — still NOT ACCEPTED
-The code and tests now address the reported H2 parser differential and add a bounded BIFF worksheet preflight with measured XLS parse-phase memory. This does **not** independently prove the full safety of untrusted XLSX/XLS inputs on every runtime. The full supported BIFF record surface has not been semantically parsed; the memory probes are specific to Linux Node; other OS/device/browser memory behavior has not been established; and no independent security reviewer has accepted the result. XLSX and XLS therefore remain **NOT ACCEPTED**. Do not change USER_FILE_IMPORT_ENABLED=false until an independent review identifies no blocking issues, residual risks are resolved or expressly accepted, and broader runtime evidence is recorded.
+The code and tests now address the identified OOXML parser differentials and add bounded pre-SheetJS worksheet resource checks for XLSX and selected allocation-driving BIFF checks plus measured XLS parse-phase memory for XLS. This does **not** independently prove the full safety of untrusted XLSX/XLS inputs on every runtime. The BIFF scanner does not semantically parse every BIFF record type; the memory probes are specific to Linux Node; other OS/device/browser memory behavior has not been established; and no independent security reviewer has accepted the result. XLSX and XLS therefore remain **NOT ACCEPTED**. Do not change USER_FILE_IMPORT_ENABLED=false until an independent review identifies no blocking issues, residual risks are resolved or expressly accepted, and broader runtime evidence is recorded.
