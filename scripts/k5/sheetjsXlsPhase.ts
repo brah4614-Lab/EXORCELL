@@ -78,9 +78,9 @@ if (!isMainThread) {
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, cells, rows: rowCount }));
 } else if (process.argv[2] === 'gen-dense') {
-  // 3906 rows x 256 columns = 999,936 address slots, with 99,841 populated cells.
+  // 1280 rows x 256 columns = 327,680 address slots, with 99,841 populated cells.
   // The last cell is deliberately far away; DIMENSIONS and cell extents must both be budgeted.
-  const rowCount = 3_906;
+  const rowCount = 1_280;
   const populatedRows = 390;
   const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV3906' };
   let cells = 0;
@@ -139,6 +139,61 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Row-budget XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sheets: sheetCount, rowRecords: rowRecordCount, framingRecords: framingRecordCount, totalRecords, denseSlots: rowRecordCount }));
+} else if (process.argv[2] === 'gen-row-budget') {
+  // The exact 327,680 BIFF dense-slot ceiling: five sheets with 65,536 empty ROW records each.
+  // This exercises SheetJS row-metadata allocation at the accepted upper boundary.
+  const sheetCount = 5;
+  const rowsPerSheet = 65_536;
+  const rowCounts = Array.from({ length: sheetCount }, () => rowsPerSheet);
+  const rowRecordCount = rowCounts.reduce((sum, count) => sum + count, 0);
+  const framingRecordCount = 1 + sheetCount + 1 + 1 + sheetCount * 2;
+  const totalRecords = rowRecordCount + framingRecordCount;
+  if (rowRecordCount !== 327_680 || totalRecords > 1_000_000) throw new Error('Row-budget fixture is outside the configured BIFF limits');
+
+  const base = biffWorkbook(0x0600, Array.from({ length: sheetCount }, (_, i) => ({ name: 'S' + i })));
+  const workbookBytes = new Uint8Array(base.globalsEnd + rowCounts.reduce((sum, count) => sum + 24 + count * 20, 0));
+  workbookBytes.set(base.data.subarray(0, base.globalsEnd));
+  const view = new DataView(workbookBytes.buffer);
+  let offset = base.globalsEnd;
+  for (let sheetIndex = 0; sheetIndex < sheetCount; sheetIndex++) {
+    view.setUint32(base.bound[sheetIndex] + 4, offset, true);
+    workbookBytes.set(base.data.subarray(base.subs[sheetIndex], base.subs[sheetIndex] + 20), offset);
+    offset += 20;
+    for (let row = 0; row < rowsPerSheet; row++) {
+      view.setUint16(offset, 0x0208, true);
+      view.setUint16(offset + 2, 16, true);
+      view.setUint16(offset + 4, row, true);
+      view.setUint16(offset + 6, 0, true);
+      view.setUint16(offset + 8, 0, true);
+      view.setUint16(offset + 10, 255, true);
+      offset += 20;
+    }
+    view.setUint16(offset, 0x000a, true);
+    view.setUint16(offset + 2, 0, true);
+    offset += 4;
+  }
+  if (offset !== workbookBytes.length) throw new Error('Row-budget fixture size mismatch');
+  const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookBytes }] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Row-budget XLS fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sheets: sheetCount, rowRecords: rowRecordCount, framingRecords: framingRecordCount, totalRecords, denseSlots: rowRecordCount }));
+} else if (process.argv[2] === 'gen-record-flood') {
+  // 999,994 zero-length unknown records plus six framing records = the 1,000,000 record cap.
+  // The memory probe verifies that SheetJS does not turn record framing into excessive allocations.
+  const count = 999_994;
+  const base = biffWorkbook(0x0600, [{ name: 'Data' }]).data;
+  const records = new Uint8Array(count * 4);
+  const view = new DataView(records.buffer);
+  for (let i = 0; i < count; i++) view.setUint16(i * 4, 0xffff, true);
+  const prefix = base.subarray(0, base.length - 4);
+  const workbookBytes = new Uint8Array(prefix.length + records.length + 4);
+  workbookBytes.set(prefix);
+  workbookBytes.set(records, prefix.length);
+  workbookBytes.set(base.subarray(base.length - 4), prefix.length + records.length);
+  const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookBytes }] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Record-flood XLS fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, unknownRecords: count, framingRecords: 6, totalRecords: 1_000_000 }));
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
@@ -157,5 +212,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | run <file>');
 }

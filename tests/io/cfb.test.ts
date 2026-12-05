@@ -516,11 +516,22 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect((err as LimitExceeded).value).toBeGreaterThan(1_000_000);
   });
 
-  it('rejects dense BIFF worksheet dimensions above one million address slots', () => {
-    let err: unknown;
-    try { validateXls(xls(dimensions8(0, 4000, 0, 256))); } catch (e) { err = e; }
+  it('accepts the exact 327,680 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
+    const row = (index: number) => record(0x0208, [...le16(index), ...le16(0), ...le16(0), ...le16(255), ...new Array(10).fill(0)]);
+    const makeWorkbook = (sheetCount: number) => {
+      const sheets = Array.from({ length: sheetCount }, (_, i) => ({
+        name: 'S' + i,
+        records: row(65_535),
+      }));
+      return buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, sheets).data }] }).bytes;
+    };
+    expect(validateXls(makeWorkbook(5)).biff).toBe('BIFF8');
+    const parser = spy();
+    const err = await importWorkbook('row-metadata.xls', makeWorkbook(6), parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 1_024_000, max: 1_000_000 });
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 393_216, max: 327_680 });
+    expect(parser.calls).toBe(0);
   });
 
   it('enforces the one-million BIFF record budget at the boundary before SheetJS', async () => {
