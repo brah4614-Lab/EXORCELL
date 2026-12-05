@@ -192,3 +192,8 @@ The pre-SheetJS worksheet resource gate was merged in PR [#17](https://github.co
 - GitHub Pages deployment [47458012413](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012413) and public live-site check [47458113770](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458113770) both succeeded on the exact same main SHA.
 
 This evidence strengthens the pre-parser resource boundary; it does not alter the K5 decision. User-supplied XLSX/XLS import remains disabled pending independent security review, full BIFF worksheet/XLS parse-resource acceptance and broader OS/device evidence.
+
+
+### 10.3 Latest repository-head verification after PR #18 — 2026-12-05
+
+PR #18 updated documentation only; the application behavior remains the PR #17 release. Latest exact-main CI [47458717233](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458717233) passed **25 files / 538 tests**, **16/16** browser tests, and `npm audit` with **0 vulnerabilities**. The same boundary probe recorded 99,960 cells / 983,100 dense slots, baseline RSS 138 MiB, peak 206 MiB, and **+68 MiB** on Node v24.22.3/Linux. Latest Pages deployment [47458717243](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458717243) and live-site check [47458817241](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458817241) also passed on exact main SHA `dc58da333bf426ba7ebaece5d5ceeaf49683c830`. This new CI run reconfirms the implementation; it does not change the XLSX/XLS security acceptance boundary.

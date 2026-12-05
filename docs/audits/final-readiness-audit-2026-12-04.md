@@ -277,7 +277,7 @@ The PHE XLS generation uses the legacy 65,536-row BIFF8 format as an illustrativ
 
 ## 13. Post-PR #17 final verification — 2026-12-05
 
-**Current `main`:** `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13`  
+**Application commit introduced by PR #17:** `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13` (the subsequent PR #18 only reconciled documentation; see section 14)  
 **Merged PR:** [#17 — pre-SheetJS worksheet resource bounds and final evidence reconciliation](https://github.com/brah4614-Lab/EXORCELL/pull/17), merged 2026-12-05 00:56:50 UTC.  
 **Deployment target:** [EXORCELL on GitHub Pages](https://brah4614-lab.github.io/EXORCELL/).
 
@@ -317,3 +317,31 @@ This is repeatable evidence for the tested Linux runner and the configured prefl
 - XLS remains **NOT ACCEPTED**: BIFF worksheet cell records are not fully interpreted and SheetJS XLS parse-phase resource use is not bounded.
 - Independent security review and broader cross-OS/device evidence remain outstanding. The Firefox/WebKit checks are Linux-browser-engine smoke tests, not Windows/macOS/mobile certification.
 - Consequently, the only open top-level task group is task 5's final untrusted XLSX/XLS security acceptance. Its implementation subtasks 5.1, 5.2, 5.5 and 5.6 are implemented and tested, but no user-file import is enabled. Do not mark the security-acceptance gate complete or re-enable imports until those remaining criteria have been independently satisfied.
+
+
+## 14. Latest repository-head verification after PR #18 — 2026-12-05
+
+**Current `main`:** `dc58da333bf426ba7ebaece5d5ceeaf49683c830`  
+**Documentation reconciliation:** [PR #18](https://github.com/brah4614-Lab/EXORCELL/pull/18), merged 2026-12-05 01:02:54 UTC. It changes only `docs/audits/final-readiness-audit-2026-12-04.md`, `docs/k5-security-evidence.md`, `.kiro/specs/exorcell-mvp/tasks.md`, `README.md` and `docs/spec-changelog.md`; application code and runtime configuration remain the PR #17 release at `a2d8b9b1`.
+
+### 14.1 Exact current-head CI
+
+- CI [47458717233](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458717233) succeeded on exact current main SHA `dc58da333bf426ba7ebaece5d5ceeaf49683c830`.
+- Typecheck, **25/25 test files and 538/538 unit/property tests**, synthetic benchmark, generated replicas, production build, Network/CSP guard, worksheet-boundary memory probe, **16/16 Playwright tests**, `npm audit` (**0 vulnerabilities**) and both evidence artifact uploads passed.
+- The probe again used 99,960 cells / 983,100 dense slots. On Node v24.22.3/Linux: baseline RSS **138 MiB**, peak RSS **206 MiB**, delta **+68 MiB**. This is a measurement for this runner, not a universal memory guarantee.
+
+### 14.2 Current-head deployment and public smoke test
+
+- GitHub Pages deployment [47458717243](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458717243) succeeded on exact SHA `dc58da333bf426ba7ebaece5d5ceeaf49683c830`.
+- Public live-site check [47458817241](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458817241) succeeded (**1/1**). The published build loaded, the worker and replica flow worked, and the post-ready zero-network/CSP checks passed.
+
+### 14.3 Submission and ownership preservation
+
+- The SHA-256 Git blob identity of `docs/devpost-submission.md` remains `7450e3654796d8e0744dcd7a085a62b768f27ee0` on `main` and on the reconciliation branch. No edit was made to the submission file, challenge URLs, displayed link text, submitted entry or video.
+- K4 is documented complete in `docs/kiro-usage.md`; task 25 is closed from the owner's explicit video confirmation. Neither was reopened by PR #18.
+
+### 14.4 Final project status
+
+- The application code is merged, built, deployed and live-checked. The maintained task checklist has **71 completed items and one open top-level task group**: task 5's final untrusted XLSX/XLS security acceptance.
+- `USER_FILE_IMPORT_ENABLED=false` remains the deliberate fail-closed setting. XLSX resource preflight is stronger and empirically measured, but the project is not authorized to claim arbitrary user-workbook import support. XLS/BIFF worksheet record validation, XLS parse-resource limits, independent security review and broader OS/device evidence remain outstanding.
+- Therefore the submission/demo deliverable is complete and deployed; final security acceptance of arbitrary workbook import is not complete. Do not enable user-file XLSX/XLS import before the remaining evidence is independently reviewed and accepted.
