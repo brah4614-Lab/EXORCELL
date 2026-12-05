@@ -425,6 +425,13 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(() => validateXls(xls([], 0x0600, oversized8))).toThrow(/exceeds the BIFF maximum/);
   });
 
+  it('enforces the BIFF5 16,384-row limit separately from BIFF8', () => {
+    const biff5Cell = cell(0x0203, 16_384, 0, new Array(8).fill(0));
+    expect(() => validateXls(xls(biff5Cell, 0x0500))).toThrow(/exceeds this BIFF version limit 16383/);
+    const biff8Cell = cell(0x0203, 65_535, 0, new Array(8).fill(0));
+    expect(validateXls(xls(biff8Cell, 0x0600)).biff).toBe('BIFF8');
+  });
+
   it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
     const biff8 = [
       ...dimensions8(0, 10, 0, 4),
