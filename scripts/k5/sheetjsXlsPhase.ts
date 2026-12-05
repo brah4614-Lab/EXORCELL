@@ -6,11 +6,11 @@ import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import * as XLSX from 'xlsx';
 import { validateXls } from '../../src/io/cfb.ts';
-import { BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
+import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { FILE_LIMITS } from '../../src/io/limits.ts';
 import { biffWorkbook, buildCfbEx } from '../../tests/io/cfbBuilder.ts';
 
-const PREFLIGHT_MAX_CELLS = 270_000;
+const PREFLIGHT_MAX_CELLS = BIFF_MAX_CELLS;
 const PREFLIGHT_MAX_DENSE_SLOTS = 335_536;
 const CI_PEAK_OVER_BASE_CEILING_MIB = 384;
 const status = (key: string) =>
@@ -55,19 +55,14 @@ if (!isMainThread) {
     });
   });
 } else if (process.argv[2] === 'gen') {
-  // 65,536 rows x 4 cells, plus a 5th cell in 7,608 rows = 269,752 cells.
-  // It stays below the 1M dense-slot ceiling and exercises the old XLS row boundary.
+  // Exactly 65,536 rows x 4 cells = 262,144 cells, matching the built-in PHE replica.
+  // This is the supported XLS cell ceiling and exercises the legacy BIFF8 row boundary.
   const rowCount = 65_536;
-  const extraRows = 7_608;
-  const sheet: XLSX.WorkSheet = { '!ref': 'A1:E65536' };
+  const sheet: XLSX.WorkSheet = { '!ref': 'A1:D65536' };
   let cells = 0;
   for (let row = 0; row < rowCount; row++) {
     for (let col = 0; col < 4; col++) {
       sheet[XLSX.utils.encode_cell({ r: row, c: col })] = { t: 'n', v: row * 4 + col + 0.25 };
-      cells++;
-    }
-    if (row < extraRows) {
-      sheet[XLSX.utils.encode_cell({ r: row, c: 4 })] = { t: 'n', v: row + 0.5 };
       cells++;
     }
   }

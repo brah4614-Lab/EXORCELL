@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { validateXls } from '../../src/io/cfb.ts';
-import { BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
+import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
 import { InvalidArchive, LimitExceeded, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
 import { biff8Globals, biffWorkbook, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
@@ -493,7 +493,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)])))).toThrow(/SST record/);
   });
 
-  it('rejects more than 270,000 worksheet cells before SheetJS', () => {
+  it('rejects more than 262,144 worksheet cells before SheetJS', () => {
     const records: number[] = [];
     for (let row = 0; row < 1954; row++) {
       const body = [...le16(row), ...le16(0)];
@@ -504,8 +504,8 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     let err: unknown;
     try { validateXls(xls(records)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: 270_000 });
-    expect((err as LimitExceeded).value).toBeGreaterThan(270_000);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: BIFF_MAX_CELLS });
+    expect((err as LimitExceeded).value).toBeGreaterThan(BIFF_MAX_CELLS);
   });
 
   it('rejects a sparse far-away cell whose dense allocation exceeds the configured BIFF ceiling without relying on DIMENSIONS', () => {
