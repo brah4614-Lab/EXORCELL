@@ -64,7 +64,12 @@ class WorksheetScanner {
   private readonly rowMax = new Map<number, number>();
   private readonly seen = new Set<string>();
 
-  constructor(private readonly part: string, private readonly onCell: () => void) {
+  private readonly part: string;
+  private readonly onCell: () => void;
+
+  constructor(part: string, onCell: () => void) {
+    this.part = part;
+    this.onCell = onCell;
     this.parser.on('doctype', () => fail(this.part, 'worksheet XML must not contain a DTD'));
     this.parser.on('opentag', (tag: SaxesTagNS) => this.open(tag));
     this.parser.on('closetag', (tag: SaxesTagNS) => {
