@@ -82,7 +82,7 @@ class WorkbookBudget {
   checkLabelSst(index: number): void {
     this.hasLabelSst = true;
     if (!this.hasSst) fail('LABELSST appears before or without an SST record');
-    if (index >= this.sstUnique) fail(\`LABELSST shared-string index \${index} is outside the SST table (\${this.sstUnique})\`);
+    if (index >= this.sstUnique) fail(`LABELSST shared-string index ${index} is outside the SST table (${this.sstUnique})`);
   }
 }
 
@@ -96,11 +96,11 @@ class SheetBudget {
   constructor(private readonly workbook: WorkbookBudget, private readonly name: string) {}
 
   private checkRow(row: number): void {
-    if (row >= BIFF_LIMITS.maxRows) fail(\`\${this.name}: row index \${row} exceeds BIFF8 limit 65535\`);
+    if (row >= BIFF_LIMITS.maxRows) fail(`${this.name}: row index ${row} exceeds BIFF8 limit 65535`);
   }
 
   private checkColumn(column: number): void {
-    if (column >= BIFF_LIMITS.maxColumns) fail(\`\${this.name}: column index \${column} exceeds BIFF8 limit 255\`);
+    if (column >= BIFF_LIMITS.maxColumns) fail(`${this.name}: column index ${column} exceeds BIFF8 limit 255`);
   }
 
   addRowRecord(row: number): void {
@@ -111,13 +111,13 @@ class SheetBudget {
   addCell(row: number, column: number, count = 1): void {
     this.checkRow(row);
     if (count < 1 || column < 0 || column + count > BIFF_LIMITS.maxColumns) {
-      fail(\`\${this.name}: cell range at row \${row}, column \${column} with count \${count} exceeds BIFF bounds\`);
+      fail(`${this.name}: cell range at row ${row}, column ${column} with count ${count} exceeds BIFF bounds`);
     }
     this.workbook.addCells(count);
     for (let offset = 0; offset < count; offset++) {
       const col = column + offset;
       const key = row * BIFF_LIMITS.maxColumns + col;
-      if (this.seenCells.has(key)) fail(\`\${this.name}: duplicate cell record at row \${row}, column \${col}\`);
+      if (this.seenCells.has(key)) fail(`${this.name}: duplicate cell record at row ${row}, column ${col}`);
       this.seenCells.add(key);
     }
     this.rowEnds.set(row, Math.max(this.rowEnds.get(row) ?? 0, column + count));
@@ -126,7 +126,7 @@ class SheetBudget {
 
   addDimension(rowFirst: number, rowLast: number, colFirst: number, colLast: number): void {
     if (rowFirst > rowLast || rowLast > BIFF_LIMITS.maxRows || colFirst > colLast || colLast > BIFF_LIMITS.maxColumns) {
-      fail(\`\${this.name}: invalid DIMENSIONS bounds [\${rowFirst},\${rowLast}) x [\${colFirst},\${colLast})\`);
+      fail(`${this.name}: invalid DIMENSIONS bounds [${rowFirst},${rowLast}) x [${colFirst},${colLast})`);
     }
     const slots = rowLast * colLast;
     this.dimensionSlots = Math.max(this.dimensionSlots, slots);
@@ -135,7 +135,7 @@ class SheetBudget {
 
   addFormulaRange(rowFirst: number, rowLast: number, colFirst: number, colLast: number, record: string): void {
     if (rowFirst > rowLast || rowLast >= BIFF_LIMITS.maxRows || colFirst > colLast || colLast >= BIFF_LIMITS.maxColumns) {
-      fail(\`\${this.name}: invalid \${record} cell range\`);
+      fail(`${this.name}: invalid ${record} cell range`);
     }
     const slots = (rowLast + 1) * (colLast + 1);
     this.formulaRangeSlots = Math.max(this.formulaRangeSlots, slots);
@@ -156,15 +156,15 @@ class SheetBudget {
 }
 
 function readBoundSheet(read: StreamReader, at: number, len: number, biff8: boolean, names: Set<string>): Sheet {
-  if (len < 8) fail(\`BoundSheet record length \${len}\`);
+  if (len < 8) fail(`BoundSheet record length ${len}`);
   const b = read(at, len);
   const pos = (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0;
   if ((b[4] & 3) > 2) fail('BoundSheet hidden state');
   const dt = b[5];
   if (dt === 1 || dt === 6) throw new UnsupportedFile('Macro and VBA sheets are not supported.');
-  if (!(dt in SHEET_BOF)) fail(\`BoundSheet sheet type \${dt}\`);
+  if (!(dt in SHEET_BOF)) fail(`BoundSheet sheet type ${dt}`);
   const cch = b[6];
-  if (cch < 1 || cch > 31) fail(\`BoundSheet name length \${cch}\`);
+  if (cch < 1 || cch > 31) fail(`BoundSheet name length ${cch}`);
   const wide = biff8 && b.length > 7 && (b[7] & 1) === 1;
   if (biff8 && (b[7] & 0xfe) !== 0) fail('BoundSheet name flags');
   if (len !== (biff8 ? 8 : 7) + cch * (wide ? 2 : 1)) fail('BoundSheet name does not fill its record');
@@ -259,20 +259,20 @@ function walkSubstream(
   biff8: boolean,
   budget: WorkbookBudget,
 ): number {
-  if (start + 4 > size || u16(read, start) !== REC_BOF) fail(\`sheet offset \${start} does not point at a BOF record\`);
+  if (start + 4 > size || u16(read, start) !== REC_BOF) fail(`sheet offset ${start} does not point at a BOF record`);
   let depth = 0;
   let pos = start;
   const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name) : null;
   for (let n = 0; n < size / 4 + 1; n++) {
-    if (pos + 4 > size) fail(\`sheet substream at \${start} has no EOF record\`);
+    if (pos + 4 > size) fail(`sheet substream at ${start} has no EOF record`);
     const rid = u16(read, pos);
     const len = u16(read, pos + 2);
-    if (len > MAX_RECORD_DATA || pos + 4 + len > size) fail(\`sheet substream at \${start}: record 0x\${rid.toString(16)} overruns the stream\`);
+    if (len > MAX_RECORD_DATA || pos + 4 + len > size) fail(`sheet substream at ${start}: record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) {
-      if (len !== bofLen || pos + 12 > size) fail(\`sheet substream at \${start}: BOF record length \${len}\`);
-      if (u16(read, pos + 4) !== version) fail(\`sheet substream at \${start}: BOF version differs from the workbook\`);
-      if (depth === 0 && u16(read, pos + 6) !== SHEET_BOF[sheet.dt]) fail(\`sheet at \${start}: BOF type 0x\${u16(read, pos + 6).toString(16)} does not match its BoundSheet type\`);
+      if (len !== bofLen || pos + 12 > size) fail(`sheet substream at ${start}: BOF record length ${len}`);
+      if (u16(read, pos + 4) !== version) fail(`sheet substream at ${start}: BOF version differs from the workbook`);
+      if (depth === 0 && u16(read, pos + 6) !== SHEET_BOF[sheet.dt]) fail(`sheet at ${start}: BOF type 0x${u16(read, pos + 6).toString(16)} does not match its BoundSheet type`);
       depth++;
     } else if (rid === REC_EOF) {
       if (len !== 0) fail('EOF record with a body');
@@ -302,9 +302,9 @@ function checkSheets(
   const seen = new Set<number>();
   const ranges: Array<[number, number]> = [];
   for (const sheet of sheets) {
-    if (seen.has(sheet.pos)) fail(\`two sheets share the offset \${sheet.pos}\`);
+    if (seen.has(sheet.pos)) fail(`two sheets share the offset ${sheet.pos}`);
     seen.add(sheet.pos);
-    if (sheet.pos < globalsEnd || sheet.pos >= size) fail(\`sheet offset \${sheet.pos} is outside the sheet area of the stream\`);
+    if (sheet.pos < globalsEnd || sheet.pos >= size) fail(`sheet offset ${sheet.pos} is outside the sheet area of the stream`);
     ranges.push([sheet.pos, walkSubstream(read, size, sheet.pos, sheet, version, bofLen, biff8, budget)]);
   }
   ranges.sort((a, b) => a[0] - b[0]);
@@ -320,11 +320,11 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
   }
   if (id !== REC_BOF) bad('workbook stream does not start with a BIFF BOF record');
   const bofLen = u16(read, 2);
-  if (bofLen !== 8 && bofLen !== 16) bad(\`BOF record length \${bofLen}\`);
+  if (bofLen !== 8 && bofLen !== 16) bad(`BOF record length ${bofLen}`);
   if (4 + bofLen > size) bad('BOF record overruns the stream');
   const version = u16(read, 4);
   if (u16(read, 6) !== DT_WORKBOOK_GLOBALS) bad('BOF is not a workbook-globals record');
-  if (version !== 0x0600 && version !== 0x0500) bad(\`unknown BIFF version 0x\${version.toString(16)}\`);
+  if (version !== 0x0600 && version !== 0x0500) bad(`unknown BIFF version 0x${version.toString(16)}`);
   const biff8 = version === 0x0600;
   const budget = new WorkbookBudget();
   budget.addRecord(); // workbook-globals BOF
@@ -336,8 +336,8 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (pos + 4 > size) bad('workbook-globals substream has no EOF record');
     const rid = u16(read, pos);
     const len = u16(read, pos + 2);
-    if (len > MAX_RECORD_DATA) bad(\`record 0x\${rid.toString(16)} length \${len} exceeds the BIFF maximum\`);
-    if (pos + 4 + len > size) bad(\`record 0x\${rid.toString(16)} overruns the stream\`);
+    if (len > MAX_RECORD_DATA) bad(`record 0x${rid.toString(16)} length ${len} exceeds the BIFF maximum`);
+    if (pos + 4 + len > size) bad(`record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) bad('nested BOF before the globals EOF');
     if (rid === REC_BOUNDSHEET) sheets.push(readBoundSheet(read, pos + 4, len, biff8, names));
