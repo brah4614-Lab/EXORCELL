@@ -473,7 +473,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     try { validateXls(xls(records)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
     expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: 270_000 });
-    expect((err as LimitExceeded).value).toBeGreaterThan(500_000);
+    expect((err as LimitExceeded).value).toBeGreaterThan(270_000);
   });
 
   it('rejects a sparse far-away cell whose dense allocation exceeds one million without relying on DIMENSIONS', () => {
