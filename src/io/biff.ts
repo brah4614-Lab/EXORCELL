@@ -11,7 +11,7 @@ const REC_SST = 0x00fc;
 const REC_CONTINUE = 0x003c;
 const DT_WORKBOOK_GLOBALS = 0x0005;
 const SHEET_BOF: Readonly<Record<number, number>> = { 0: 0x0010, 2: 0x0020 };
-const NAME_FORBIDDEN = /[\u0000\u0003:\\*?/[\\]]/;
+const NAME_FORBIDDEN = /[\u0000\u0003:\/\\*?\[\]]/;
 const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6]);
 
 const BIFF_LIMITS = Object.freeze({
