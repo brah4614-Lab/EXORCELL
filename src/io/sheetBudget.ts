@@ -13,6 +13,7 @@ export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxDenseSlots: 1_000_000,
   maxXmlDepth: 64,
   maxXmlElements: 600_000,
+  maxTotalXmlElements: 1_000_000,
   maxAttributesPerElement: 64,
 });
 
@@ -46,6 +47,81 @@ function address(value: string, part: string): { row: number; column: number } {
   return { row, column };
 }
 
+interface PartScanner {
+  write(bytes: Uint8Array): void;
+  finish(): WorksheetXmlBudget | null;
+}
+
+/**
+ * SheetJS 0.20.3 tokenizes OOXML with tag-matching regular expressions rather than
+ * an XML parser. A literal tag inside a comment or CDATA section can therefore be
+ * interpreted as package metadata by SheetJS while being ignored by the semantic
+ * validator. Parse every XML-like ZIP part with the same strict streaming parser
+ * before SheetJS and reject constructs that create that parser differential.
+ */
+class PackageXmlScanner implements PartScanner {
+  private readonly decoder = new TextDecoder('utf-8', { fatal: true });
+  private readonly parser = new SaxesParser({ xmlns: true });
+  private readonly part: string;
+  private readonly onElement: () => void;
+  private rootSeen = false;
+  private depth = 0;
+  private elements = 0;
+
+  constructor(part: string, onElement: () => void) {
+    this.part = part;
+    this.onElement = onElement;
+    this.parser.on('doctype', () => fail(this.part, 'XML DTD is not allowed'));
+    this.parser.on('comment', () => fail(this.part, 'XML comments are not allowed before SheetJS'));
+    this.parser.on('cdata', () => fail(this.part, 'XML CDATA sections are not allowed before SheetJS'));
+    this.parser.on('processinginstruction', () => fail(this.part, 'XML processing instructions are not allowed before SheetJS'));
+    this.parser.on('opentag', (_tag: SaxesTagNS) => {
+      this.rootSeen = true;
+      this.depth++;
+      this.elements++;
+      this.onElement();
+      if (this.depth > XLSX_PREFLIGHT_LIMITS.maxXmlDepth) fail(this.part, 'XML nesting is too deep');
+      if (this.elements > XLSX_PREFLIGHT_LIMITS.maxXmlElements) fail(this.part, 'XML has too many elements');
+    });
+    this.parser.on('closetag', () => { this.depth--; });
+  }
+
+  write(bytes: Uint8Array): void {
+    let value = '';
+    try { value = this.decoder.decode(bytes, { stream: true }); }
+    catch { fail(this.part, 'XML is not valid UTF-8'); }
+    this.writeText(value);
+  }
+
+  finish(): null {
+    let tail = '';
+    try { tail = this.decoder.decode(); }
+    catch { fail(this.part, 'XML is not valid UTF-8'); }
+    this.writeText(tail);
+    if (!this.rootSeen) fail(this.part, 'XML has no document element');
+    try { this.parser.close(); }
+    catch (e) {
+      if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
+      fail(this.part, 'malformed XML', e instanceof Error ? e.message.split('\n')[0] : String(e));
+    }
+    return null;
+  }
+
+  private writeText(value: string): void {
+    for (let start = 0; start < value.length;) {
+      let end = Math.min(start + 8192, value.length);
+      const last = value.charCodeAt(end - 1);
+      if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
+      try { this.parser.write(value.slice(start, end)); }
+      catch (e) {
+        if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
+        fail(this.part, 'malformed XML', e instanceof Error ? e.message.split('\n')[0] : String(e));
+      }
+      start = end;
+    }
+  }
+}
+
 class WorksheetScanner {
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
   private readonly parser = new SaxesParser({ xmlns: true });
@@ -66,11 +142,16 @@ class WorksheetScanner {
 
   private readonly part: string;
   private readonly onCell: () => void;
+  private readonly onElement: () => void;
 
-  constructor(part: string, onCell: () => void) {
+  constructor(part: string, onCell: () => void, onElement: () => void) {
     this.part = part;
     this.onCell = onCell;
+    this.onElement = onElement;
     this.parser.on('doctype', () => fail(this.part, 'worksheet XML must not contain a DTD'));
+    this.parser.on('comment', () => fail(this.part, 'XML comments are not allowed before SheetJS'));
+    this.parser.on('cdata', () => fail(this.part, 'XML CDATA sections are not allowed before SheetJS'));
+    this.parser.on('processinginstruction', () => fail(this.part, 'XML processing instructions are not allowed before SheetJS'));
     this.parser.on('opentag', (tag: SaxesTagNS) => this.open(tag));
     this.parser.on('closetag', (tag: SaxesTagNS) => {
       if (this.ignored) return;
@@ -127,7 +208,7 @@ class WorksheetScanner {
   private open(tag: SaxesTagNS): void {
     if (!this.rootSeen) {
       this.rootSeen = true;
-      if (tag.local !== 'worksheet' || !MAIN_NS.has(tag.uri)) { this.ignored = true; return; }
+      if (tag.local !== 'worksheet' || !MAIN_NS.has(tag.uri)) fail(this.part, 'worksheet part has an invalid SpreadsheetML root');
       this.namespace = tag.uri;
       this.depth = 1;
       this.elements = 1;
@@ -136,6 +217,7 @@ class WorksheetScanner {
     if (this.ignored) return;
     this.depth++;
     this.elements++;
+    this.onElement();
     if (this.depth > XLSX_PREFLIGHT_LIMITS.maxXmlDepth) fail(this.part, 'worksheet XML nesting is too deep');
     if (this.elements > XLSX_PREFLIGHT_LIMITS.maxXmlElements) fail(this.part, 'worksheet XML has too many elements');
     const attrs = Object.values(tag.attributes).filter((a) => !a.uri.endsWith('/xmlns/'));
@@ -201,15 +283,22 @@ class WorksheetScanner {
 export class WorkbookXmlBudget {
   private totalXmlBytes = 0;
   private totalCellElements = 0;
+  private totalXmlElements = 0;
   private totalDenseSlots = 0;
   private readonly sheets = new Map<string, WorksheetXmlBudget>();
 
-  begin(part: string, declaredBytes: number): WorksheetScanner | null {
-    if (!part.endsWith('.xml')) return null;
+  private accountXmlElement(): void {
+    this.totalXmlElements++;
+    if (this.totalXmlElements > XLSX_PREFLIGHT_LIMITS.maxTotalXmlElements) {
+      throw new LimitExceeded('A', 'total-xml-elements', this.totalXmlElements, XLSX_PREFLIGHT_LIMITS.maxTotalXmlElements);
+    }
+  }
+
+  begin(part: string, declaredBytes: number): PartScanner | null {
+    const isXmlPart = part.endsWith('.xml') || part.endsWith('.rels') || part.endsWith('.vml');
+    if (!isXmlPart) return null;
     const pathParts = part.split('/');
     const isWorksheet = pathParts.length === 3 && pathParts[0] === 'xl' && pathParts[1] === 'worksheets' && pathParts[2].endsWith('.xml');
-    const boundedXmlPart = isWorksheet || part === 'xl/sharedstrings.xml' || part === 'xl/styles.xml';
-    if (!boundedXmlPart) return null;
     if (declaredBytes > XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) {
       throw new LimitExceeded('A', 'xml-part-size', declaredBytes, XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes);
     }
@@ -217,15 +306,16 @@ export class WorkbookXmlBudget {
     if (this.totalXmlBytes > XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes) {
       throw new LimitExceeded('A', 'total-xml-size', this.totalXmlBytes, XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes);
     }
-    return isWorksheet ? new WorksheetScanner(part, () => {
+    if (!isWorksheet) return new PackageXmlScanner(part, () => this.accountXmlElement());
+    return new WorksheetScanner(part, () => {
       this.totalCellElements++;
       if (this.totalCellElements > XLSX_PREFLIGHT_LIMITS.maxCellElements) {
         throw new LimitExceeded('A', 'worksheet-cell-elements', this.totalCellElements, XLSX_PREFLIGHT_LIMITS.maxCellElements);
       }
-    }) : null;
+    }, () => this.accountXmlElement());
   }
 
-  finish(part: string, scanner: WorksheetScanner | null): void {
+  finish(part: string, scanner: PartScanner | null): void {
     if (!scanner) return;
     const result = scanner.finish();
     if (!result) return;
