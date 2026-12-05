@@ -71,6 +71,25 @@ interface Rel { readonly id: string; readonly type: string; readonly target: str
 
 const fail = (reason: string, detail: string): never => { throw new InvalidArchive(reason, detail); };
 
+function rejectForeignSheetTokens(workbook: XmlElement, canonicalSheets: XmlElement): void {
+  const visit = (element: XmlElement, parent: XmlElement | null): void => {
+    if (element.local === 'sheets' && element !== canonicalSheets) {
+      fail('contradictory OOXML namespaces', 'workbook contains a noncanonical <sheets> token');
+    }
+    if (element.local === 'sheet' && (element.uri !== workbook.uri || parent !== canonicalSheets)) {
+      fail('contradictory OOXML namespaces', 'workbook contains a foreign or misplaced <sheet> token');
+    }
+    if (element === canonicalSheets && parent !== workbook) {
+      fail('contradictory OOXML namespaces', 'workbook <sheets> element is misplaced');
+    }
+    if (element.local === 'sheet' && element.children.length !== 0) {
+      fail('invalid workbook part', 'workbook <sheet> entries must be empty');
+    }
+    for (const child of element.children) visit(child, element);
+  };
+  visit(workbook, null);
+}
+
 /**
  * Resolves an internal relationship target against the source part's directory ('' = package
  * root). Returns the package part name (no leading slash), or throws on anything unsafe.
@@ -121,6 +140,7 @@ function parseRelationships(text: string, part: string, baseDir: string, parts: 
   const ids = new Set<string>();
   for (const el of root.children) {
     if (el.uri !== NS.pkgRels || el.local !== 'Relationship') fail('invalid relationships part', `${part}: unexpected element ${el.local}`);
+    if (el.children.length !== 0) fail('invalid relationships part', `${part}: Relationship elements must be empty`);
     const id = attrValue(el, 'Id');
     const type = attrValue(el, 'Type');
     const target = attrValue(el, 'Target');
@@ -151,6 +171,7 @@ class ContentTypes {
     if (root.uri !== NS.contentTypes || root.local !== 'Types') fail('invalid content types', 'root must be Types in the content-types namespace');
     for (const el of root.children) {
       if (el.uri !== NS.contentTypes) fail('invalid content types', `unexpected element ${el.local}`);
+      if (el.children.length !== 0) fail('invalid content types', `${el.local} elements must be empty`);
       const ct = attrValue(el, 'ContentType');
       if (!ct) fail('invalid content types', `${el.local} without ContentType`);
       if (el.local === 'Default') {
@@ -217,16 +238,11 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
   }
   if (wb.uri !== MAIN_NS[variant]) fail('contradictory OOXML namespaces', `OfficeDocument relationship is ${variant} but workbook.xml uses the other namespace`);
   // SheetJS 0.20.3 matches workbook/sheets/sheet tags by local name with an optional
-  // namespace prefix. Do not silently ignore foreign-namespace workbook sheet tokens:
-  // they could be invisible to this namespace-aware validator but visible to SheetJS.
-  if (wb.children.some((el) => el.local === 'sheets' && el.uri !== wb.uri)) {
-    fail('contradictory OOXML namespaces', 'workbook contains a foreign-namespace <sheets> element');
-  }
+  // namespace prefix. Require one canonical hierarchy so foreign or misplaced tokens
+  // cannot be ignored here but interpreted as workbook sheets by SheetJS.
   const sheetsEl = childElements(wb, wb.uri, 'sheets');
   if (sheetsEl.length !== 1) fail('invalid workbook part', 'exactly one <sheets> element is required');
-  if (sheetsEl[0].children.some((el) => el.local === 'sheet' && el.uri !== wb.uri)) {
-    fail('contradictory OOXML namespaces', 'workbook contains a foreign-namespace <sheet> element');
-  }
+  rejectForeignSheetTokens(wb, sheetsEl[0]);
   const sheetEls = childElements(sheetsEl[0], wb.uri, 'sheet');
   if (sheetEls.length === 0) fail('invalid workbook part', 'no <sheet> entries');
   if (sheetEls.length > FILE_LIMITS.maxSheets) throw new LimitExceeded('A', 'sheets', sheetEls.length, FILE_LIMITS.maxSheets);
