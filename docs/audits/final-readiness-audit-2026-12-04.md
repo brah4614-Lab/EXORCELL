@@ -1,9 +1,10 @@
 # EXORCELL — Final Release Readiness Audit
 
-**Audit date:** 2026-12-04  
+**Audit opened:** 2026-12-04  
 **Audited repository:** `brah4614-Lab/EXORCELL`  
 **Baseline `main` before this mitigation:** `12ea0932385c71f4b52c4d3760aea1c9f86f59d3`  
-**Current release posture:** NOT READY for user-file import or hackathon submission.
+**Historical pre-submission posture:** NOT READY for user-file import or hackathon submission.  
+**Current status (2026-12-05):** Devpost submission is owner-reported as submitted at 00:58 Riyadh before the 01:00 close; the public demo is deployed and live-checked; untrusted user-file XLSX/XLS import remains NOT ACCEPTED and disabled.
 
 ## 1. Verified repository and CI state
 
@@ -230,4 +231,45 @@ Full evidence, method and numbers: `docs/k5-security-evidence.md`. Branch `secur
 - XLS remains **NOT ACCEPTED**: BIFF worksheet records and the SheetJS XLS parse-phase memory are not fully validated.
 - Wider browser/OS evidence and an independent security review remain absent.
 - The synthetic benchmark was rerun in CI on 2026-12-05 on the PR #14 candidate (run [47449686722](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47449686722)); artifact [15902500630](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47449686722/artifacts/15902500630) contains `docs/benchmark-results.md` and `bench/results.json`. Results: seed 20261203, generator 1.1.0, Node v24.22.3; 200 workbooks, 290 planted bugs, 0 findings on 50 clean workbooks, TP/FP/FN 101/0/0, 211/0/0, 64/0/0; no misses. Dense sheet 300,020 cells: model 335 ms, detectors 246 ms; corpus 194 ms. This remains a synthetic benchmark, not real-world accuracy or browser performance. Task 18.3 and benchmark freshness under task 26 are now evidenced.
+
+
+
+## 12. Final post-submission verification — 2026-12-05
+
+**Final main:** e681c71d66bb23800c399c4fb32d29f65b4e1475  
+**Merged PRs:** #13 (K5 + CSV/fix-preview/evaluator hardening), #14 (documentation + benchmark in CI), #15 (offline replica generation + grid-outline E2E).
+
+### 12.1 Exact-main verification
+
+- CI [47451445783](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47451445783): success on exact final SHA; typecheck, **24/24 files and 530/530 unit/property tests**, synthetic benchmark, RR/PHE replica generation, production build, Network/CSP guard, **13/13 Playwright tests**, npm audit (**0 vulnerabilities**), and both evidence artifacts uploaded.
+- GitHub Pages deployment [47451445937](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47451445937): success on exact final SHA.
+- Public live-site check [47451539227](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47451539227): success on exact final SHA. Chromium smoke test passed against the published page.
+
+### 12.2 Reproducible illustrative replica generation
+
+CI executes npm run replicas using the same functions as the browser demo. It generates files only in the ephemeral runner directory, checks XLSX/CFB signatures and the CSV header, and prints size/SHA-256 evidence:
+
+| Output | Bytes | SHA-256 |
+|---|---:|---|
+| RR illustrative XLSX | 10,470 | 4ef10c015a6cebcc1adb15a10791507b005bc25abda561eec5dbf4b30b9de6ed |
+| PHE illustrative XLS | 6,807,552 | c2fe3cd6f2543a73ca2e917ab2863afc355e9273884590e5764cb1aa24340684 |
+| PHE source CSV | 2,848,276 | d9bdcd77869ff04a10724f8591bdfe2241a40b8c828534e6f37425fb6f686c6f |
+
+The PHE XLS generation uses the legacy 65,536-row BIFF8 format as an illustrative replica. This generated-file check validates output signatures and generation; it does not constitute acceptance of arbitrary user-supplied XLS files.
+
+### 12.3 Benchmark and final product checks
+
+- Seed 20261203, generator 1.1.0, Node v24.22.3; 200 synthetic workbooks, 290 planted bugs, 50 clean workbooks with zero findings; detector TP/FP/FN: Range Ghost 101/0/0, Imposter Cell 211/0/0, Truncation Wraith 64/0/0; dense sheet 300,020 cells: model 335 ms and detectors 246 ms; corpus 194 ms. This is synthetic accuracy/performance evidence on the CI runner, not real-world accuracy or browser performance.
+- CSV parsing has explicit bounds: 50 MiB file, 250,000 rows, 256 columns per row, 2,000,000 fields and 1 MiB per field. Incomplete/blank keys produce a visible incomplete NOTE, not a false no-loss or CONFIRMED outcome.
+- Fix preview remains bounded to 200 visible changes and discloses the full affected-change count and truncation.
+- Range Ghost uses per-sheet aggregate and sibling indexes plus a cached data-block walk; the dense benchmark remains measured separately from browser latency.
+
+### 12.4 Remaining acceptance boundaries
+
+- USER_FILE_IMPORT_ENABLED remains false and is enforced at the importWorkbook() boundary before byte inspection or SheetJS invocation. Built-in generated replicas are a separate trusted in-app path.
+- XLSX remains NOT ACCEPTED: SheetJS parse-phase memory is unbounded before Stage-B limits; the recorded +505 MiB observation for a two-million-cell workbook is empirical and does not establish a universal cap.
+- XLS remains NOT ACCEPTED: BIFF worksheet cell records are not fully interpreted, and SheetJS XLS parse-phase memory has not been bounded.
+- Cross-browser/OS evidence and an independent security review remain absent. No user-file import path is enabled.
+- Task 25 remains open because the repository does not independently verify the submitted video's exact under-3-minute duration and all content requirements. The owner-reported submission/playback status is recorded separately.
+- K4 remains pending for an actual Kiro CLI review session. A separate non-Kiro static review of commit abe7611 is recorded at docs/audits/numeric-boundary-review-2026-12-05.md; it does not satisfy K4.
 
