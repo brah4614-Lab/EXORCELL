@@ -430,10 +430,10 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     const badIndex = cell(0x00fd, 0, 0, [...le32(1)]);
     expect(() => validateXls(xls(badIndex, 0x0600, sst))).toThrow(/shared-string index/);
     expect(() => validateXls(xls([], 0x0600, record(0x00fc, [...le32(200_001), ...le32(200_001)])))).toThrow(LimitExceeded);
-    expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)]))).toThrow(/SST record/);
+    expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)])))).toThrow(/SST record/);
   });
 
-  it('rejects more than 100,000 worksheet cells before SheetJS', () => {
+  it('rejects more than 500,000 worksheet cells before SheetJS', () => {
     const records: number[] = [];
     for (let row = 0; row < 1954; row++) {
       const body = [...le16(row), ...le16(0)];
