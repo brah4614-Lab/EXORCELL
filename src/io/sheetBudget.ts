@@ -211,9 +211,12 @@ class WorksheetScanner {
     if (!this.rootSeen) {
       this.rootSeen = true;
       if (tag.local !== 'worksheet' || !MAIN_NS.has(tag.uri)) fail(this.part, 'worksheet part has an invalid SpreadsheetML root');
+      const rootAttrs = Object.values(tag.attributes).filter((a) => !a.uri.endsWith('/xmlns/'));
+      if (rootAttrs.length > XLSX_PREFLIGHT_LIMITS.maxAttributesPerElement) fail(this.part, 'worksheet XML root has too many attributes');
       this.namespace = tag.uri;
       this.depth = 1;
       this.elements = 1;
+      this.onElement();
       return;
     }
     if (this.ignored) return;
