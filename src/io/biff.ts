@@ -99,10 +99,6 @@ class SheetBudget {
     if (row >= BIFF_LIMITS.maxRows) fail(`${this.name}: row index ${row} exceeds BIFF8 limit 65535`);
   }
 
-  private checkColumn(column: number): void {
-    if (column >= BIFF_LIMITS.maxColumns) fail(`${this.name}: column index ${column} exceeds BIFF8 limit 255`);
-  }
-
   addRowRecord(row: number): void {
     this.checkRow(row);
     this.maxRowExclusive = Math.max(this.maxRowExclusive, row + 1);
@@ -130,7 +126,7 @@ class SheetBudget {
     }
     const slots = rowLast * colLast;
     this.dimensionSlots = Math.max(this.dimensionSlots, slots);
-    this.checkArea(slots, 'DIMENSIONS');
+    this.checkArea(slots);
   }
 
   addFormulaRange(rowFirst: number, rowLast: number, colFirst: number, colLast: number, record: string): void {
@@ -139,10 +135,10 @@ class SheetBudget {
     }
     const slots = (rowLast + 1) * (colLast + 1);
     this.formulaRangeSlots = Math.max(this.formulaRangeSlots, slots);
-    this.checkArea(slots, record);
+    this.checkArea(slots);
   }
 
-  private checkArea(slots: number, record: string): void {
+  private checkArea(slots: number): void {
     if (slots > BIFF_LIMITS.maxDenseSlots) {
       throw new LimitExceeded('A', 'biff-dense-slots', slots, BIFF_LIMITS.maxDenseSlots);
     }
