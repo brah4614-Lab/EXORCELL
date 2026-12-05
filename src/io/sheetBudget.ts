@@ -104,7 +104,7 @@ class PackageXmlScanner implements PartScanner {
     try { this.parser.close(); }
     catch (e) {
       if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
-      fail(this.part, 'malformed XML', e instanceof Error ? e.message.split('\n')[0] : String(e));
+      fail(this.part, 'malformed XML part', e instanceof Error ? e.message.split('\n')[0] : String(e));
     }
     return null;
   }
@@ -117,7 +117,7 @@ class PackageXmlScanner implements PartScanner {
       try { this.parser.write(value.slice(start, end)); }
       catch (e) {
         if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
-        fail(this.part, 'malformed XML', e instanceof Error ? e.message.split('\n')[0] : String(e));
+        fail(this.part, 'malformed XML part', e instanceof Error ? e.message.split('\n')[0] : String(e));
       }
       start = end;
     }
