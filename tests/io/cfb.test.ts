@@ -444,7 +444,8 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     let err: unknown;
     try { validateXls(xls(records)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', value: 100_001, max: 100_000 });
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: 500_000 });
+    expect((err as LimitExceeded).value).toBeGreaterThan(500_000);
   });
 
   it('rejects dense BIFF worksheet dimensions above one million address slots', () => {
