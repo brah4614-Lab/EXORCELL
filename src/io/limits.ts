@@ -14,6 +14,7 @@ export type LimitName =
   | 'file-size' | 'zip-entries' | 'central-directory-size' | 'entry-declared-size' | 'total-declared-size'
   | 'entry-actual-size' | 'total-actual-size' | 'worksheet-parts' | 'sheets' | 'non-empty-cells'
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
+  | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots';
 
 const LABELS: Record<LimitName, string> = {
@@ -30,6 +31,10 @@ const LABELS: Record<LimitName, string> = {
   'xml-part-size': 'one OOXML part size (8 MiB)',
   'total-xml-size': 'total OOXML part size (32 MiB)',
   'total-xml-elements': 'total OOXML XML elements (1,000,000)',
+  'biff-records': 'BIFF records (1,000,000)',
+  'biff-cell-records': 'BIFF worksheet cell records (100,000)',
+  'biff-dense-slots': 'BIFF worksheet dense allocation footprint (1,000,000 slots)',
+  'biff-shared-strings': 'BIFF shared strings (100,000)',
   'worksheet-cell-elements': 'preflight worksheet cell elements (100,000)',
   'worksheet-row-index': 'worksheet row index (100,000)',
   'worksheet-column-index': 'worksheet column index (16,384)',
