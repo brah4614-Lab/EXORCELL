@@ -307,7 +307,7 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(d)).biff).toBe('BIFF8');
   });
   it('rejects no BoundSheet, bad record lengths, name fields and hidden state', () => {
-    bad(xls(biffWorkbook(0x0600, []).data), /no BoundSheet/);
+    bad(buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, []).data }] }).bytes, /no BoundSheet/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 0; }), /name length 0/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 32; }), /name length 32/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 3; }), /does not fill its record/);
