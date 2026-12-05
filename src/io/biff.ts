@@ -19,8 +19,8 @@ const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x
 const BIFF_LIMITS = Object.freeze({
   maxRecords: 1_000_000,
   maxCells: 270_000,
-  // Bound worksheet row/array metadata as well as cell-driven grids. The exact cap
-  // preserves the 65,536 x 5-column stress fixture (327,680 slots) and the built-in PHE replica.
+  // Bound worksheet row/array metadata as well as cell-driven grids. The cap preserves
+  // the 269,752-cell / 335,288 row-slot stress workbook and the built-in PHE replica.
   maxDenseSlots: 335_536,
   maxSharedStrings: 100_000,
   maxSheets: FILE_LIMITS.maxSheets,
