@@ -206,7 +206,7 @@ PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747]
 
 ## 11. Post-H2 and legacy-XLS remediation — 2026-12-05 (branch-only; not yet merged)
 
-**Implementation branch:** fix/security-ooxml-parser-parity-20261205. **Verified head:** b3e891debaf4c04d1aad497721fb11c92b7306c7. USER_FILE_IMPORT_ENABLED=false remained unchanged throughout.
+**Implementation branch:** fix/security-ooxml-parser-parity-20261205. **Verified head:** 35fdf245b7644ab1b137a064e451770e53c1e190. USER_FILE_IMPORT_ENABLED=false remained unchanged throughout.
 
 ### 11.1 SheetJS OOXML tokenization differential (H2): closed in code and regression-tested
 - src/io/sheetBudget.ts now validates every XML-like package part read from the archive (.xml, .rels, .vml) through a streaming, fatal-UTF-8 saxes parser before SheetJS, rather than scanning only worksheet XML.
@@ -222,15 +222,15 @@ PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747]
 - This is a bounded preflight for allocation-driving worksheet structures, not a complete semantic implementation of every BIFF record type. Unknown records are still passed to SheetJS after framing and global record-count limits. This limitation is part of the independent reviewer's scope.
 
 ### 11.3 Exact CI evidence on this branch head
-GitHub Actions 47476539978 succeeded on b3e891debaf4c04d1aad497721fb11c92b7306c7:
+GitHub Actions 47477082154 succeeded on 35fdf245b7644ab1b137a064e451770e53c1e190:
 - Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
 - Unit/property suite: **25/25 test files; 559/559 tests**.
 - Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
 - Dependency audit: **0 vulnerabilities**.
 - Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
-- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 138 MiB, peak 212 MiB, **+74 MiB**.
-- XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 132 MiB, peak 434 MiB, **+302 MiB**.
-- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 122 MiB, peak 345 MiB, **+223 MiB**.
+- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 140 MiB, peak 211 MiB, **+71 MiB**.
+- XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 130 MiB, peak 436 MiB, **+305 MiB**.
+- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 121 MiB, peak 344 MiB, **+224 MiB**.
 - All three measurements were below the CI fail threshold of 384 MiB. They are single-run, Linux/Node measurements, not a universal memory guarantee for all browsers/devices.
 
 ### 11.4 Acceptance decision — still NOT ACCEPTED
