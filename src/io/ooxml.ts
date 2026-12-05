@@ -216,8 +216,17 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     fail('invalid workbook part', 'root must be workbook in a SpreadsheetML main namespace');
   }
   if (wb.uri !== MAIN_NS[variant]) fail('contradictory OOXML namespaces', `OfficeDocument relationship is ${variant} but workbook.xml uses the other namespace`);
+  // SheetJS 0.20.3 matches workbook/sheets/sheet tags by local name with an optional
+  // namespace prefix. Do not silently ignore foreign-namespace workbook sheet tokens:
+  // they could be invisible to this namespace-aware validator but visible to SheetJS.
+  if (wb.children.some((el) => el.local === 'sheets' && el.uri !== wb.uri)) {
+    fail('contradictory OOXML namespaces', 'workbook contains a foreign-namespace <sheets> element');
+  }
   const sheetsEl = childElements(wb, wb.uri, 'sheets');
   if (sheetsEl.length !== 1) fail('invalid workbook part', 'exactly one <sheets> element is required');
+  if (sheetsEl[0].children.some((el) => el.local === 'sheet' && el.uri !== wb.uri)) {
+    fail('contradictory OOXML namespaces', 'workbook contains a foreign-namespace <sheet> element');
+  }
   const sheetEls = childElements(sheetsEl[0], wb.uri, 'sheet');
   if (sheetEls.length === 0) fail('invalid workbook part', 'no <sheet> entries');
   if (sheetEls.length > FILE_LIMITS.maxSheets) throw new LimitExceeded('A', 'sheets', sheetEls.length, FILE_LIMITS.maxSheets);

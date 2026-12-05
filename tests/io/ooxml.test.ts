@@ -165,6 +165,16 @@ describe('OOXML: workbook sheets and relationships', () => {
     const rels = v.workbookRels.replace('</Relationships>', `<Relationship Id="rId2" Type="${T}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`);
     await rejected(pkg({ workbookRels: rels, workbook: v.workbook.replace('</sheets>', '<sheet name="B" sheetId="2" r:id="rId2"/></sheets>') }), /duplicate sheet part/);
   });
+  it('rejects foreign-namespace workbook sheet tokens before SheetJS', async () => {
+    const foreignSheet = v.workbook.replace('</sheets>',
+      '<x:sheet xmlns:x="urn:exorcell:foreign" name="Hidden" sheetId="2" r:id="rId1"/></sheets>');
+    await rejected(pkg({ workbook: foreignSheet }), /foreign-namespace <sheet>/);
+
+    const foreignSheets = v.workbook.replace('</workbook>',
+      '<x:sheets xmlns:x="urn:exorcell:foreign"><x:sheet name="Hidden" sheetId="2" r:id="rId1"/></x:sheets></workbook>');
+    await rejected(pkg({ workbook: foreignSheets }), /foreign-namespace <sheets>/);
+  });
+
   it('no <sheets> or no <sheet> entries; wrong root', async () => {
     await rejected(pkg({ workbook: v.workbook.replace(/<sheets>.*<\/sheets>/, '') }), /exactly one <sheets>/);
     await rejected(pkg({ workbook: v.workbook.replace(/<sheet name.*\/><\/sheets>/, '</sheets>') }), /no <sheet> entries/);
