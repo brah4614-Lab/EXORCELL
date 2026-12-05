@@ -5,7 +5,8 @@ import { FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './l
 
 const REC_BOF = 0x0809;
 const REC_EOF = 0x000a;
-const MAX_RECORD_DATA = 8224; // BIFF8 maximum record body
+const MAX_RECORD_DATA_BIFF5 = 2080;
+const MAX_RECORD_DATA_BIFF8 = 8224;
 const REC_BOUNDSHEET = 0x0085;
 const REC_SST = 0x00fc;
 const REC_CONTINUE = 0x003c;
@@ -278,7 +279,8 @@ function walkSubstream(
     if (pos + 4 > size) fail(`sheet substream at ${start} has no EOF record`);
     const rid = u16(read, pos);
     const len = u16(read, pos + 2);
-    if (len > MAX_RECORD_DATA || pos + 4 + len > size) fail(`sheet substream at ${start}: record 0x${rid.toString(16)} overruns the stream`);
+    if (len > (biff8 ? MAX_RECORD_DATA_BIFF8 : MAX_RECORD_DATA_BIFF5)) fail(`sheet substream at ${start}: record 0x${rid.toString(16)} exceeds the BIFF maximum`);
+    if (pos + 4 + len > size) fail(`sheet substream at ${start}: record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) {
       if (len !== bofLen || pos + 12 > size) fail(`sheet substream at ${start}: BOF record length ${len}`);
@@ -342,12 +344,13 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
 
   const sheets: Sheet[] = [];
   const names = new Set<string>();
+  let hasPreviousGlobalRecord = false;
   let pos = 4 + bofLen;
   for (let n = 0; n < size / 4 + 1; n++) {
     if (pos + 4 > size) bad('workbook-globals substream has no EOF record');
     const rid = u16(read, pos);
     const len = u16(read, pos + 2);
-    if (len > MAX_RECORD_DATA) bad(`record 0x${rid.toString(16)} length ${len} exceeds the BIFF maximum`);
+    if (len > (biff8 ? MAX_RECORD_DATA_BIFF8 : MAX_RECORD_DATA_BIFF5)) bad(`record 0x${rid.toString(16)} length ${len} exceeds the BIFF maximum`);
     if (pos + 4 + len > size) bad(`record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) bad('nested BOF before the globals EOF');
@@ -361,13 +364,14 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
       if (!biff8 || len < 8) bad('invalid SST record');
       budget.setSst(u32(read, pos + 4), u32(read, pos + 8));
     }
-    if (rid === REC_CONTINUE && !budget.hasSst) bad('orphan CONTINUE before the SST record');
+    if (rid === REC_CONTINUE && !hasPreviousGlobalRecord) bad('orphan CONTINUE without a preceding workbook-global record');
     if (rid === REC_EOF) {
       if (len !== 0) bad('EOF record with a body');
       if (budget.hasLabelSst && !budget.hasSst) bad('LABELSST records exist without SST');
       checkSheets(read, size, sheets, pos + 4, version, bofLen, biff8, budget);
       return biff8 ? 'BIFF8' : 'BIFF5';
     }
+    hasPreviousGlobalRecord = true;
     pos += 4 + len;
   }
   return bad('record walk did not terminate');
