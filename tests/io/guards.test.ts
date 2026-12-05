@@ -24,8 +24,8 @@ describe('Stage A: valid archives', () => {
   it('accepts both data-descriptor forms and directory entries', async () => {
     const bytes = buildZip(minimalXlsxEntries([
       { name: 'xl/media/', data: '' },
-      { name: 'docProps/a.xml', data: 'x'.repeat(5000), descriptor: 'sig' },
-      { name: 'docProps/b.xml', data: 'y'.repeat(5000), descriptor: 'nosig' },
+      { name: 'docProps/a.bin', data: 'x'.repeat(5000), descriptor: 'sig' },
+      { name: 'docProps/b.bin', data: 'y'.repeat(5000), descriptor: 'nosig' },
     ]));
     await expect(stageA(bytes)).resolves.toBeTruthy();
   });
@@ -78,7 +78,7 @@ describe('Stage A: limits', () => {
   });
   it('aborts streaming as soon as an actual byte budget is exceeded (bomb), keeping nothing', async () => {
     const payload = new Uint8Array(4 * 1024 * 1024); // 4 MB of zeros compresses to a few KB
-    const bomb = buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.xml', data: payload }]));
+    const bomb = buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.bin', data: payload }]));
     const err = await stageA(bomb, { lowerActualBudget: { entry: 1024 * 1024 } }).catch((e) => e);
     expect(err).toMatchObject({ stage: 'A', limit: 'entry-actual-size' });
     const err2 = await stageA(bomb, { lowerActualBudget: { total: 2 * 1024 * 1024 } }).catch((e) => e);
