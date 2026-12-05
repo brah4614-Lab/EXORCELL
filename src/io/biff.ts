@@ -3,6 +3,8 @@
 // row extent and declared range; the parser never allocates a workbook-sized grid itself.
 import { FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 
+export const BIFF_MAX_RECORDS = 350000;
+
 const REC_BOF = 0x0809;
 const REC_EOF = 0x000a;
 const MAX_RECORD_DATA_BIFF5 = 2080;
@@ -17,7 +19,7 @@ const NAME_FORBIDDEN = /[\u0000\u0003:\/\\*?\[\]]/;
 const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6]);
 
 const BIFF_LIMITS = Object.freeze({
-  maxRecords: 1_000_000,
+  maxRecords: BIFF_MAX_RECORDS,
   maxCells: 270_000,
   // Bound worksheet row/array metadata as well as cell-driven grids. The cap preserves
   // the 269,752-cell / 335,288 row-slot stress workbook and the built-in PHE replica.

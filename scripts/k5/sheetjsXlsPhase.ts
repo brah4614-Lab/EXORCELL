@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import * as XLSX from 'xlsx';
 import { validateXls } from '../../src/io/cfb.ts';
+import { BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { FILE_LIMITS } from '../../src/io/limits.ts';
 import { biffWorkbook, buildCfbEx } from '../../tests/io/cfbBuilder.ts';
 
@@ -136,9 +137,9 @@ if (!isMainThread) {
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sheets: sheetCount, rowRecords: rowRecordCount, framingRecords: framingRecordCount, totalRecords, denseSlots: rowRecordCount }));
 } else if (process.argv[2] === 'gen-record-flood') {
-  // 999,994 zero-length unknown records plus six framing records = the 1,000,000 record cap.
-  // The memory probe verifies that SheetJS does not turn record framing into excessive allocations.
-  const count = 999_994;
+  // Exact BIFF_MAX_RECORDS boundary: the six minimal workbook/sheet framing records
+  // plus unknown records. CI parses this file through preflight and SheetJS and measures RSS.
+  const count = BIFF_MAX_RECORDS - 6;
   const base = biffWorkbook(0x0600, [{ name: 'Data' }]).data;
   const records = new Uint8Array(count * 4);
   const view = new DataView(records.buffer);
@@ -151,7 +152,7 @@ if (!isMainThread) {
   const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookBytes }] }).bytes;
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Record-flood XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
-  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, unknownRecords: count, framingRecords: 6, totalRecords: 1_000_000 }));
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, unknownRecords: count, framingRecords: 6, totalRecords: BIFF_MAX_RECORDS }));
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));

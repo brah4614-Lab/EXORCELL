@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { validateXls } from '../../src/io/cfb.ts';
+import { BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
 import { InvalidArchive, LimitExceeded, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
 import { biff8Globals, biffWorkbook, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
@@ -532,13 +533,13 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(parser.calls).toBe(0);
   });
 
-  it('enforces the one-million BIFF record budget at the boundary before SheetJS', async () => {
+  it('enforces the measured BIFF record budget at the boundary before SheetJS', async () => {
     const recordFlood = (count: number): Uint8Array => {
       const base = biffWorkbook(0x0600, [{ name: 'Data' }]).data;
       const records = new Uint8Array(count * 4);
       const view = new DataView(records.buffer);
       for (let i = 0; i < count; i++) {
-        view.setUint16(i * 4, 0xffff, true); // unknown, zero-length, allocation-free BIFF records
+        view.setUint16(i * 4, 0xffff, true); // unknown, zero-length records retained by SheetJS
       }
       const prefix = base.subarray(0, base.length - 4);
       const out = new Uint8Array(prefix.length + records.length + 4);
@@ -549,14 +550,19 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     };
 
     // The minimal fixture has six framing records outside the injected run.
-    expect(validateXls(recordFlood(999_994)).biff).toBe('BIFF8');
+    expect(validateXls(recordFlood(BIFF_MAX_RECORDS - 6)).biff).toBe('BIFF8');
 
     const parser = spy();
-    const overBudget = recordFlood(999_995);
+    const overBudget = recordFlood(BIFF_MAX_RECORDS - 5);
     const err = await importWorkbook('record-heavy.xls', overBudget, parser, { trustedInAppReplica: true })
       .then(() => null, (error) => error);
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-records', value: 1_000_001, max: 1_000_000 });
+    expect(err).toMatchObject({
+      stage: 'A',
+      limit: 'biff-records',
+      value: BIFF_MAX_RECORDS + 1,
+      max: BIFF_MAX_RECORDS,
+    });
     expect(parser.calls).toBe(0);
   });
 });
