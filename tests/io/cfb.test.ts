@@ -408,11 +408,14 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
   const xls = (records: number[], version = 0x0600, globalRecords: number[] = []) =>
     buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(version, [{ name: 'Data', records }], globalRecords).data }] }).bytes;
 
-  it('accepts CONTINUE after non-SST globals records and rejects orphan CONTINUE', () => {
-    const base = record(0x0042, new Array(12).fill(0));
-    const continuation = record(0x003c, [0, 0]);
-    expect(validateXls(xls([], 0x0500, [...base, ...continuation])).biff).toBe('BIFF5');
+  it('accepts a valid SST CONTINUE chain and rejects CONTINUE after a fixed-length global record', () => {
+    const le32 = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    const continuedString = record(0x00fc, [...le32(1), ...le32(1), ...le16(2), 0, 65]);
+    const continuation = record(0x003c, [0, 66]);
+    expect(validateXls(xls([], 0x0600, [...continuedString, ...continuation])).biff).toBe('BIFF8');
 
+    const fixedLength = record(0x0042, [0xb0, 0x04]);
+    expect(() => validateXls(xls([], 0x0600, [...fixedLength, ...continuation]))).toThrow(/non-continuable/);
     const orphan = biffWorkbook(0x0600, [], continuation);
     const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: orphan.data }] }).bytes;
     expect(() => validateXls(bytes)).toThrow(/orphan CONTINUE/);
