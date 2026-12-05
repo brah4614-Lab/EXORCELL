@@ -82,7 +82,7 @@ if (!isMainThread) {
   // The last cell is deliberately far away; DIMENSIONS and cell extents must both be budgeted.
   const rowCount = 1_280;
   const populatedRows = 390;
-  const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV3906' };
+  const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV1280' };
   let cells = 0;
   for (let row = 0; row < populatedRows; row++) {
     for (let col = 0; col < 256; col++) {

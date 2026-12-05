@@ -517,7 +517,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
   });
 
   it('accepts the exact 327,680 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
-    const row = (index: number) => record(0x0208, [...le16(index), ...le16(0), ...le16(0), ...le16(255), ...new Array(10).fill(0)]);
+    const row = (index: number) => record(0x0208, [...le16(index), ...le16(0), ...le16(0), ...le16(255), ...new Array(8).fill(0)]);
     const makeWorkbook = (sheetCount: number) => {
       const sheets = Array.from({ length: sheetCount }, (_, i) => ({
         name: 'S' + i,
