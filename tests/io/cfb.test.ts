@@ -457,7 +457,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)])))).toThrow(/SST record/);
   });
 
-  it('rejects more than 500,000 worksheet cells before SheetJS', () => {
+  it('rejects more than 270,000 worksheet cells before SheetJS', () => {
     const records: number[] = [];
     for (let row = 0; row < 1954; row++) {
       const body = [...le16(row), ...le16(0)];
@@ -468,7 +468,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     let err: unknown;
     try { validateXls(xls(records)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: 500_000 });
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: 270_000 });
     expect((err as LimitExceeded).value).toBeGreaterThan(500_000);
   });
 
