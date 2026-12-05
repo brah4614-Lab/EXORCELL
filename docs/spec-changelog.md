@@ -207,3 +207,11 @@ Unchanged: architecture, product principles, the four detectors and their priori
 
 - Linux CI run 47457357679 measured the synthetic boundary file at 99,960 cells / 983,100 dense slots: baseline RSS 141 MiB, peak 211 MiB, +70 MiB. The measurement is repeatable at the recorded runner/runtime, but does not assert a universal bound across operating systems, browsers or memory allocators.
 - Chromium 159, Firefox 159 and WebKit 27.2 production-preview smoke tests passed on the same Linux runner. Cross-engine coverage does not replace Windows/macOS/mobile testing or an independent security review.
+
+
+### 2026-12-05 — PR #17 merged and exact-main evidence
+
+- PR #17 merged to `main` as `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13` after passing exact-head CI and then exact-main CI.
+- Exact-main verification: 538 tests / 25 files; 16 Playwright tests across Chromium, Firefox and WebKit (Linux); zero npm audit vulnerabilities; Stage-A worksheet preflight memory probe +67 MiB over baseline at 99,960 cells / 983,100 dense slots.
+- GitHub Pages deployment and live-site smoke test passed on the same SHA. The submission file and its challenge URLs/titles were not changed.
+- Release boundary remains fail-closed: independent security review, complete BIFF worksheet/XLS parse-resource evidence, and broader OS/device evidence remain outstanding; user-file import remains disabled.

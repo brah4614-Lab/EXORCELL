@@ -234,7 +234,7 @@ Full evidence, method and numbers: `docs/k5-security-evidence.md`. Branch `secur
 
 
 
-## 12. Final post-submission verification — 2026-12-05
+## 12. Verification snapshot before PR #17 — 2026-12-05 (historical; superseded by section 13)
 
 **Final main:** e681c71d66bb23800c399c4fb32d29f65b4e1475  
 **Merged PRs:** #13 (K5 + CSV/fix-preview/evaluator hardening), #14 (documentation + benchmark in CI), #15 (offline replica generation + grid-outline E2E).
@@ -273,3 +273,47 @@ The PHE XLS generation uses the legacy 65,536-row BIFF8 format as an illustrativ
 - Task 25 remains open because the repository does not independently verify the submitted video's exact under-3-minute duration and all content requirements. The owner-reported submission/playback status is recorded separately.
 - K4 remains pending for an actual Kiro CLI review session. A separate non-Kiro static review of commit abe7611 is recorded at docs/audits/numeric-boundary-review-2026-12-05.md; it does not satisfy K4.
 
+
+
+## 13. Post-PR #17 final verification — 2026-12-05
+
+**Current `main`:** `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13`  
+**Merged PR:** [#17 — pre-SheetJS worksheet resource bounds and final evidence reconciliation](https://github.com/brah4614-Lab/EXORCELL/pull/17), merged 2026-12-05 00:56:50 UTC.  
+**Deployment target:** [EXORCELL on GitHub Pages](https://brah4614-lab.github.io/EXORCELL/).
+
+### 13.1 Exact-commit CI on final `main`
+
+- GitHub Actions CI [47458012333](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012333) succeeded on exact merge commit `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13`.
+- Typecheck; **25/25 test files and 538/538 unit/property tests**; synthetic detector benchmark; generated RR/PHE illustrative replicas; production build; Network/CSP guard; worksheet-boundary memory probe; **16/16 Playwright tests**; and `npm audit` (**0 vulnerabilities**) all passed.
+- CI artifacts: Playwright report [15906081106](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012333/artifacts/15906081106) and synthetic detector benchmark [15906640199](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012333/artifacts/15906640199).
+
+### 13.2 Pre-SheetJS worksheet allocation evidence
+
+The CI memory probe used a generated XLSX of 1,206,022 compressed bytes / 3,044,567 expanded bytes with **99,960 worksheet cell elements**, 60 rows and **983,100 dense-array address slots**. On the GitHub-hosted Linux runner with Node v24.22.3:
+
+- Baseline RSS: **141 MiB**.
+- Peak RSS: **208 MiB**.
+- Peak above baseline: **67 MiB**.
+- CI fail threshold: 384 MiB.
+
+This is repeatable evidence for the tested Linux runner and the configured preflight boundary, not a universal upper bound for other browsers, allocators, operating systems or devices. The pre-SheetJS scanner rejects malformed/duplicate coordinates, reversed dimensions and over-budget XML/cell/dense-array shapes before SheetJS. SheetJS receives a defensive copy so the original validated input bytes remain unchanged.
+
+### 13.3 Browser, deployment and live-site verification
+
+- Playwright in CI passed **16/16**: 14 Chromium tests, one Firefox compatibility smoke and one WebKit compatibility smoke on the Linux runner (Chromium 159.0.8154.6, Firefox 159.0, WebKit 27.2).
+- GitHub Pages deployment [47458012413](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012413) succeeded on the same main SHA.
+- Live-site smoke test [47458113770](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458113770) succeeded (**1/1**). It verified the published page responds, the worker becomes ready, RR/PHE replicas and the PHE CSV comparison work, the fix preview removes the finding, there are zero network requests after ready, and no CSP violations occur.
+
+### 13.4 Reconciled owner and Kiro records
+
+- The owner confirmed that the submitted video is correct, playable, under the required duration and compliant with the requested content checklist. Task 25 is therefore closed in the task plan by owner confirmation; the video was not edited, replaced or re-uploaded.
+- K4 is complete as a real Kiro CLI V3 review session; its branch, reviewed commit, diagnostic results and exact-commit CI evidence are recorded in `docs/kiro-usage.md`. The old diagnostic `it.fails` branch was not merged into maintained tests.
+- The Devpost submission remains owner-reported as submitted at 2026-12-05 00:58 Riyadh. The submitted entry/video were not altered by PR #17 or this final audit. The challenge URLs and their displayed link text were not changed; `docs/devpost-submission.md` was untouched.
+
+### 13.5 Remaining release boundary — security acceptance only
+
+- `USER_FILE_IMPORT_ENABLED=false` remains mandatory. The public app continues to expose only EXORCELL-generated in-browser illustrative replicas, not arbitrary user workbook import.
+- XLSX pre-SheetJS shape and resource checks are materially stronger, and an empirical parse-phase measurement now exists at the configured preflight ceiling. This does **not** constitute independent security acceptance or a universal memory guarantee.
+- XLS remains **NOT ACCEPTED**: BIFF worksheet cell records are not fully interpreted and SheetJS XLS parse-phase resource use is not bounded.
+- Independent security review and broader cross-OS/device evidence remain outstanding. The Firefox/WebKit checks are Linux-browser-engine smoke tests, not Windows/macOS/mobile certification.
+- Consequently, the only open top-level task group is task 5's final untrusted XLSX/XLS security acceptance. Its implementation subtasks 5.1, 5.2, 5.5 and 5.6 are implemented and tested, but no user-file import is enabled. Do not mark the security-acceptance gate complete or re-enable imports until those remaining criteria have been independently satisfied.

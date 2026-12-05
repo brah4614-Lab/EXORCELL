@@ -164,7 +164,7 @@ Local, changed code only: `npx vitest run tests/io` (7 files): 171 passed of 174
 - Pre-SheetJS caps: 8 MiB per worksheet/sharedStrings/styles XML part; 32 MiB aggregate across those parts; 100,000 worksheet cell elements; row index 100,000; 16,384 columns; and 1,000,000 dense-array address slots across worksheets. Declared worksheet dimensions are included in the dense-slot ceiling.
 - Any scanner failure is preserved as its typed `LimitExceeded` or `InvalidArchive` result through the zip.js stream wrapper. Tests verify that each over-budget or malformed worksheet does not call SheetJS. The cancellation test uses a non-OOXML synthetic ZIP entry so it continues to exercise mid-stream abort behavior independently of XML-part limits.
 - `importWorkbook()` now passes a defensive byte copy to SheetJS, ensuring SheetJS cannot mutate the original bytes that Stage A validated and that are hashed into the model. The real SheetJS round-trip test compares the entire original input buffer after parsing.
-- New tests: `tests/io/sheetBudget.test.ts` (7); updated minimal OOXML fixtures and cancellation fixture names. Full-suite evidence is reported against the exact PR head in the follow-up CI record.
+- New tests: `tests/io/sheetBudget.test.ts` (8); updated minimal OOXML fixtures and cancellation fixture names. Full-suite evidence is reported against the exact PR head in the follow-up CI record.
 
 **Acceptance boundary:** this is a stronger pre-parser resource gate, not independent security acceptance. XLSX and XLS remain **NOT ACCEPTED** and user-file import remains disabled. BIFF worksheet records and XLS parse-phase resources, broader OS/device testing and independent security review are still open. A CI memory probe is being added at the preflight ceiling; any observed peak is specific to the tested CI environment and must not be treated as a universal memory guarantee.
 
@@ -179,3 +179,16 @@ GitHub Actions run [47457357679](https://github.com/brah4614-Lab/EXORCELL/action
 - Playwright: **16/16 passed** — 14 Chromium production-preview tests, one Firefox compatibility smoke test and one WebKit compatibility smoke test. Installed engines: Chromium **159.0.8154.6**, Firefox **159.0**, WebKit **27.2**. This is three-engine coverage on Linux, not Windows/macOS/iOS/Android certification.
 
 **Updated K5 disposition:** worksheet shape and the dense-array extent are now capped before SheetJS, and a boundary measurement is recorded. The parse-phase result remains empirical, not a formal upper bound on every environment. The remaining XLS/BIFF worksheet-content and SheetJS XLS parse-resource gates, cross-OS/device evidence and independent security review are still open. Therefore XLSX and XLS remain **NOT ACCEPTED** and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.
+
+
+### 10.2 Exact merged-main evidence — PR #17, 2026-12-05
+
+The pre-SheetJS worksheet resource gate was merged in PR [#17](https://github.com/brah4614-Lab/EXORCELL/pull/17) as `a2d8b9b1fb612aed460d225aea5cb0d9e55e8e13`. Exact-main CI [47458012333](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012333) succeeded:
+
+- **25/25 test files; 538/538 unit/property tests.** The additional eighth `sheetBudget.test.ts` case rejects reversed worksheet dimensions before SheetJS.
+- Typecheck, synthetic benchmark, generated replicas, production build, Network/CSP guard, `npm audit` (**0 vulnerabilities**) and evidence uploads all passed.
+- Boundary probe: 99,960 cells / 983,100 dense slots; Node v24.22.3 Linux; baseline 141 MiB, peak 208 MiB, delta **+67 MiB** (384 MiB fail threshold).
+- Playwright **16/16**: 14 Chromium tests, one Firefox smoke and one WebKit smoke on Linux.
+- GitHub Pages deployment [47458012413](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458012413) and public live-site check [47458113770](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47458113770) both succeeded on the exact same main SHA.
+
+This evidence strengthens the pre-parser resource boundary; it does not alter the K5 decision. User-supplied XLSX/XLS import remains disabled pending independent security review, full BIFF worksheet/XLS parse-resource acceptance and broader OS/device evidence.
