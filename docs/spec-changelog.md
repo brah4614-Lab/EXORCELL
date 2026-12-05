@@ -223,3 +223,11 @@ Unchanged: architecture, product principles, the four detectors and their priori
 - Latest `main` head: `dc58da333bf426ba7ebaece5d5ceeaf49683c830`. CI 47458717233 passed 538 unit/property tests, 16 browser tests, production build/CSP and npm audit (zero vulnerabilities); memory probe measured +68 MiB over baseline at 99,960 worksheet cells / 983,100 dense slots.
 - Pages deployment 47458717243 and public live-site check 47458817241 passed on the same head.
 - The Devpost submission file remained unchanged. The final top-level open task is the deliberate XLSX/XLS user-file import security-acceptance gate; imports remain disabled.
+
+
+### 2026-12-05 — PR #20: GitHub Actions Node 24 maintenance
+
+- Upgraded checkout to v7.0.1, setup-node to v7.1.0, upload-artifact to v7.0.0, upload-pages-artifact to v5.0.0 and deploy-pages to v5.0.1. Every action is pinned to its verified full commit SHA; setup-node selects Node 24 and disables automatic package-manager caching.
+- Updated CI, Pages and live-site workflows consistently. PR-head CI ran twice and live-site smoke succeeded without Node 20 deprecation warnings; the exact merged-main CI, Pages deployment and post-deployment Live Check also passed.
+- Latest main verification: SHA `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`, 538 unit/property tests, 16 Playwright tests, npm audit zero vulnerabilities, memory probe +73 MiB above baseline at 99,960 cells / 983,100 dense slots. Pages and live checks succeeded on the same SHA.
+- Security acceptance remains unchanged: arbitrary user XLSX/XLS import is disabled pending independent review and full BIFF/XLS parse-resource evidence.

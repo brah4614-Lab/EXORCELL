@@ -321,7 +321,7 @@ This is repeatable evidence for the tested Linux runner and the configured prefl
 
 ## 14. Latest repository-head verification after PR #18 — 2026-12-05
 
-**Current `main`:** `dc58da333bf426ba7ebaece5d5ceeaf49683c830`  
+**Main at the time of PR #18:** `dc58da333bf426ba7ebaece5dceeaf49683c830` (historical snapshot; superseded by section 15)  
 **Documentation reconciliation:** [PR #18](https://github.com/brah4614-Lab/EXORCELL/pull/18), merged 2026-12-05 01:02:54 UTC. It changes only `docs/audits/final-readiness-audit-2026-12-04.md`, `docs/k5-security-evidence.md`, `.kiro/specs/exorcell-mvp/tasks.md`, `README.md` and `docs/spec-changelog.md`; application code and runtime configuration remain the PR #17 release at `a2d8b9b1`.
 
 ### 14.1 Exact current-head CI
@@ -345,3 +345,34 @@ This is repeatable evidence for the tested Linux runner and the configured prefl
 - The application code is merged, built, deployed and live-checked. The maintained task checklist has **71 completed items and one open top-level task group**: task 5's final untrusted XLSX/XLS security acceptance.
 - `USER_FILE_IMPORT_ENABLED=false` remains the deliberate fail-closed setting. XLSX resource preflight is stronger and empirically measured, but the project is not authorized to claim arbitrary user-workbook import support. XLS/BIFF worksheet record validation, XLS parse-resource limits, independent security review and broader OS/device evidence remain outstanding.
 - Therefore the submission/demo deliverable is complete and deployed; final security acceptance of arbitrary workbook import is not complete. Do not enable user-file XLSX/XLS import before the remaining evidence is independently reviewed and accepted.
+
+
+
+## 15. Latest main verification after PR #20 — 2026-12-05
+
+**Current `main`:** `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`
+**Workflow-maintenance PR:** [#20 — pin GitHub Actions to current Node 24 releases](https://github.com/brah4614-Lab/EXORCELL/pull/20), merged 2026-12-05 01:16:51 UTC. This PR changes CI/Pages/live-check workflow dependencies only; it does not change application code or user-facing content.
+
+### 15.1 Exact-main CI
+
+- CI [47460286747](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286747) succeeded on exact main SHA `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`.
+- Typecheck; **25/25 test files / 538/538 unit and property tests**; synthetic benchmark; generated illustrative replicas; production build; Network/CSP guard; worksheet-boundary memory probe; **16/16 Playwright tests**; `npm audit` (**0 vulnerabilities**); and both evidence artifacts all passed.
+- The memory probe again used 99,960 cell elements / 983,100 dense slots. Node v24.22.3 on GitHub-hosted Linux: baseline RSS **140 MiB**, peak RSS **212 MiB**, delta **+73 MiB**; CI fail threshold **384 MiB**. This is an empirical run-specific measurement, not a universal bound.
+- The job log contains no Node.js 20 deprecation warning and no warning that an action was forced to run on Node 24.
+
+### 15.2 Pages and public site
+
+- GitHub Pages deployment [47460286843](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286843) succeeded on exact SHA `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`.
+- Post-deployment live-site check [47460371223](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460371223) succeeded (**1/1**). The production page, worker and built-in replica analysis were verified, with zero network requests after readiness and no CSP violations.
+
+### 15.3 Actions/runtime maintenance
+
+The workflows now pin signed action releases to full commit SHAs: checkout v7.0.1, setup-node v7.1.0, upload-artifact v7.0.0, upload-pages-artifact v5.0.0 and deploy-pages v5.0.1. setup-node explicitly selects Node 24 and disables automatic package-manager caching. The same pins are used in CI, Pages and live-site checks. The PR #20 head passed CI twice and a live-site check before merge; the exact merged main commit passed CI, Pages deployment and post-deployment Live Check.
+
+### 15.4 Final status and remaining security boundary
+
+- Current repository head is `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`. PRs #17–#20 are merged; the repository has no open PRs or open Issues.
+- The task checklist remains **71/72 complete**, with task 5 as the only open top-level task group: final security acceptance for untrusted XLSX/XLS file import.
+- `USER_FILE_IMPORT_ENABLED=false` remains deliberate and unchanged. The in-browser, EXORCELL-generated illustrative replicas remain available; arbitrary user workbooks are not accepted.
+- Remaining requirements before any import re-enable: independent security review; full BIFF worksheet-record and XLS parse-resource validation; broader OS/device evidence; explicit owner acceptance. The latest passing CI or successful Pages deployment does not replace these.
+- The submitted video remains closed by the owner's confirmation. `docs/devpost-submission.md`, the submitted entry, challenge URLs and displayed link titles remain unchanged.
