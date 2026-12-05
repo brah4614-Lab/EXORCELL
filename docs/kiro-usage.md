@@ -4,7 +4,7 @@
 
 **Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K3 have execution records below. K4 has no completed session record in this file and remains **pending**; do not infer execution from the existence of its branch.
 
-**Current state (2026-12-04):**
+**Historical project state snapshot (2026-12-04):**
 - The repository is **public**; the owner changed its visibility.
 - The owner selected **GitHub Actions** as the GitHub Pages source.
 - PRs #1–#5 are merged, and the MVP is on `main`.
@@ -306,7 +306,7 @@ outcome; Claude will review and integrate those branches without rewriting their
   - Independently confirmed by Claude: `visibility=public` and `has_pages=true` from the repository API.
   - The dedicated Pages endpoint (`GET /repos/…/pages`) could not be read from Claude's environment (proxy returns 403), so the build-source value itself was not read directly.
 - **Deployment.** This note does not record a successful deployment. See the next entry for the verified result.
-- **K1–K4 status:** pending (not executed in Kiro yet).
+- **K1–K4 status at the time of this 2026-12-03 note (historical):** pending (not executed in Kiro yet). This was superseded by the K1, K2 and K3 Kiro session entries dated 2026-12-04 below. Current evidence state: K1–K3 have execution records; K4 has no completed Kiro session record and remains pending.
 
 ## Deployment record — 2026-12-03 (Claude; not a Kiro session)
 
