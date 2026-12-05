@@ -202,3 +202,8 @@ Unchanged: architecture, product principles, the four detectors and their priori
 - Enforces XML part and aggregate limits, worksheet cell-element count, row/column indices and a dense-array address-footprint budget before SheetJS allocates the workbook model.
 - SheetJS now receives a defensive copy of the validated input bytes; the original validated byte buffer remains unchanged and is the source for the workbook hash.
 - This narrows the attacker-controlled worksheet shape before parser allocation. The numeric CI measurement is empirical for its Linux runner only; it is not a universal browser/OS memory proof and does not accept XLSX/XLS imports.
+
+### 2026-12-05 — measured worksheet-preflight boundary
+
+- Linux CI run 47457357679 measured the synthetic boundary file at 99,960 cells / 983,100 dense slots: baseline RSS 141 MiB, peak 211 MiB, +70 MiB. The measurement is repeatable at the recorded runner/runtime, but does not assert a universal bound across operating systems, browsers or memory allocators.
+- Chromium 159, Firefox 159 and WebKit 27.2 production-preview smoke tests passed on the same Linux runner. Cross-engine coverage does not replace Windows/macOS/mobile testing or an independent security review.
