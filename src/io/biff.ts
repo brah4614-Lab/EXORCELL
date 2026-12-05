@@ -88,12 +88,18 @@ class WorkbookBudget {
 
 class SheetBudget {
   private maxRowExclusive = 0;
+  private maxColumnExclusive = 0;
   private dimensionSlots = 0;
   private formulaRangeSlots = 0;
   private readonly rowEnds = new Map<number, number>();
   private readonly seenCells = new Set<number>();
+  private readonly workbook: WorkbookBudget;
+  private readonly name: string;
 
-  constructor(private readonly workbook: WorkbookBudget, private readonly name: string) {}
+  constructor(workbook: WorkbookBudget, name: string) {
+    this.workbook = workbook;
+    this.name = name;
+  }
 
   private checkRow(row: number): void {
     if (row >= BIFF_LIMITS.maxRows) fail(`${this.name}: row index ${row} exceeds BIFF8 limit 65535`);
@@ -118,13 +124,17 @@ class SheetBudget {
     }
     this.rowEnds.set(row, Math.max(this.rowEnds.get(row) ?? 0, column + count));
     this.maxRowExclusive = Math.max(this.maxRowExclusive, row + 1);
+    this.maxColumnExclusive = Math.max(this.maxColumnExclusive, column + count);
+    this.checkArea(this.maxRowExclusive * this.maxColumnExclusive);
   }
 
   addDimension(rowFirst: number, rowLast: number, colFirst: number, colLast: number): void {
     if (rowFirst > rowLast || rowLast > BIFF_LIMITS.maxRows || colFirst > colLast || colLast > BIFF_LIMITS.maxColumns) {
       fail(`${this.name}: invalid DIMENSIONS bounds [${rowFirst},${rowLast}) x [${colFirst},${colLast})`);
     }
-    const slots = rowLast * colLast;
+    this.maxRowExclusive = Math.max(this.maxRowExclusive, rowLast);
+    this.maxColumnExclusive = Math.max(this.maxColumnExclusive, colLast);
+    const slots = this.maxRowExclusive * this.maxColumnExclusive;
     this.dimensionSlots = Math.max(this.dimensionSlots, slots);
     this.checkArea(slots);
   }
@@ -133,7 +143,9 @@ class SheetBudget {
     if (rowFirst > rowLast || rowLast >= BIFF_LIMITS.maxRows || colFirst > colLast || colLast >= BIFF_LIMITS.maxColumns) {
       fail(`${this.name}: invalid ${record} cell range`);
     }
-    const slots = (rowLast + 1) * (colLast + 1);
+    this.maxRowExclusive = Math.max(this.maxRowExclusive, rowLast + 1);
+    this.maxColumnExclusive = Math.max(this.maxColumnExclusive, colLast + 1);
+    const slots = this.maxRowExclusive * this.maxColumnExclusive;
     this.formulaRangeSlots = Math.max(this.formulaRangeSlots, slots);
     this.checkArea(slots);
   }
@@ -147,7 +159,9 @@ class SheetBudget {
   finish(): void {
     let rowSlots = this.maxRowExclusive;
     for (const endColumn of this.rowEnds.values()) rowSlots += endColumn;
-    this.workbook.finishSheet(Math.max(rowSlots, this.dimensionSlots, this.formulaRangeSlots));
+    const denseFootprint = this.maxRowExclusive * this.maxColumnExclusive;
+    this.checkArea(denseFootprint);
+    this.workbook.finishSheet(Math.max(rowSlots, denseFootprint, this.dimensionSlots, this.formulaRangeSlots));
   }
 }
 
