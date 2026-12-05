@@ -100,7 +100,7 @@ function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: num
   c.fat = fat;
 }
 
-function readDirectory(c: Container, sectors: number[], major: 3 | 4): DirEntry[] {
+function readDirectory(c: Container, sectors: number[], major: number): DirEntry[] {
   const out: DirEntry[] = [];
   for (const s of sectors) {
     for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
