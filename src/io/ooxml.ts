@@ -236,7 +236,7 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     if (declared.length !== relationships.length) {
       fail('OOXML content type and relationship mismatch', `${suffix}: Override and relationship must either both exist or both be absent`);
     }
-    if (declared.length === 1 && (declared[0] !== normalizeEntryName(canonical) || relationships[0].part !== canonical)) {
+    if (declared.length === 1 && (declared[0] !== normalizeEntryName(canonical) || normalizeEntryName(relationships[0].part ?? '') !== normalizeEntryName(canonical))) {
       fail('unsupported OOXML part location', `${suffix}: only ${canonical} is supported`);
     }
     if (declared.length === 1 && !input.parts.has(normalizeEntryName(canonical))) {
