@@ -153,3 +153,29 @@ Local, changed code only: `npx vitest run tests/io` (7 files): 171 passed of 174
 3. Memory and compatibility evidence from one browser/OS only; `DecompressionStream`-less browsers untested.
 4. Independent security review and explicit owner approval.
 (Directory ordering and free-sector checks, `sheetId` range and the `DecompressionStream` fallback are no longer blockers; cancellation wiring is out of scope because the app cancels by terminating the worker.)
+
+
+## 10. Pre-SheetJS worksheet allocation preflight — 2026-12-05
+
+**Implementation branch:** `fix/security-preflight-and-final-audit-20261205`. **Release gate:** `USER_FILE_IMPORT_ENABLED=false` throughout; no user-file import was enabled.
+
+- Added `src/io/sheetBudget.ts`, integrated into the existing sequential Stage-A inflate stream. It scans only normalized worksheet paths under `xl/worksheets/`; relevant sharedStrings/styles parts are size-bounded without interpreting unrelated OOXML metadata as worksheets.
+- Worksheet XML is decoded as fatal UTF-8 and parsed incrementally in bounded 8 KiB text slices. The scanner rejects malformed XML, DTDs, excessive nesting/elements, duplicate or malformed cell coordinates, cell/row mismatches, and coordinates outside the conservative row/column limits.
+- Pre-SheetJS caps: 8 MiB per worksheet/sharedStrings/styles XML part; 32 MiB aggregate across those parts; 100,000 worksheet cell elements; row index 100,000; 16,384 columns; and 1,000,000 dense-array address slots across worksheets. Declared worksheet dimensions are included in the dense-slot ceiling.
+- Any scanner failure is preserved as its typed `LimitExceeded` or `InvalidArchive` result through the zip.js stream wrapper. Tests verify that each over-budget or malformed worksheet does not call SheetJS. The cancellation test uses a non-OOXML synthetic ZIP entry so it continues to exercise mid-stream abort behavior independently of XML-part limits.
+- `importWorkbook()` now passes a defensive byte copy to SheetJS, ensuring SheetJS cannot mutate the original bytes that Stage A validated and that are hashed into the model. The real SheetJS round-trip test compares the entire original input buffer after parsing.
+- New tests: `tests/io/sheetBudget.test.ts` (7); updated minimal OOXML fixtures and cancellation fixture names. Full-suite evidence is reported against the exact PR head in the follow-up CI record.
+
+**Acceptance boundary:** this is a stronger pre-parser resource gate, not independent security acceptance. XLSX and XLS remain **NOT ACCEPTED** and user-file import remains disabled. BIFF worksheet records and XLS parse-phase resources, broader OS/device testing and independent security review are still open. A CI memory probe is being added at the preflight ceiling; any observed peak is specific to the tested CI environment and must not be treated as a universal memory guarantee.
+
+
+### 10.1 Exact CI evidence — 2026-12-05
+
+GitHub Actions run [47457357679](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47457357679) succeeded on implementation commit `86d961cd4e5ca6d7dd25238f3da06dba9f85e42f`:
+
+- TypeScript/typecheck, **25/25 test files and 537/537 unit/property tests**, synthetic benchmark, generated replica validation, production build, Network/CSP guard and `npm audit` (**0 vulnerabilities**) all passed.
+- The memory probe generated a 1,206,022-byte XLSX (3,044,567 bytes expanded) with **99,960 worksheet cell elements**, 60 rows and **983,100 dense-array address slots**. Stage A admitted it below the explicit preflight ceilings, then SheetJS parsed the defensive copy.
+- Environment: GitHub-hosted Linux runner, Node **v24.22.3**. Measured process baseline RSS **141 MiB**, peak RSS **211 MiB**, peak-over-baseline **70 MiB**. The probe's fail threshold was 384 MiB. This is one reproducible measurement at the configured preflight ceiling on one Linux CI environment, not a guarantee for every memory allocator, browser, OS or device.
+- Playwright: **16/16 passed** — 14 Chromium production-preview tests, one Firefox compatibility smoke test and one WebKit compatibility smoke test. Installed engines: Chromium **159.0.8154.6**, Firefox **159.0**, WebKit **27.2**. This is three-engine coverage on Linux, not Windows/macOS/iOS/Android certification.
+
+**Updated K5 disposition:** worksheet shape and the dense-array extent are now capped before SheetJS, and a boundary measurement is recorded. The parse-phase result remains empirical, not a formal upper bound on every environment. The remaining XLS/BIFF worksheet-content and SheetJS XLS parse-resource gates, cross-OS/device evidence and independent security review are still open. Therefore XLSX and XLS remain **NOT ACCEPTED** and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.

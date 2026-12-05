@@ -37,7 +37,7 @@ describe('Stage A fails closed', () => {
     const r = await outcome(valid);
     expect(r.ok).toBe(true);
     expect(r.calls).toBe(1);
-    expect(r.seen[0]).toBe(valid);
+    expect(r.seen[0]).toEqual(valid);
   });
 
   it('a cancelled validation is a typed rejection and never reaches SheetJS', async () => {

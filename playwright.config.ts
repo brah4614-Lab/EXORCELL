@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// Runs against the production build served by `vite preview` (the CSP is only in the build).
-// Set PW_CHANNEL=chrome to use an installed Google Chrome instead of the bundled Chromium.
+// Full acceptance suite on Chromium; a focused production-worker smoke also runs on Firefox and WebKit.
+// This is browser-engine coverage on the Linux CI image, not cross-OS or mobile-device certification.
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 180_000,
@@ -12,8 +12,12 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
     acceptDownloads: true,
-    ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
   },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox-smoke', testMatch: /browser-compat\.spec\.ts/, use: { browserName: 'firefox' } },
+    { name: 'webkit-smoke', testMatch: /browser-compat\.spec\.ts/, use: { browserName: 'webkit' } },
+  ],
   webServer: {
     command: 'npx vite preview --port 4173 --strictPort --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',

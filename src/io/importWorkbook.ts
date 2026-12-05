@@ -63,7 +63,9 @@ export async function importWorkbook(fileName: string, bytes: Uint8Array, xlsx: 
   opts.onProgress?.('Parsing the workbook locally', 15);
   let wb: SheetJsWorkbook;
   try {
-    wb = xlsx.read(bytes, {
+    // SheetJS may touch its supplied byte view while parsing; isolate it from the original input
+    // so hashing and non-mutation guarantees remain tied to the exact bytes Stage A validated.
+    wb = xlsx.read(bytes.slice(), {
       type: 'array', dense: true, cellFormula: true, cellHTML: false, cellText: false, cellDates: false,
       cellStyles: false, cellNF: false, sheetStubs: false, bookVBA: false, WTF: false,
     });

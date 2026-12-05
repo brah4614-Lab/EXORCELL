@@ -48,6 +48,12 @@ inclusion: always
 | | Actual decompressed bytes per entry | 200 MB |
 | | Total actual decompressed bytes across all entries | 200 MB |
 | | Worksheet parts (`xl/worksheets/*.xml`) | 50 |
+| Before parsing, XLSX worksheet XML preflight | XML part size (worksheets, sharedStrings, styles) | 8 MiB each |
+| | Aggregate size of those XML parts | 32 MiB |
+| | Total worksheet cell elements | 100,000 |
+| | Worksheet row index | 100,000 |
+| | Worksheet columns | 16,384 |
+| | Dense-array address footprint across worksheets | 1,000,000 slots |
 | | ZIP64 archives, malformed/truncated deflate, CRC mismatch, declared/actual size mismatch, local-header disagreement, overlapping entry data, duplicate normalized names, or path traversal | rejected |
 | Before parsing, CSV | File size | 50 MB |
 | After parsing (SheetJS already ran; the model is discarded) | Sheets | 50 |

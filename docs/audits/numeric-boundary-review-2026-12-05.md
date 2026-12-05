@@ -24,3 +24,7 @@
 **No production-code correction is recommended from this static review.** Keep the current tests and chosen #VALUE! behavior for out-of-range numeric text, while retaining the specification ambiguity as a documented interpretation rather than claiming it was resolved by an Excel oracle.
 
 **Release boundary unchanged:** USER_FILE_IMPORT_ENABLED=false. This review does not approve XLSX or XLS user-file import, does not replace an independent security review, and does not complete K4.
+
+## Evidence reconciliation — 2026-12-05
+
+This document remains a **non-Kiro static engineering review** of commit `abe7611`. Separately, the actual K4 Kiro CLI V3 review session has now been recovered and verified from branch `kiro/k4-review-abe7611`, final head `1894e871279912fd914de5b3a87517fda886d887`, and successful exact-commit CI run [47301291826](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47301291826). The session is recorded in `docs/kiro-usage.md`. This clarification does not convert this static review into a Kiro session, nor does either review approve user-file XLSX/XLS import.

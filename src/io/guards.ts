@@ -12,6 +12,7 @@ import { ZipReader, Uint8ArrayReader, configure } from '@zip.js/zip.js/lib/zip-c
 import { FILE_LIMITS, ImportCancelled, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 import { normalizeEntryName } from './zipNames.ts';
 import { preflightZip, type ZipStructure } from './zipStructure.ts';
+import { WorkbookXmlBudget, type WorksheetXmlBudget } from './sheetBudget.ts';
 
 /**
  * zip.js feeds the (browser-native) DecompressionStream one chunk of COMPRESSED data at a time, and one
@@ -35,6 +36,8 @@ export interface StageAResult {
   /** Decompressed bytes kept after Stage A: only the four small OOXML manifest parts (each <= 1 MB, <= 4 MB total). */
   readonly retainedPayloadBytes: number;
   readonly actualTotalBytes: number;
+  /** Worksheet XML cell counts and dense-array bounds established before SheetJS. */
+  readonly worksheetBudgets: ReadonlyMap<string, WorksheetXmlBudget>;
 }
 
 class BudgetExceeded extends Error {
@@ -101,6 +104,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
   const totalBudget = Math.min(FILE_LIMITS.maxTotalUncompressedBytes, opts.lowerActualBudget?.total ?? Infinity);
   let total = 0;
   let retained = 0;
+  const workbookXmlBudget = new WorkbookXmlBudget();
   try {
     for (const entry of entries) {
       if (opts.signal?.aborted) throw new ImportCancelled();
@@ -113,6 +117,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
       if (entry.compressedSize !== info.compressedSize || entry.uncompressedSize !== info.uncompressedSize) {
         throw new InvalidArchive('declared size mismatch', JSON.stringify(entry.filename));
       }
+      const worksheetScanner = workbookXmlBudget.begin(info.normalizedName, info.uncompressedSize);
       const isManifest = MANIFEST_PARTS.has(info.normalizedName);
       if (isManifest && info.uncompressedSize > MANIFEST_MAX) {
         throw new InvalidArchive('manifest part too large', `${JSON.stringify(info.name)} exceeds ${MANIFEST_MAX} bytes`);
@@ -124,6 +129,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
       // Exactly the declared size (<= 1 MB), filled in place: no chunk list, no concatenation copy.
       const kept = keep ? new Uint8Array(info.uncompressedSize) : null;
       let entryBytes = 0;
+      let worksheetError: unknown = null;
       const writable = new WritableStream<Uint8Array>({
         write(chunk) {
           if (opts.signal?.aborted) throw new ImportCancelled();
@@ -134,6 +140,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
           if (entryBytes > info.uncompressedSize) {
             throw new InvalidArchive('decompressed size exceeds declared size', JSON.stringify(info.name));
           }
+          try { worksheetScanner?.write(chunk); } catch (error) { worksheetError = error; throw error; }
           if (kept) kept.set(chunk, entryBytes - chunk.length);
           opts.onChunk?.(info.name, entryBytes);
         },
@@ -147,9 +154,12 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
           ...(opts.signal ? { signal: opts.signal } : {}),
         });
       } catch (e) {
+        if (worksheetError instanceof LimitExceeded || worksheetError instanceof InvalidArchive) throw worksheetError;
         if (findCause(e, ImportCancelled) || opts.signal?.aborted) throw new ImportCancelled();
         const budget = findCause(e, BudgetExceeded);
         if (budget) throw new LimitExceeded('A', budget.limit, budget.value, budget.max);
+        const resourceLimit = findCause(e, LimitExceeded);
+        if (resourceLimit) throw resourceLimit;
         const invalid = findCause(e, InvalidArchive);
         if (invalid) throw invalid;
         throw new InvalidArchive('corrupt entry data', `${JSON.stringify(info.name)}: ${errText(e)}`);
@@ -157,12 +167,16 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
       if (entryBytes !== info.uncompressedSize) {
         throw new InvalidArchive('decompressed size differs from declared size', JSON.stringify(info.name));
       }
+      workbookXmlBudget.finish(info.normalizedName, worksheetScanner);
       if (kept) { manifests.set(info.normalizedName, decodeUtf8(kept, info.name)); retained += entryBytes; }
     }
   } finally {
     await reader.close().catch(() => undefined);
   }
-  return Object.freeze({ structure, manifests, retainedPayloadBytes: retained, actualTotalBytes: total });
+  return Object.freeze({
+    structure, manifests, retainedPayloadBytes: retained, actualTotalBytes: total,
+    worksheetBudgets: workbookXmlBudget.worksheetBudgets,
+  });
 }
 
 function decodeUtf8(bytes: Uint8Array, name: string): string {

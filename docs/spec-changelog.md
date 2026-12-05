@@ -182,6 +182,7 @@ Source: external engineering review of r1 (10 findings) plus two additional issu
 | 10 | No list of sources for the historical cases | `docs/sources.md` with verified sources and required wording | product.md, docs/sources.md |
 | 11 | *(new)* `connect-src 'none'` would block the replica files planned under `public/demo/` (they would need `fetch`) | Replicas are generated in memory by `src/demo/replicas.ts`; the script reuses the same functions | tech.md, structure.md, R11, design, tasks 11, 16 |
 | 12 | *(new)* r1 said PHE described the XLS limit; PHE's statement says "exceeded the maximum file size" and does not mention Excel | Wording corrected: PHE's statement first, then press reports about XLS | product.md, docs/sources.md |
+| 13 | Stage-A bounded archive extraction alone did not bound the worksheet-shaped object graph allocated by SheetJS before Stage B | Stream worksheet XML before SheetJS and enforce conservative cell-count, row/column and dense-array address limits; pass SheetJS a copy of the validated bytes to preserve the original input and hash | `src/io/sheetBudget.ts`, `src/io/guards.ts`, `src/io/importWorkbook.ts`, tests, `tech.md`, K5 evidence |
 
 Unchanged: architecture, product principles, the four detectors and their priority, the five-day structure.
 
@@ -193,3 +194,16 @@ Unchanged: architecture, product principles, the four detectors and their priori
 - Formula tokens retain their original lexeme only when a non-zero numeric literal is below the worksheet minimum. The evaluator applies a unary sign to that literal before canonicalization, so negative literal underflow (including `ROUND(-1E-320,330)`) becomes +0 while exact `-0` and negative normal inputs that round exactly to zero remain -0.
 - Added regression coverage for negative text underflow, negative formula literals, chained unary signs, percent, ROUND, exact signed zero, AST formatting and computed negative subnormal results.
 - This is an implementation correction for the owner-approved D-03/D-04 worksheet-domain interpretation. No requirements or security controls were changed.
+
+
+## 2026-12-05 — pre-SheetJS worksheet allocation limits
+
+- Added a streaming SpreadsheetML worksheet scanner inside Stage A. It processes bounded text slices from the already bounded decompression stream and does not retain full worksheet XML.
+- Enforces XML part and aggregate limits, worksheet cell-element count, row/column indices and a dense-array address-footprint budget before SheetJS allocates the workbook model.
+- SheetJS now receives a defensive copy of the validated input bytes; the original validated byte buffer remains unchanged and is the source for the workbook hash.
+- This narrows the attacker-controlled worksheet shape before parser allocation. The numeric CI measurement is empirical for its Linux runner only; it is not a universal browser/OS memory proof and does not accept XLSX/XLS imports.
+
+### 2026-12-05 — measured worksheet-preflight boundary
+
+- Linux CI run 47457357679 measured the synthetic boundary file at 99,960 cells / 983,100 dense slots: baseline RSS 141 MiB, peak 211 MiB, +70 MiB. The measurement is repeatable at the recorded runner/runtime, but does not assert a universal bound across operating systems, browsers or memory allocators.
+- Chromium 159, Firefox 159 and WebKit 27.2 production-preview smoke tests passed on the same Linux runner. Cross-engine coverage does not replace Windows/macOS/mobile testing or an independent security review.

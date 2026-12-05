@@ -1,6 +1,6 @@
 # Kiro task pack — 2026-12-03
 
-**Who runs these:** the owner, through **Kiro CLI V3 in GitHub Codespaces**. This is the same surface documented for Task 1 (session KIRO-20261202-01, Codespaces machine `acp-client`). No local Kiro IDE is needed. Claude has no Kiro integration in its environment and does not run, simulate or report Kiro sessions. K1–K3 have execution records in `docs/kiro-usage.md`; K4 remains **pending** until its review session and evidence are recorded.
+**Historical task-pack status:** this file was prepared before the sessions ran. The owner subsequently executed K1–K4 through **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`); actual sessions and evidence are recorded in `docs/kiro-usage.md`. K4 was completed on `kiro/k4-review-abe7611`, with successful exact-commit CI runs 47301262744 and 47301291826. This file remains the original prompt/instruction archive; its historical prompts are not evidence that a task is still pending.
 
 **Purpose:** real validation work that benefits the shipped application, chosen so it does not overlap Claude's work. Nothing here rewrites working components.
 

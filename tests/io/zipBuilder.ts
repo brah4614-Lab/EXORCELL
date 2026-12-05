@@ -137,7 +137,7 @@ export function minimalXlsxEntries(extra: EntrySpec[] = [], xml: Partial<Package
     { name: '_rels/.rels', data: x.rootRels },
     { name: 'xl/workbook.xml', data: x.workbook },
     { name: 'xl/_rels/workbook.xml.rels', data: x.workbookRels },
-    { name: 'xl/worksheets/sheet1.xml', data: '<worksheet/>' },
+    { name: 'xl/worksheets/sheet1.xml', data: `${XML_DECL}<worksheet xmlns="${MAIN[variant]}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>` },
     ...extra,
   ];
 }
