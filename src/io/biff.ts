@@ -1,7 +1,7 @@
 // BIFF record-level preflight for legacy XLS. The validator checks the globals and every
 // worksheet substream before SheetJS sees the CFB bytes. It counts every BIFF record, cell,
 // row extent and declared range; the parser never allocates a workbook-sized grid itself.
-import { InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
+import { FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 
 const REC_BOF = 0x0809;
 const REC_EOF = 0x000a;
@@ -19,6 +19,7 @@ const BIFF_LIMITS = Object.freeze({
   maxCells: 500_000,
   maxDenseSlots: 1_000_000,
   maxSharedStrings: 100_000,
+  maxSheets: FILE_LIMITS.maxSheets,
   maxRows: 65_536,
   maxColumns: 256,
 });
@@ -204,34 +205,34 @@ function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid
   }
 
   if (rid === 0x00bd) { // MULRK: rw, colFirst, n * (XF + RK), colLast.
-    if (len < 12 || (len - 6) % 6 !== 0) fail('invalid MULRK record length');
+    if (len < 18 || (len - 6) % 6 !== 0) fail('invalid MULRK record length');
     const row = u16(read, at);
     const first = u16(read, at + 2);
     const count = (len - 6) / 6;
     const last = u16(read, at + len - 2);
-    if (last - first + 1 !== count) fail('MULRK column span does not match its records');
+    if (first > 254 || last <= first || last > 255 || last - first + 1 !== count) fail('MULRK column span does not match its records');
     sheet.addCell(row, first, count);
     return;
   }
 
   if (rid === 0x00be) { // MULBLANK: rw, colFirst, n * XF, colLast.
-    if (len < 8 || (len - 6) % 2 !== 0) fail('invalid MULBLANK record length');
+    if (len < 10 || (len - 6) % 2 !== 0) fail('invalid MULBLANK record length');
     const row = u16(read, at);
     const first = u16(read, at + 2);
     const count = (len - 6) / 2;
     const last = u16(read, at + len - 2);
-    if (last - first + 1 !== count) fail('MULBLANK column span does not match its records');
+    if (first > 254 || last <= first || last > 255 || last - first + 1 !== count) fail('MULBLANK column span does not match its records');
     sheet.addCell(row, first, count);
     return;
   }
 
   if (rid === 0x0208) { // ROW
-    if (len < 6) fail('invalid ROW record length');
+    if (len !== 16) fail('invalid ROW record length');
     const row = u16(read, at);
     sheet.addRowRecord(row);
     const first = u16(read, at + 2);
     const last = u16(read, at + 4);
-    if (first > BIFF_LIMITS.maxColumns || last > BIFF_LIMITS.maxColumns || first > last) fail('invalid ROW column bounds');
+    if (first > 255 || last > BIFF_LIMITS.maxColumns || first > last) fail('invalid ROW column bounds');
     if (last > first) sheet.addDimension(row, row + 1, first, last);
     return;
   }
@@ -330,12 +331,12 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
   }
   if (id !== REC_BOF) bad('workbook stream does not start with a BIFF BOF record');
   const bofLen = u16(read, 2);
-  if (bofLen !== 8 && bofLen !== 16) bad(`BOF record length ${bofLen}`);
-  if (4 + bofLen > size) bad('BOF record overruns the stream');
   const version = u16(read, 4);
   if (u16(read, 6) !== DT_WORKBOOK_GLOBALS) bad('BOF is not a workbook-globals record');
   if (version !== 0x0600 && version !== 0x0500) bad(`unknown BIFF version 0x${version.toString(16)}`);
   const biff8 = version === 0x0600;
+  if (bofLen !== (biff8 ? 16 : 8)) bad(`BOF record length ${bofLen} does not match BIFF version`);
+  if (4 + bofLen > size) bad('BOF record overruns the stream');
   const budget = new WorkbookBudget();
   budget.addRecord(); // workbook-globals BOF
 
@@ -350,7 +351,12 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (pos + 4 + len > size) bad(`record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) bad('nested BOF before the globals EOF');
-    if (rid === REC_BOUNDSHEET) sheets.push(readBoundSheet(read, pos + 4, len, biff8, names));
+    if (rid === REC_BOUNDSHEET) {
+      if (sheets.length >= BIFF_LIMITS.maxSheets) {
+        throw new LimitExceeded('A', 'sheets', sheets.length + 1, BIFF_LIMITS.maxSheets);
+      }
+      sheets.push(readBoundSheet(read, pos + 4, len, biff8, names));
+    }
     if (rid === REC_SST) {
       if (!biff8 || len < 8) bad('invalid SST record');
       budget.setSst(u32(read, pos + 4), u32(read, pos + 8));
