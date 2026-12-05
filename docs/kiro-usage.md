@@ -2,7 +2,7 @@
 
 **Purpose:** contemporaneous evidence for the Kiroween submission. This file records actual Kiro work and, in clearly separated sections, non-Kiro engineering assistance. It is not a planned-work checklist and must never contain invented actions or test results.
 
-**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K3 have execution records below. K4 has no completed session record in this file and remains **pending**; do not infer execution from the existence of its branch.
+**Kiro surface (as verified):** all documented Kiro work so far (Task 1, session KIRO-20261202-01, corrections C1–C3) used **Kiro CLI V3 in GitHub Codespaces** (machine ID `acp-client`). Kiro tasks K1–K4 have execution records below. The K4 record was reconciled from its dedicated Kiro CLI branch and exact-commit CI evidence on 2026-12-05.
 
 **Historical project state snapshot (2026-12-04):**
 - The repository is **public**; the owner changed its visibility.
@@ -501,3 +501,17 @@ outcome; Claude will review and integrate those branches without rewriting their
 - **Things that went wrong or needed correcting:** my first CFB test builder chained siblings by index, which violates MS-CFB ordering, so it was changed to build a name-ordered tree; one existing assertion's mutated field changed for that reason. The strict free-sector check rejected the SheetJS-written replica and was relaxed as documented. `importWorkbook.test.ts` had one fixture that needed a BoundSheet and was updated. Several of my own test expectations were wrong at first (a misdescribed shared-node case, a nested-BOF offset) and were fixed in the tests, not the validator.
 - **Local verification:** `tests/io` 171/174, the missing three being `sheetjs.test.ts` (known SIGTERM, not counted); typecheck, build and network/CSP guard pass. Full suite, Playwright and audit: the single CI run for the pushed commit.
 
+
+
+### KIRO-20261204-K4 — independent numeric-boundary review (reconciled 2026-12-05)
+
+- **Session date/time:** 2026-12-04, approximately 08:39–08:55 UTC; exact local Riyadh time was not recorded.
+- **Kiro surface:** Kiro CLI V3 3.8.2 in GitHub Codespaces (machine ID `acp-client`).
+- **Branch and base:** `kiro/k4-review-abe7611`, created from `main` at `4ef17511dd56704fb6d68d1a256769b0b3739336`; the branch remains separate and was not merged.
+- **Review target:** commit `abe76110047141cbda85729faba808d14276ab62`, reviewed against requirements 3 and 14, `design.md`, `tech.md` and changelog decisions D-01–D-04.
+- **Kiro work:** independent numeric-boundary assessment and diagnostic tests for non-finite SheetJS values/dates, non-finite model values, numeric literal overflow, numeric text coercion, worksheet subnormal canonicalization and signed-zero preservation. The review documented three negative-underflow mismatches as diagnostic `it.fails` cases; they were review findings, not passing production behavior. No production source was changed in the K4 session.
+- **Focused test command:** `npx vitest run tests/core/numericBoundaries.kiro.test.ts tests/core/numericBoundaries.test.ts tests/core/round.test.ts tests/io/importWorkbook.test.ts tests/io/stageAFallthrough.test.ts --reporter=verbose` — exit 0, 81 passed and 3 expected failures (84 total).
+- **Local full-suite limitation:** `npm test` did not pass in that Codespace. It had an unrelated worker `SIGTERM` in `tests/io/sheetjs.test.ts`; cause unknown, not attributed to OOM and not counted as a pass. The owner-authorized K4 CI-first exception was recorded; remote CI was mandatory.
+- **Commit and push:** implementation/review record commit `1f539ffc8fb82ac1aa780f9fda59353c3c7a0434`; final log-only commit and branch head `1894e871279912fd914de5b3a87517fda886d887`. Exactly the K4 test and session log were added; no PR was opened and `main` was not changed by the session.
+- **Exact-commit CI:** GitHub Actions run [47301291826](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47301291826) succeeded on final head `1894e871`: 20 test files; 399 passed and 3 expected failures; production build; network/CSP guard; 10 Playwright tests; npm audit 0 vulnerabilities. The preceding K4 code commit run [47301262744](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47301262744) also succeeded.
+- **Disposition:** K4's independent review-session requirement is complete. Its diagnostic test branch is intentionally not merged, because the `it.fails` assertions record then-current mismatches and must not be copied into the maintained main test suite as ordinary passing tests. The review itself does not constitute XLSX/XLS security acceptance.
