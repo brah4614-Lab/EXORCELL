@@ -36,6 +36,16 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
           node scripts/k5/sheetjsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
+      - name: Measure XLS CFB/BIFF preflight and SheetJS parse-phase memory
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-dense "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-row-budget "$RUNNER_TEMP/exorcell-sheetjs-row-budget.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-row-budget.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-record-flood "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit

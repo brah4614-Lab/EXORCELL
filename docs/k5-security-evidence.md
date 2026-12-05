@@ -5,10 +5,12 @@ Date: 2026-12-04. Branch: `security/k5-ooxml-semantic-validation-20261204`, star
 
 ## Decision
 
+**Current-state note (2026-12-05):** Sections 1–10 preserve earlier review snapshots. Section 11 is the latest branch-only implementation and evidence record and supersedes older interim statements in those sections where they say that worksheet BIFF scanning or XLS parse-phase memory probes do not exist. The current acceptance decision remains NOT ACCEPTED for both formats.
+
 | Format | Decision | Deciding reasons |
 |---|---|---|
-| XLSX | **NOT ACCEPTED** | Memory of the SheetJS parse phase (after Stage A) is not bounded; no independent review. Everything else in section 9.5 items 1 to 5 and 7 is implemented and evidenced below. |
-| XLS | **NOT ACCEPTED** | CFB container checks are now strong and tested, but BIFF is validated only up to the end of the workbook-globals substream, the SheetJS BIFF parse phase has no memory evidence, and there is no independent review. |
+| XLSX | **NOT ACCEPTED** | Pre-SheetJS XML/cell/dense-slot limits and empirical SheetJS parse-phase memory probes are implemented, but memory is not a formal cross-runtime bound and no independent security review or broader OS/device evidence exists. |
+| XLS | **NOT ACCEPTED** | CFB and bounded BIFF workbook/worksheet preflight are implemented, and XLS parse-phase memory has Linux/Node measurements; however, the scanner does not semantically parse every BIFF record type, cross-runtime evidence is incomplete, and no independent security review exists. |
 
 Acceptance of one format does not enable the other, and neither is enabled.
 
@@ -202,3 +204,40 @@ PR #18 updated documentation only; the application behavior remains the PR #17 r
 ### 10.4 Latest exact-main verification after PR #20 — 2026-12-05
 
 PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286747) succeeded on `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`: **25/25 files / 538/538 tests**, **16/16 Playwright tests**, zero npm audit vulnerabilities, build/CSP and evidence uploads all passed. The pre-SheetJS boundary probe again processed 99,960 cells / 983,100 dense slots with baseline RSS 140 MiB, peak 212 MiB and **+73 MiB** on Linux Node v24.22.3 (CI fail threshold 384 MiB). The measured delta varies by run and is not a universal guarantee. GitHub Pages deployment [47460286843](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286843) and post-deployment public live-site check [47460371223](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460371223) both passed on the exact same main SHA. Neither this evidence nor workflow modernization completes independent XLSX/XLS security acceptance; user-file import remains disabled.
+
+
+## 11. Post-H2 and legacy-XLS remediation — 2026-12-05 (branch-only; not yet merged)
+
+**Implementation branch:** `fix/security-ooxml-parser-parity-20261205`. **Latest application/security implementation head:** `b3c1dcdf3e554b6d7924c25f0b78c4d223ff2bde`. Exact-head push [47485857686](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47485857686) and PR [47485862106](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47485862106) validations both succeeded. This head sets XLS preflight limits to 262,144 cell records, 335,536 row/dense metadata slots and 350,000 BIFF records; `USER_FILE_IMPORT_ENABLED=false` remained unchanged throughout.
+
+### 11.1 SheetJS OOXML tokenization differential (H2): closed in code and regression-tested
+- src/io/sheetBudget.ts now validates every XML-like package part read from the archive (.xml, .rels, .vml) through a streaming, fatal-UTF-8 saxes parser before SheetJS, rather than scanning only worksheet XML.
+- XML comments, CDATA sections, processing instructions, DTDs, malformed XML and invalid UTF-8 are rejected. Per-part and aggregate XML element counts, depth and attribute counts are bounded. Worksheet cells, row/column coordinates, duplicate references, declared dimensions and dense-array extents remain preflighted before SheetJS.
+- src/io/ooxml.ts requires unambiguous, canonical content-type and relationship mappings for the workbook, sheets, sharedStrings and styles. It rejects alternate/duplicate overrides, orphan sheet parts, noncanonical worksheet locations, mismatched relationships, and foreign-namespace workbook `<sheets>`/`<sheet>` tokens that could otherwise be ignored by the validator but read by SheetJS.
+- Regression tests reproduce all three reported H2 payload classes with the actual SheetJS import adapter and assert zero SheetJS calls on rejection. Worksheet structural tags (`worksheet`, `dimension`, `sheetData`, `row`, `c`) and workbook sheet-selection tags (`sheets`, `sheet`) are constrained to their validated SpreadsheetML hierarchy and namespace; misplaced/foreign tags are rejected before SheetJS, while valid prefix-qualified tags remain supported. Relationship and content-type records must be empty elements, preventing nested relationship/override tokens from being visible to SheetJS but ignored by the validator. Additional tests cover comments/CDATA/PI in workbook, relationships, theme and VML parts; alternate workbook/sharedStrings overrides; orphan overrides and noncanonical paths.
+
+### 11.2 Legacy XLS/BIFF worksheet allocation preflight: implemented and bounded
+- src/io/biff.ts walks the complete workbook-global and sheet substreams before SheetJS. It verifies BIFF5/BIFF8 BOF version/length, sheet offsets/types and non-overlapping substreams; parses worksheet cell records (including MULRK/MULBLANK), ROW, DIMENSIONS, ARRAY/SHRFMLA extents, LABELSST references and SST count boundaries.
+- It tracks maximum row/column extents even when DIMENSIONS is absent, so a sparse far-away cell cannot bypass the dense-allocation limit. It rejects duplicate coordinates, out-of-range legacy coordinates, malformed record lengths and inconsistent multi-cell spans.
+- XLS ceilings are deliberately conservative: **262,144 cell records**, **335,536 row/dense metadata slots**, **100,000 shared strings**, **350,000 BIFF records** and 50 sheets. The cell ceiling is calibrated to preserve the built-in PHE XLS replica exactly (65,536 rows × four columns, including its header = 262,144 cells). The prior 269,752-cell stress fixture consumed +352 MiB in one CI run; using the PHE ceiling reduces the measured worst-case parse delta to +295 MiB.
+- BIFF CONTINUE is accepted only after continuable workbook-global record types listed by the MS-XLS globals grammar (SST, SupBook and MsoDrawingGroup); chained CONTINUE records retain the same owner, and a CONTINUE after a fixed-length record such as CODEPAGE is rejected. The regression test splits a BIFF8 SST Unicode string across SST and CONTINUE. BIFF5 and BIFF8 record-body ceilings are enforced separately, and BIFF5 row indices are capped at 16,384 independently of BIFF8's 65,536 rows. Unit tests cover valid SST continuation, orphan/invalid predecessor cases, version-specific limits and malformed runs.
+- CFB v3 stream-size fields use only the low DWORD and ignore an uninitialized high DWORD from legacy writers, as required by [MS-CFB 2.6.3](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/b37413bb-f3ef-4adc-b18e-29bddd62c26e). CFB v4 continues to use the full 64-bit size; a regression test covers both paths.
+- This is a bounded preflight for allocation-driving worksheet structures, not a complete semantic implementation of every BIFF record type. Unknown records are still passed to SheetJS after framing and the **350,000-record global cap**. The initial 1,000,000-record stress fixture caused **+397 MiB** parse-phase RSS (above the 384 MiB CI threshold) and failed CI; the cap was reduced and re-measured at exactly 350,000 records (349,994 zero-length unknown records plus six framing records), yielding **+138 MiB** in the PR run and **+140 MiB** in the push run. The record-heavy workload is now bounded empirically for Linux Node 24.22.3; independent review must still assess whether 350,000 provides acceptable compatibility for legitimate legacy XLS files.
+
+### 11.3 Exact implementation-head CI evidence
+
+The latest application/security implementation head is `b3c1dcdf3e554b6d7924c25f0b78c4d223ff2bde`. Both GitHub Actions [47485857686](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47485857686) (push) and [47485862106](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47485862106) (pull request) completed successfully on this exact head:
+- Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
+- Unit/property suite: **25/25 test files; 565/565 tests**.
+- Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
+- Dependency audit: **0 vulnerabilities**.
+- Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
+- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 139 MiB, peak 212 MiB, **+72 MiB** in the PR run.
+- XLS cell-ceiling probe: **262,144 cells** across 65,536 rows; baseline 131 MiB, peak 426 MiB, **+295 MiB** in the PR run (89 MiB below the 384 MiB CI threshold).
+- XLS dense-slot probe: 99,841 populated cells, 1,310 rows, 335,360 dense slots; baseline 121 MiB, peak 317 MiB, **+196 MiB**.
+- XLS row-metadata probe: 335,536 row records; baseline 137 MiB, peak 382 MiB, **+245 MiB**.
+- BIFF record-flood probe: 350,000 total records in a 1,412,608-byte XLS; baseline 124 MiB, peak 262 MiB, **+138 MiB**. The earlier 1,000,000-record case reached +397 MiB and failed the threshold, motivating the 350,000 cap.
+- All accepted-boundary measurements above were below the CI fail threshold of 384 MiB. They are single-run Linux/Node measurements, not universal memory guarantees for browsers/devices.
+
+### 11.4 Acceptance decision — still NOT ACCEPTED
+The code and tests now address the identified OOXML parser differentials and add bounded pre-SheetJS worksheet resource checks for XLSX and selected allocation-driving BIFF checks plus measured XLS parse-phase memory for XLS. The accepted XLS cell and BIFF record ceilings were reduced after empirical stress tests exposed high SheetJS memory use at the earlier settings. This does **not** independently prove the full safety of untrusted XLSX/XLS inputs on every runtime. The BIFF scanner does not semantically parse every BIFF record type; the memory probes are specific to Linux Node; other OS/device/browser memory behavior has not been established; and no independent security reviewer has accepted the result. XLSX and XLS therefore remain **NOT ACCEPTED**. Do not change USER_FILE_IMPORT_ENABLED=false until an independent review identifies no blocking issues, residual risks are resolved or expressly accepted, and broader runtime evidence is recorded.

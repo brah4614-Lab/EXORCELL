@@ -100,7 +100,7 @@ function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: num
   c.fat = fat;
 }
 
-function readDirectory(c: Container, sectors: number[]): DirEntry[] {
+function readDirectory(c: Container, sectors: number[], major: number): DirEntry[] {
   const out: DirEntry[] = [];
   for (const s of sectors) {
     for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
@@ -113,7 +113,9 @@ function readDirectory(c: Container, sectors: number[]): DirEntry[] {
       out.push({
         idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
         child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
-        size: c.dv.getUint32(p + 120, true) + c.dv.getUint32(p + 124, true) * 0x100000000,
+        // MS-CFB 2.6.3: old 512-byte-sector writers may leave the high DWORD
+        // uninitialized; for v3, readers MUST ignore it and use the low DWORD.
+        size: c.dv.getUint32(p + 120, true) + (major === 3 ? 0 : c.dv.getUint32(p + 124, true) * 0x100000000),
       });
       const d = out[out.length - 1];
       if (d.type !== 0) checkEntryName(c, p, d, nameLen);
@@ -225,7 +227,7 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   const dirChain = c.chain(hdr.getUint32(48, true), 'directory');
   if (dirChain.length === 0) bad('no directory');
   if (major === 4 && hdr.getUint32(40, true) !== dirChain.length) bad('directory sector count mismatch');
-  const entries = readDirectory(c, dirChain);
+  const entries = readDirectory(c, dirChain, major);
   const root = entries[0];
   const selected = selectWorkbook(entries, checkTree(entries));
   checkSiblingTrees(entries);
