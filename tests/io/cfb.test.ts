@@ -507,13 +507,13 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect((err as LimitExceeded).value).toBeGreaterThan(270_000);
   });
 
-  it('rejects a sparse far-away cell whose dense allocation exceeds one million without relying on DIMENSIONS', () => {
+  it('rejects a sparse far-away cell whose dense allocation exceeds the configured BIFF ceiling without relying on DIMENSIONS', () => {
     const farCell = cell(0x0203, 5_000, 255, new Array(8).fill(0));
     let err: unknown;
     try { validateXls(xls(farCell)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', max: 1_000_000 });
-    expect((err as LimitExceeded).value).toBeGreaterThan(1_000_000);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', max: 327_680 });
+    expect((err as LimitExceeded).value).toBeGreaterThan(327_680);
   });
 
   it('accepts the exact 327,680 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
