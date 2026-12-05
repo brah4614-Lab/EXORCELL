@@ -435,7 +435,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
 
   it('rejects more than 100,000 worksheet cells before SheetJS', () => {
     const records: number[] = [];
-    for (let row = 0; row < 782; row++) {
+    for (let row = 0; row < 1954; row++) {
       const body = [...le16(row), ...le16(0)];
       for (let col = 0; col < 256; col++) body.push(0, 0);
       body.push(...le16(255));
