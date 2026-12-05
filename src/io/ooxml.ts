@@ -243,8 +243,6 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
       fail('dangling OOXML part', canonical);
     }
   };
-  checkOptionalPart('sharedStrings', SHARED_STRINGS_CONTENT_TYPE, 'xl/sharedstrings.xml');
-  checkOptionalPart('styles', STYLES_CONTENT_TYPE, 'xl/styles.xml');
   const sheets: OoxmlSheet[] = [];
   const names = new Set<string>(); const ids = new Set<string>(); const rids = new Set<string>(); const targets = new Set<string>();
   for (const el of sheetEls) {
@@ -279,6 +277,9 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     if (partType !== SHEET_CONTENT_TYPE[kind as SheetKind]) fail('sheet content type mismatch', `${part}: ${partType ?? 'no content type'}`);
     sheets.push(Object.freeze({ name: name as string, sheetId: sheetId as string, relId, part, kind: kind as SheetKind }));
   }
+  checkOptionalPart('sharedStrings', SHARED_STRINGS_CONTENT_TYPE, 'xl/sharedstrings.xml');
+  checkOptionalPart('styles', STYLES_CONTENT_TYPE, 'xl/styles.xml');
+
   const declaredSheetParts = ct.partsOf(Object.values(SHEET_CONTENT_TYPE));
   if (declaredSheetParts.length !== targets.size || declaredSheetParts.some((part) => !targets.has(part))) {
     fail('sheet content types do not match workbook relationships', `declared ${JSON.stringify(declaredSheetParts)}; referenced ${JSON.stringify([...targets])}`);
