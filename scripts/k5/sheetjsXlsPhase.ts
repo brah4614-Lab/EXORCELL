@@ -1,7 +1,7 @@
 // K5: measure legacy XLS CFB/BIFF preflight and SheetJS parse-phase memory.
-// Generates a BIFF8 workbook near the configured 500k-cell limit and parses it in a worker.
+// Generates BIFF8 workbooks at both the 270k-cell and 1M-dense-slot ceilings and parses them in a worker.
 // This is reproducible Linux CI evidence, not a universal memory guarantee.
-// Usage: node scripts/k5/sheetjsXlsPhase.ts gen <file> | run <file>
+// Usage: node scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | run <file>
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import * as XLSX from 'xlsx';
@@ -28,14 +28,21 @@ if (!isMainThread) {
     const sheet = workbook.Sheets[workbook.SheetNames[0]] as { '!data'?: (unknown[] | undefined)[] };
     const rows = sheet['!data'] ?? [];
     let parsedCells = 0;
-    for (const row of rows) if (row) for (const cell of row) if (cell) parsedCells++;
+    let maxColumns = 0;
+    for (const row of rows) if (row) {
+      maxColumns = Math.max(maxColumns, row.length);
+      for (const cell of row) if (cell) parsedCells++;
+    }
+    const parsedDenseSlots = rows.length * maxColumns;
     if (parsedCells > PREFLIGHT_MAX_CELLS) throw new Error('SheetJS parsed more cells than the configured BIFF preflight ceiling');
+    if (parsedDenseSlots > PREFLIGHT_MAX_DENSE_SLOTS) throw new Error('SheetJS allocated more dense address slots than the configured BIFF preflight ceiling');
     parentPort!.postMessage({
       kind: 'done',
       fileBytes: bytes.length,
       biff: validation.biff,
       parsedRows: rows.length,
       parsedCells,
+      parsedDenseSlots,
       configuredMaxCells: PREFLIGHT_MAX_CELLS,
       configuredMaxDenseSlots: PREFLIGHT_MAX_DENSE_SLOTS,
     });
@@ -64,6 +71,27 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Generated XLS exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, cells, rows: rowCount }));
+} else if (process.argv[2] === 'gen-dense') {
+  // 3906 rows x 256 columns = 999,936 address slots, with 99,841 populated cells.
+  // The last cell is deliberately far away; DIMENSIONS and cell extents must both be budgeted.
+  const rowCount = 3_906;
+  const populatedRows = 390;
+  const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV3906' };
+  let cells = 0;
+  for (let row = 0; row < populatedRows; row++) {
+    for (let col = 0; col < 256; col++) {
+      sheet[XLSX.utils.encode_cell({ r: row, c: col })] = { t: 'n', v: row * 256 + col + 0.25 };
+      cells++;
+    }
+  }
+  sheet[XLSX.utils.encode_cell({ r: rowCount - 1, c: 255 })] = { t: 'n', v: rowCount + 0.5 };
+  cells++;
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Sparse');
+  const bytes = new Uint8Array(XLSX.write(workbook, { type: 'array', bookType: 'xls' }) as ArrayBuffer);
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Generated XLS dense fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, cells, rows: rowCount, denseSlots: rowCount * 256 }));
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
@@ -82,5 +110,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | run <file>');
 }
