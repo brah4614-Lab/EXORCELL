@@ -12,6 +12,7 @@ const REC_CONTINUE = 0x003c;
 const DT_WORKBOOK_GLOBALS = 0x0005;
 const SHEET_BOF: Readonly<Record<number, number>> = { 0: 0x0010, 2: 0x0020 };
 const NAME_FORBIDDEN = /[\u0000\u0003:\\*?/[\\]]/;
+const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6]);
 
 const BIFF_LIMITS = Object.freeze({
   maxRecords: 1_000_000,
@@ -22,7 +23,7 @@ const BIFF_LIMITS = Object.freeze({
   maxColumns: 256,
 });
 
-interface Sheet { pos: number; dt: number }
+interface Sheet { pos: number; dt: number; name: string }
 export type BiffVersion = 'BIFF8' | 'BIFF5';
 /** Reads len bytes at off from the logical CFB stream. */
 export type StreamReader = (off: number, len: number) => Uint8Array;
@@ -176,12 +177,11 @@ function readBoundSheet(read: StreamReader, at: number, len: number, biff8: bool
   const key = name.toUpperCase();
   if (names.has(key)) fail('duplicate sheet name');
   names.add(key);
-  return { pos, dt, name } as Sheet;
+  return { pos, dt, name };
 }
 
 function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid: number, biff8: boolean, sheet: SheetBudget, budget: WorkbookBudget): void {
-  const commonCell = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6]);
-  if (commonCell.has(rid)) {
+  if (CELL_RECORDS.has(rid)) {
     if (len < 6) fail('cell record is shorter than its row/column/XF header');
     const row = u16(read, at);
     const col = u16(read, at + 2);
