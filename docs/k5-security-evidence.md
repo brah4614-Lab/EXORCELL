@@ -221,18 +221,20 @@ PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747]
 - BIFF CONTINUE is accepted only after continuable workbook-global record types listed by the MS-XLS globals grammar (SST, SupBook and MsoDrawingGroup); chained CONTINUE records retain the same owner, and a CONTINUE after a fixed-length record such as CODEPAGE is rejected. The regression test splits a BIFF8 SST Unicode string across SST and CONTINUE. BIFF5 and BIFF8 record-body ceilings are enforced separately, and BIFF5 row indices are capped at 16,384 independently of BIFF8's 65,536 rows. Unit tests cover valid SST continuation, orphan/invalid predecessor cases, version-specific limits and malformed runs.
 - This is a bounded preflight for allocation-driving worksheet structures, not a complete semantic implementation of every BIFF record type. Unknown records are still passed to SheetJS after framing and global record-count limits. This limitation is part of the independent reviewer's scope.
 
-### 11.3 Latest exact-head CI evidence
+### 11.3 Exact implementation-head CI evidence
 
-The initial full implementation validation, GitHub Actions [47477082154](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47477082154), ran on application/security commit `35fdf245b7644ab1b137a064e451770e53c1e190`. Documentation-only follow-ups advanced the branch to `b2de22ca994473aee6679df39d010abdef5cd3a3`. Both the exact-head push run [47477506213](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47477506213) and the later exact-head PR validation [47477855157](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47477855157) succeeded on that same latest branch head. The measurements below are from the later PR validation and supersede the earlier single-run readings:
+The security implementation and namespace-differential regression tests are on branch head `f9b7ffcc43fedeaf32b036cfd943f346a86c2214`. GitHub Actions [47479650340](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47479650340) completed successfully on this exact head:
 - Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
-- Unit/property suite: **25/25 test files; 559/559 tests**.
+- Unit/property suite: **25/25 test files; 561/561 tests**. The suite includes three foreign-namespace rejection cases before the real SheetJS adapter and one compatibility case for valid prefix-qualified SpreadsheetML row/cell elements.
 - Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
 - Dependency audit: **0 vulnerabilities**.
 - Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
-- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 141 MiB, peak 213 MiB, **+71 MiB**.
+- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 142 MiB, peak 217 MiB, **+75 MiB**.
 - XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 133 MiB, peak 436 MiB, **+303 MiB**.
-- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 123 MiB, peak 295 MiB, **+172 MiB**.
-- All three measurements were below the CI fail threshold of 384 MiB. They are single-run, Linux/Node measurements, not a universal memory guarantee for all browsers/devices.
+- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 123 MiB, peak 317 MiB, **+194 MiB**.
+- All three measurements were below the CI fail threshold of 384 MiB. They are single-run, Linux/Node measurements, not universal memory guarantees for browsers/devices.
+
+The later documentation-only reconciliation commit (if any) must not be represented as a new application/security implementation. The measurements above remain tied to the exact tested code head, not to any later docs-only commit.
 
 ### 11.4 Acceptance decision — still NOT ACCEPTED
 The code and tests now address the reported H2 parser differential and add a bounded BIFF worksheet preflight with measured XLS parse-phase memory. This does **not** independently prove the full safety of untrusted XLSX/XLS inputs on every runtime. The full supported BIFF record surface has not been semantically parsed; the memory probes are specific to Linux Node; other OS/device/browser memory behavior has not been established; and no independent security reviewer has accepted the result. XLSX and XLS therefore remain **NOT ACCEPTED**. Do not change USER_FILE_IMPORT_ENABLED=false until an independent review identifies no blocking issues, residual risks are resolved or expressly accepted, and broader runtime evidence is recorded.
