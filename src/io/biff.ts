@@ -16,7 +16,7 @@ const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x
 
 const BIFF_LIMITS = Object.freeze({
   maxRecords: 1_000_000,
-  maxCells: 100_000,
+  maxCells: 200_000,
   maxDenseSlots: 1_000_000,
   maxSharedStrings: 100_000,
   maxRows: 65_536,
