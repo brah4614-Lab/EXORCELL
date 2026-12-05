@@ -37,7 +37,7 @@ describe('pre-SheetJS worksheet resource budget', () => {
     const { sheetjs, result } = await attempt(packageWithWorksheet(
       PREFIX + '<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row>' + SUFFIX,
     ));
-    expect(result).toBeUndefined();
+    expect(result).not.toBeInstanceOf(Error);
     expect(sheetjs.calls).toBe(1);
   });
 

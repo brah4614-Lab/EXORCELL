@@ -8,7 +8,7 @@ import { buildZip, minimalXlsxEntries } from './zipBuilder.ts';
 
 const BIG = 64 * 1024 * 1024; // 64 MB of zeros: a few tens of KB compressed, so inflation is the long step
 const ONE_MB = 1024 * 1024;
-const bigZip = () => buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.xml', data: new Uint8Array(BIG) }]));
+const bigZip = () => buildZip(minimalXlsxEntries([{ name: 'xl/cancellation-fixture.bin', data: new Uint8Array(BIG) }]));
 
 function spy(): SheetJsLike & { calls: number } {
   const s = { calls: 0, read: () => { s.calls++; return { SheetNames: ['S'], Sheets: { S: {} } }; } };
@@ -23,7 +23,7 @@ describe('cancellation during a single decompression stream', () => {
     const err = await stageA(bigZip(), {
       signal: ctl.signal,
       onChunk: (name, bytes) => {
-        if (name !== 'xl/sharedStrings.xml') return;
+        if (name !== 'xl/cancellation-fixture.bin') return;
         maxSeen = Math.max(maxSeen, bytes);
         if (!aborted && bytes >= ONE_MB) { aborted = true; ctl.abort(); }
       },
@@ -56,7 +56,7 @@ describe('cancellation during a single decompression stream', () => {
     const ctl = new AbortController();
     const err = await stageA(bigZip(), {
       signal: ctl.signal,
-      onChunk: (name, bytes) => { if (name === 'xl/sharedStrings.xml' && bytes >= ONE_MB) ctl.abort(new Error('user pressed cancel')); },
+      onChunk: (name, bytes) => { if (name === 'xl/cancellation-fixture.bin' && bytes >= ONE_MB) ctl.abort(new Error('user pressed cancel')); },
     }).catch((e) => e);
     expect(err).toBeInstanceOf(ImportCancelled);
   });
