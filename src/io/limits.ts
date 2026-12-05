@@ -10,35 +10,80 @@ export const FILE_LIMITS = Object.freeze({
   maxNonEmptyCells: 2_000_000,
 });
 
+/**
+ * Pre-SheetJS XLSX package budgets (enforced in sheetBudget.ts). Kept here, with the BIFF budgets
+ * below, so the enforced numbers and the user-facing limit labels share one source of truth.
+ */
+export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
+  maxXmlPartBytes: 8 * 1024 * 1024,
+  maxTotalXmlBytes: 32 * 1024 * 1024,
+  maxCellElements: 100_000,
+  maxWorksheetRowIndex: 100_000,
+  maxColumns: 16_384,
+  maxDenseSlots: 1_000_000,
+  maxXmlDepth: 64,
+  maxXmlElements: 600_000,
+  maxTotalXmlElements: 1_000_000,
+  maxAttributesPerElement: 64,
+  /** Cells covered by worksheet hyperlink ranges, summed over the workbook (SheetJS allocates one cell object per covered cell). */
+  maxHyperlinkCells: 100_000,
+  /** Worksheet mergeCell ranges, summed over the workbook (one !merges range object each in SheetJS). */
+  maxMergeRanges: 100_000,
+});
+
+/** Pre-SheetJS BIFF (legacy XLS) budgets, enforced in biff.ts and calibrated in docs/k5-security-evidence.md. */
+export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
+  maxRecords: 350_000,
+  maxCells: 262_144,
+  maxDenseSlots: 335_536,
+  maxSharedStrings: 100_000,
+  /** Cells covered by HLINK / HLinkTooltip ranges, summed over the workbook (SheetJS visits every one). */
+  maxHyperlinkCells: 100_000,
+  /** MERGEDCELLS ranges, summed over the workbook. */
+  maxMergeRanges: 100_000,
+  /** ARRAY records x FORMULA records in one substream (SheetJS scans every array per formula cell). */
+  maxArrayFormulaScan: 25_000_000,
+});
+
+const n = (v: number): string => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const mib = (v: number): string => `${v / (1024 * 1024)} MiB`;
+const mb = (v: number): string => `${v / (1024 * 1024)} MB`;
+
 export type LimitName =
   | 'file-size' | 'zip-entries' | 'central-directory-size' | 'entry-declared-size' | 'total-declared-size'
   | 'entry-actual-size' | 'total-actual-size' | 'worksheet-parts' | 'sheets' | 'non-empty-cells'
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
-  | 'worksheet-column-index' | 'worksheet-dense-slots';
+  | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
+  | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan';
 
 const LABELS: Record<LimitName, string> = {
-  'file-size': 'file size (25 MB)',
-  'zip-entries': 'number of ZIP entries (10,000)',
-  'central-directory-size': 'ZIP central directory size (10 MB)',
-  'entry-declared-size': 'declared uncompressed size of one ZIP entry (200 MB)',
-  'total-declared-size': 'total declared uncompressed size (200 MB)',
-  'entry-actual-size': 'decompressed size of one ZIP entry (200 MB)',
-  'total-actual-size': 'total decompressed size (200 MB)',
-  'worksheet-parts': 'number of worksheet parts (50)',
-  sheets: 'number of sheets (50)',
-  'non-empty-cells': 'number of non-empty cells (2,000,000)',
-  'xml-part-size': 'one OOXML part size (8 MiB)',
-  'total-xml-size': 'total OOXML part size (32 MiB)',
-  'total-xml-elements': 'total OOXML XML elements (1,000,000)',
-  'biff-records': 'BIFF records (1,000,000)',
-  'biff-cell-records': 'BIFF worksheet cell records (270,000)',
-  'biff-dense-slots': 'BIFF worksheet dense allocation footprint (335,536 slots)',
-  'biff-shared-strings': 'BIFF shared strings (100,000)',
-  'worksheet-cell-elements': 'preflight worksheet cell elements (100,000)',
-  'worksheet-row-index': 'worksheet row index (100,000)',
-  'worksheet-column-index': 'worksheet column index (16,384)',
-  'worksheet-dense-slots': 'worksheet dense allocation footprint (1,000,000 slots)',
+  'file-size': `file size (${mb(FILE_LIMITS.maxFileBytes)})`,
+  'zip-entries': `number of ZIP entries (${n(FILE_LIMITS.maxEntries)})`,
+  'central-directory-size': `ZIP central directory size (${mb(FILE_LIMITS.maxCentralDirectoryBytes)})`,
+  'entry-declared-size': `declared uncompressed size of one ZIP entry (${mb(FILE_LIMITS.maxEntryUncompressedBytes)})`,
+  'total-declared-size': `total declared uncompressed size (${mb(FILE_LIMITS.maxTotalUncompressedBytes)})`,
+  'entry-actual-size': `decompressed size of one ZIP entry (${mb(FILE_LIMITS.maxEntryUncompressedBytes)})`,
+  'total-actual-size': `total decompressed size (${mb(FILE_LIMITS.maxTotalUncompressedBytes)})`,
+  'worksheet-parts': `number of worksheet parts (${n(FILE_LIMITS.maxWorksheetParts)})`,
+  sheets: `number of sheets (${n(FILE_LIMITS.maxSheets)})`,
+  'non-empty-cells': `number of non-empty cells (${n(FILE_LIMITS.maxNonEmptyCells)})`,
+  'xml-part-size': `one OOXML part size (${mib(XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes)})`,
+  'total-xml-size': `total OOXML part size (${mib(XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes)})`,
+  'total-xml-elements': `total OOXML XML elements (${n(XLSX_PREFLIGHT_LIMITS.maxTotalXmlElements)})`,
+  'biff-records': `BIFF records (${n(BIFF_PREFLIGHT_LIMITS.maxRecords)})`,
+  'biff-cell-records': `BIFF worksheet cell records (${n(BIFF_PREFLIGHT_LIMITS.maxCells)})`,
+  'biff-dense-slots': `BIFF worksheet dense allocation footprint (${n(BIFF_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,
+  'biff-shared-strings': `BIFF shared strings (${n(BIFF_PREFLIGHT_LIMITS.maxSharedStrings)})`,
+  'biff-hyperlink-cells': `cells covered by BIFF hyperlinks (${n(BIFF_PREFLIGHT_LIMITS.maxHyperlinkCells)})`,
+  'biff-merge-ranges': `BIFF merged-cell ranges (${n(BIFF_PREFLIGHT_LIMITS.maxMergeRanges)})`,
+  'biff-array-formula-scan': `BIFF array-formula x formula-cell work (${n(BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan)})`,
+  'worksheet-cell-elements': `preflight worksheet cell elements (${n(XLSX_PREFLIGHT_LIMITS.maxCellElements)})`,
+  'worksheet-row-index': `worksheet row index (${n(XLSX_PREFLIGHT_LIMITS.maxWorksheetRowIndex)})`,
+  'worksheet-column-index': `worksheet column index (${n(XLSX_PREFLIGHT_LIMITS.maxColumns)})`,
+  'worksheet-dense-slots': `worksheet dense allocation footprint (${n(XLSX_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,
+  'worksheet-hyperlink-cells': `cells covered by worksheet hyperlinks (${n(XLSX_PREFLIGHT_LIMITS.maxHyperlinkCells)})`,
+  'worksheet-merge-ranges': `worksheet merged-cell ranges (${n(XLSX_PREFLIGHT_LIMITS.maxMergeRanges)})`,
 };
 
 /** A file limit was exceeded: the import stops and no partial model or finding is kept. */

@@ -7,11 +7,11 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import * as XLSX from 'xlsx';
 import { validateXls } from '../../src/io/cfb.ts';
 import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
-import { FILE_LIMITS } from '../../src/io/limits.ts';
+import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS } from '../../src/io/limits.ts';
 import { biffWorkbook, buildCfbEx } from '../../tests/io/cfbBuilder.ts';
 
 const PREFLIGHT_MAX_CELLS = BIFF_MAX_CELLS;
-const PREFLIGHT_MAX_DENSE_SLOTS = 335_536;
+const PREFLIGHT_MAX_DENSE_SLOTS = BIFF_PREFLIGHT_LIMITS.maxDenseSlots;
 const CI_PEAK_OVER_BASE_CEILING_MIB = 384;
 const status = (key: string) =>
   Number(readFileSync('/proc/self/status', 'utf8').match(new RegExp('^' + key + ':\\s+(\\d+) kB', 'm'))![1]) / 1024;

@@ -1,10 +1,10 @@
 // BIFF record-level preflight for legacy XLS. The validator checks the globals and every
 // worksheet substream before SheetJS sees the CFB bytes. It counts every BIFF record, cell,
 // row extent and declared range; the parser never allocates a workbook-sized grid itself.
-import { FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
+import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 
-export const BIFF_MAX_RECORDS = 350000;
-export const BIFF_MAX_CELLS = 262144;
+export const BIFF_MAX_RECORDS = BIFF_PREFLIGHT_LIMITS.maxRecords;
+export const BIFF_MAX_CELLS = BIFF_PREFLIGHT_LIMITS.maxCells;
 
 const REC_BOF = 0x0809;
 const REC_EOF = 0x000a;
@@ -17,15 +17,29 @@ const CONTINUABLE_GLOBAL_RECORDS = new Set([REC_SST, 0x01ae, 0x00eb]); // SST, S
 const DT_WORKBOOK_GLOBALS = 0x0005;
 const SHEET_BOF: Readonly<Record<number, number>> = { 0: 0x0010, 2: 0x0020 };
 const NAME_FORBIDDEN = /[\u0000\u0003:\/\\*?\[\]]/;
-const CELL_RECORDS = new Set([0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6]);
+// Every record id SheetJS 0.20.3 turns into a cell (parse_workbook/addcell), including the BIFF2-4
+// ids (0x0002-0x0005, 0x0206, 0x0406) that it also honours inside BIFF5/BIFF8 streams. Leaving those
+// out let 300,000 cells bypass the cell and dense-slot budgets (+398 MiB).
+const CELL_RECORDS = new Set([
+  0x0201, 0x0203, 0x0204, 0x0205, 0x0006, 0x027e, 0x00fd, 0x00d6,
+  0x0002, 0x0003, 0x0004, 0x0005, 0x0206, 0x0406,
+]);
+const FORMULA_RECORDS = new Set([0x0006, 0x0206, 0x0406]);
+const ARRAY_RECORDS = new Set([0x0021, 0x0221]);
+const REC_MERGECELLS = 0x00e5;
+const REC_PALETTE = 0x0092;
+const REC_CLRTCLIENT = 0x105c;
+const REC_HLINK = 0x01b8;
+const REC_HLINKTOOLTIP = 0x0800;
 
 const BIFF_LIMITS = Object.freeze({
   maxRecords: BIFF_MAX_RECORDS,
   maxCells: BIFF_MAX_CELLS,
-  // Bound worksheet row/array metadata as well as cell-driven grids. The cap preserves
-  // the 269,752-cell / 335,288 row-slot stress workbook and the built-in PHE replica.
-  maxDenseSlots: 335_536,
-  maxSharedStrings: 100_000,
+  // Bound worksheet row/array metadata as well as cell-driven grids. The cell cap equals the
+  // built-in PHE XLS replica's footprint (65,536 rows x 4 columns = 262,144 cells); the dense-slot
+  // cap admits that replica's row metadata. See docs/k5-security-evidence.md for the measurements.
+  maxDenseSlots: BIFF_PREFLIGHT_LIMITS.maxDenseSlots,
+  maxSharedStrings: BIFF_PREFLIGHT_LIMITS.maxSharedStrings,
   maxSheets: FILE_LIMITS.maxSheets,
   maxRows: 65_536,
   maxColumns: 256,
@@ -54,6 +68,22 @@ class WorkbookBudget {
   sstUnique = 0;
   hasSst = false;
   hasLabelSst = false;
+  hyperlinkCells = 0;
+  mergeRanges = 0;
+
+  addHyperlinkCells(cells: number): void {
+    this.hyperlinkCells += cells;
+    if (this.hyperlinkCells > BIFF_PREFLIGHT_LIMITS.maxHyperlinkCells) {
+      throw new LimitExceeded('A', 'biff-hyperlink-cells', this.hyperlinkCells, BIFF_PREFLIGHT_LIMITS.maxHyperlinkCells);
+    }
+  }
+
+  addMergeRanges(count: number): void {
+    this.mergeRanges += count;
+    if (this.mergeRanges > BIFF_PREFLIGHT_LIMITS.maxMergeRanges) {
+      throw new LimitExceeded('A', 'biff-merge-ranges', this.mergeRanges, BIFF_PREFLIGHT_LIMITS.maxMergeRanges);
+    }
+  }
 
   addRecord(): void {
     this.records++;
@@ -138,6 +168,19 @@ class SheetBudget {
     this.checkArea(this.maxRowExclusive * this.maxColumnExclusive);
   }
 
+  /** Chart substreams repeat cached-value cells (SheetJS shifts duplicates); budget them without the duplicate rule. */
+  addLooseCell(row: number, column: number, count = 1): void {
+    this.checkRow(row);
+    if (count < 1 || column < 0 || column + count > BIFF_LIMITS.maxColumns) {
+      fail(`${this.name}: cell range at row ${row}, column ${column} with count ${count} exceeds BIFF bounds`);
+    }
+    this.workbook.addCells(count);
+    this.rowEnds.set(row, Math.max(this.rowEnds.get(row) ?? 0, column + count));
+    this.maxRowExclusive = Math.max(this.maxRowExclusive, row + 1);
+    this.maxColumnExclusive = Math.max(this.maxColumnExclusive, column + count);
+    this.checkArea(this.maxRowExclusive * this.maxColumnExclusive);
+  }
+
   addDimension(rowFirst: number, rowLast: number, colFirst: number, colLast: number): void {
     if (rowFirst > rowLast || rowLast > this.maxRows || colFirst > colLast || colLast > BIFF_LIMITS.maxColumns) {
       fail(`${this.name}: invalid DIMENSIONS bounds [${rowFirst},${rowLast}) x [${colFirst},${colLast})`);
@@ -201,6 +244,11 @@ function readBoundSheet(read: StreamReader, at: number, len: number, biff8: bool
 }
 
 function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid: number, biff8: boolean, sheet: SheetBudget, budget: WorkbookBudget): void {
+  if (rid === 0x001c) { // NOTE: SheetJS creates (or reuses) the cell it annotates.
+    if (len < 6) fail('invalid NOTE record length');
+    sheet.addLooseCell(u16(read, at), u16(read, at + 2));
+    return;
+  }
   if (CELL_RECORDS.has(rid)) {
     if (len < 6) fail('cell record is shorter than its row/column/XF header');
     const row = u16(read, at);
@@ -258,7 +306,7 @@ function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid
   }
 
   if (rid === 0x00fd && !biff8) fail('LABELSST is not valid in BIFF5');
-  if (rid === 0x0221) { // ARRAY: reference range followed by formula options and token data.
+  if (ARRAY_RECORDS.has(rid)) { // ARRAY: reference range followed by formula options and token data.
     if (len < 8) fail('invalid ARRAY record length');
     sheet.addFormulaRange(u16(read, at), u16(read, at + 2), read(at + 4, 1)[0], read(at + 5, 1)[0], 'ARRAY');
     return;
@@ -267,6 +315,72 @@ function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid
     if (len < 8) fail('invalid SHRFMLA record length');
     sheet.addFormulaRange(u16(read, at), u16(read, at + 2), read(at + 4, 1)[0], read(at + 5, 1)[0], 'SHRFMLA');
   }
+}
+
+function inspectChartCell(read: StreamReader, at: number, len: number, rid: number, sheet: SheetBudget): void {
+  if (CELL_RECORDS.has(rid)) {
+    if (len < 6) fail('cell record is shorter than its row/column/XF header');
+    sheet.addLooseCell(u16(read, at), u16(read, at + 2));
+  } else if (rid === 0x00bd || rid === 0x00be) {
+    if (len < 6) fail('invalid MULRK/MULBLANK record length');
+    const first = u16(read, at + 2); const last = u16(read, at + len - 2);
+    if (last < first) fail('MULRK/MULBLANK column span');
+    sheet.addLooseCell(u16(read, at), first, last - first + 1);
+  }
+}
+
+/** Per-substream counters for SheetJS work that grows with the product of two record counts. */
+class SubstreamWork {
+  arrays = 0;
+  formulas = 0;
+  add(rid: number): void {
+    if (ARRAY_RECORDS.has(rid)) this.arrays++;
+    else if (FORMULA_RECORDS.has(rid)) this.formulas++;
+    else return;
+    const work = this.arrays * this.formulas;
+    if (work > BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan) {
+      throw new LimitExceeded('A', 'biff-array-formula-scan', work, BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan);
+    }
+  }
+}
+
+/**
+ * Records SheetJS 0.20.3 processes wherever they occur (globals, worksheet, chart or nested
+ * substreams) and whose counts or ranges drive its loops without being bounded by the record
+ * length. Each was reproduced against SheetJS 0.20.3 (docs/k5-security-evidence.md):
+ *  - MERGEDCELLS: cmcs Ref8U ranges are read even past the record (3 KB -> 1.5 GB);
+ *  - PALETTE / CLRTCLIENT: ccv colours are read even past the record (100 records -> ~100 MiB);
+ *  - HLINK / HLinkTooltip: every cell of the range is visited (one record -> 28 s);
+ *  - ARRAY x FORMULA: each formula cell scans every array formula of the substream (quadratic).
+ */
+function inspectAnyRecord(read: StreamReader, at: number, len: number, rid: number, maxRows: number, budget: WorkbookBudget, work: SubstreamWork): void {
+  work.add(rid);
+  if (rid === REC_MERGECELLS) {
+    if (len < 2) fail('invalid MERGEDCELLS record length');
+    const count = u16(read, at);
+    if (len !== 2 + 8 * count) fail(`MERGEDCELLS declares ${count} ranges but holds ${Math.floor((len - 2) / 8)}`);
+    for (let i = 0; i < count; i++) ref8(read, at + 2 + i * 8, maxRows, 'MERGEDCELLS');
+    budget.addMergeRanges(count);
+    return;
+  }
+  if (rid === REC_PALETTE || rid === REC_CLRTCLIENT) {
+    if (len < 2) fail('invalid colour table record length');
+    const count = u16(read, at);
+    if (len !== 2 + 4 * count || count > 56) fail(`colour table record 0x${rid.toString(16)} declares ${count} colours in ${len} bytes`);
+    return;
+  }
+  if (rid === REC_HLINK || rid === REC_HLINKTOOLTIP) {
+    const base = rid === REC_HLINK ? 0 : 2;
+    if (len < base + 8) fail(`invalid ${rid === REC_HLINK ? 'HLINK' : 'HLinkTooltip'} record length`);
+    budget.addHyperlinkCells(ref8(read, at + base, maxRows, rid === REC_HLINK ? 'HLINK' : 'HLinkTooltip'));
+  }
+}
+
+/** Ref8U (rwFirst, rwLast, colFirst, colLast): must lie inside the sheet grid; returns its cell count. */
+function ref8(read: StreamReader, at: number, maxRows: number, record: string): number {
+  const r1 = u16(read, at); const r2 = u16(read, at + 2); const c1 = u16(read, at + 4); const c2 = u16(read, at + 6);
+  if (r1 > r2 || r2 >= maxRows || c1 > c2 || c2 >= BIFF_LIMITS.maxColumns) fail(`invalid ${record} range rows ${r1}-${r2}, columns ${c1}-${c2}`);
+  return (r2 - r1 + 1) * (c2 - c1 + 1);
 }
 
 function walkSubstream(
@@ -282,7 +396,11 @@ function walkSubstream(
   if (start + 4 > size || u16(read, start) !== REC_BOF) fail(`sheet offset ${start} does not point at a BOF record`);
   let depth = 0;
   let pos = start;
-  const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name, biff8 ? BIFF_LIMITS.maxRows : 16_384) : null;
+  const maxRows = biff8 ? BIFF_LIMITS.maxRows : 16_384;
+  const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name, maxRows) : null;
+  // Chart sheets carry cached-value cells that SheetJS also materializes: budget them too.
+  const chartBudget = sheet.dt === 2 ? new SheetBudget(budget, sheet.name, maxRows) : null;
+  const work = new SubstreamWork();
   for (let n = 0; n < size / 4 + 1; n++) {
     if (pos + 4 > size) fail(`sheet substream at ${start} has no EOF record`);
     const rid = u16(read, pos);
@@ -299,10 +417,13 @@ function walkSubstream(
       if (len !== 0) fail('EOF record with a body');
       if (--depth === 0) {
         sheetBudget?.finish();
+        chartBudget?.finish();
         return pos + 4;
       }
-    } else if (depth === 1 && sheetBudget) {
-      inspectWorksheetRecord(read, pos + 4, len, rid, biff8, sheetBudget, budget);
+    } else {
+      inspectAnyRecord(read, pos + 4, len, rid, maxRows, budget, work);
+      if (depth === 1 && sheetBudget) inspectWorksheetRecord(read, pos + 4, len, rid, biff8, sheetBudget, budget);
+      if (depth === 1 && chartBudget) inspectChartCell(read, pos + 4, len, rid, chartBudget);
     }
     pos += 4 + len;
   }
@@ -352,6 +473,7 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
 
   const sheets: Sheet[] = [];
   const names = new Set<string>();
+  const globalsWork = new SubstreamWork();
   let previousGlobalRecord: number | null = null;
   let pos = 4 + bofLen;
   for (let n = 0; n < size / 4 + 1; n++) {
@@ -362,6 +484,8 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (pos + 4 + len > size) bad(`record 0x${rid.toString(16)} overruns the stream`);
     budget.addRecord();
     if (rid === REC_BOF) bad('nested BOF before the globals EOF');
+    if (CELL_RECORDS.has(rid) || rid === 0x00bd || rid === 0x00be || rid === 0x001c) bad(`cell record 0x${rid.toString(16)} in the workbook globals`);
+    inspectAnyRecord(read, pos + 4, len, rid, biff8 ? BIFF_LIMITS.maxRows : 16_384, budget, globalsWork);
     if (rid === REC_BOUNDSHEET) {
       if (sheets.length >= BIFF_LIMITS.maxSheets) {
         throw new LimitExceeded('A', 'sheets', sheets.length + 1, BIFF_LIMITS.maxSheets);

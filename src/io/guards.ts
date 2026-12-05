@@ -12,7 +12,7 @@ import { ZipReader, Uint8ArrayReader, configure } from '@zip.js/zip.js/lib/zip-c
 import { FILE_LIMITS, ImportCancelled, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 import { normalizeEntryName } from './zipNames.ts';
 import { preflightZip, type ZipStructure } from './zipStructure.ts';
-import { WorkbookXmlBudget, type WorksheetXmlBudget } from './sheetBudget.ts';
+import { WorkbookXmlBudget, type PackageScan, type WorksheetXmlBudget } from './sheetBudget.ts';
 
 /**
  * zip.js feeds the (browser-native) DecompressionStream one chunk of COMPRESSED data at a time, and one
@@ -22,6 +22,9 @@ import { WorkbookXmlBudget, type WorksheetXmlBudget } from './sheetBudget.ts';
  */
 export const INFLATE_CHUNK_BYTES = 16 * 1024;
 configure({ useWebWorkers: false, chunkSize: INFLATE_CHUNK_BYTES });
+
+/** Parts every XLSX package must contain; checked from the central directory before any inflation. */
+export const REQUIRED_XLSX_PARTS = ['[content_types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels'];
 
 const MANIFEST_PARTS = new Set(['[content_types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml']);
 /** Per-part cap on a retained manifest part (declared and actual size). */
@@ -38,6 +41,8 @@ export interface StageAResult {
   readonly actualTotalBytes: number;
   /** Worksheet XML cell counts and dense-array bounds established before SheetJS. */
   readonly worksheetBudgets: ReadonlyMap<string, WorksheetXmlBudget>;
+  /** Which parts were XML-scanned or opaque, plus relationships and drawing references seen by the scan. */
+  readonly packageScan: PackageScan;
 }
 
 class BudgetExceeded extends Error {
@@ -78,6 +83,11 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new LimitExceeded('A', 'file-size', bytes.length, FILE_LIMITS.maxFileBytes);
   if (opts.signal?.aborted) throw new ImportCancelled();
   const structure = preflightZip(bytes);
+  // A ZIP that is not an XLSX package is reported as unsupported before its entries are inflated
+  // and XML-scanned (every non-opaque part is scanned, so e.g. a readme.txt would otherwise fail as XML).
+  const names = new Set(structure.entries.filter((e) => !e.isDirectory).map((e) => e.normalizedName));
+  const missing = REQUIRED_XLSX_PARTS.filter((n) => !names.has(n));
+  if (missing.length) throw new UnsupportedFile(`This ZIP file is not an Excel workbook (missing ${missing.join(', ')}).`);
   if (structure.entries.some((e) => e.method !== 0)) requireNativeInflate();
 
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
@@ -176,6 +186,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
   return Object.freeze({
     structure, manifests, retainedPayloadBytes: retained, actualTotalBytes: total,
     worksheetBudgets: workbookXmlBudget.worksheetBudgets,
+    packageScan: workbookXmlBudget.packageScan,
   });
 }
 
