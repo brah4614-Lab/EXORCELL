@@ -31,9 +31,13 @@ jobs:
         run: npm run build
       - name: Network/CSP guard (includes production CSP check)
         run: bash scripts/kiro-hooks/check-network-csp.sh
-      - name: Install Playwright Chromium
+      - name: Measure SheetJS parse-phase memory at the worksheet preflight ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
+          node scripts/k5/sheetjsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
+      - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: End-to-end tests against vite preview
         if: hashFiles('playwright.config.ts') != ''
         run: npm run test:e2e
