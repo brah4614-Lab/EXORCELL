@@ -202,3 +202,36 @@ PR #18 updated documentation only; the application behavior remains the PR #17 r
 ### 10.4 Latest exact-main verification after PR #20 — 2026-12-05
 
 PR #20 modernized workflow action dependencies only. Exact-main CI [47460286747](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286747) succeeded on `71a223777b2bf1b71aeba1c5fb1a53fc686fb2e6`: **25/25 files / 538/538 tests**, **16/16 Playwright tests**, zero npm audit vulnerabilities, build/CSP and evidence uploads all passed. The pre-SheetJS boundary probe again processed 99,960 cells / 983,100 dense slots with baseline RSS 140 MiB, peak 212 MiB and **+73 MiB** on Linux Node v24.22.3 (CI fail threshold 384 MiB). The measured delta varies by run and is not a universal guarantee. GitHub Pages deployment [47460286843](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460286843) and post-deployment public live-site check [47460371223](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47460371223) both passed on the exact same main SHA. Neither this evidence nor workflow modernization completes independent XLSX/XLS security acceptance; user-file import remains disabled.
+
+
+## 11. Post-H2 and legacy-XLS remediation — 2026-12-05 (branch-only; not yet merged)
+
+**Implementation branch:** fix/security-ooxml-parser-parity-20261205. **Verified head:** ff863e2fc20f4e39d748759c2886ca37555c7a0a. USER_FILE_IMPORT_ENABLED=false remained unchanged throughout.
+
+### 11.1 SheetJS OOXML tokenization differential (H2): closed in code and regression-tested
+- src/io/sheetBudget.ts now validates every XML-like package part read from the archive (.xml, .rels, .vml) through a streaming, fatal-UTF-8 saxes parser before SheetJS, rather than scanning only worksheet XML.
+- XML comments, CDATA sections, processing instructions, DTDs, malformed XML and invalid UTF-8 are rejected. Per-part and aggregate XML element counts, depth and attribute counts are bounded. Worksheet cells, row/column coordinates, duplicate references, declared dimensions and dense-array extents remain preflighted before SheetJS.
+- src/io/ooxml.ts additionally requires unambiguous, canonical content-type and relationship mappings for the workbook, sheets, sharedStrings and styles. It rejects alternate/duplicate overrides, orphan sheet parts, noncanonical worksheet locations and mismatched relationships.
+- Regression tests reproduce all three reported H2 payload classes with the actual SheetJS import adapter and assert zero SheetJS calls on rejection. Additional tests cover comments/CDATA/PI in workbook, relationships, theme and VML parts; alternate workbook/sharedStrings overrides; orphan overrides and noncanonical paths.
+
+### 11.2 Legacy XLS/BIFF worksheet allocation preflight: implemented and bounded
+- src/io/biff.ts walks the complete workbook-global and sheet substreams before SheetJS. It verifies BIFF5/BIFF8 BOF version/length, sheet offsets/types and non-overlapping substreams; parses worksheet cell records (including MULRK/MULBLANK), ROW, DIMENSIONS, ARRAY/SHRFMLA extents, LABELSST references and SST count boundaries.
+- It tracks maximum row/column extents even when DIMENSIONS is absent, so a sparse far-away cell cannot bypass the dense-allocation limit. It rejects duplicate coordinates, out-of-range legacy coordinates, malformed record lengths and inconsistent multi-cell spans.
+- XLS ceilings are deliberately conservative: 270,000 cell records, 1,000,000 dense address slots, 100,000 shared strings, 1,000,000 BIFF records and 50 sheets. The 270,000 cell ceiling was selected after the 500,000-cell experiment exceeded the measured memory threshold; the built-in PHE XLS replica (65,536 rows × four columns including its header = 262,144 cells) remains accepted by the validator and integration test.
+- BIFF CONTINUE handling was corrected to allow a continuation record after an immediately preceding workbook-global record, not only after SST. BIFF5 and BIFF8 record-body ceilings are enforced separately. Unit tests cover valid and orphan continuation, version-specific limits and malformed runs.
+- This is a bounded preflight for allocation-driving worksheet structures, not a complete semantic implementation of every BIFF record type. Unknown records are still passed to SheetJS after framing and global record-count limits. This limitation is part of the independent reviewer's scope.
+
+### 11.3 Exact CI evidence on this branch head
+GitHub Actions 47476075319 succeeded on ff863e2fc20f4e39d748759c2886ca37555c7a0a:
+- Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
+- Unit/property suite: **25/25 test files; 558/558 tests**.
+- Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
+- Dependency audit: **0 vulnerabilities**.
+- Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
+- XLSX probe: 99,960 worksheet cells, 983,100 dense slots; baseline 142 MiB, peak 210 MiB, **+68 MiB**.
+- XLS 270k-cell probe: 269,752 populated cells across 65,536 rows; baseline 130 MiB, peak 435 MiB, **+304 MiB**.
+- XLS dense-slot probe: 99,841 populated cells, 3,906 rows, 999,936 dense slots; baseline 123 MiB, peak 295 MiB, **+172 MiB**.
+- All three measurements were below the CI fail threshold of 384 MiB. They are single-run, Linux/Node measurements, not a universal memory guarantee for all browsers/devices.
+
+### 11.4 Acceptance decision — still NOT ACCEPTED
+The code and tests now address the reported H2 parser differential and add a bounded BIFF worksheet preflight with measured XLS parse-phase memory. This does **not** independently prove the full safety of untrusted XLSX/XLS inputs on every runtime. The full supported BIFF record surface has not been semantically parsed; the memory probes are specific to Linux Node; other OS/device/browser memory behavior has not been established; and no independent security reviewer has accepted the result. XLSX and XLS therefore remain **NOT ACCEPTED**. Do not change USER_FILE_IMPORT_ENABLED=false until an independent review identifies no blocking issues, residual risks are resolved or expressly accepted, and broader runtime evidence is recorded.
