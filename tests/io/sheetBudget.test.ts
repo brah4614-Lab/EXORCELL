@@ -28,16 +28,16 @@ function sheetJsSpy() {
 
 async function attempt(bytes: Uint8Array) {
   const sheetjs = sheetJsSpy();
-  const error = await importWorkbook('fixture.xlsx', bytes, sheetjs, { trustedInAppReplica: true }).catch((e) => e);
-  return { sheetjs, error };
+  const result = await importWorkbook('fixture.xlsx', bytes, sheetjs, { trustedInAppReplica: true }).catch((e) => e);
+  return { sheetjs, result };
 }
 
 describe('pre-SheetJS worksheet resource budget', () => {
   it('scans a valid worksheet before SheetJS is called', async () => {
-    const { sheetjs, error } = await attempt(packageWithWorksheet(
+    const { sheetjs, result } = await attempt(packageWithWorksheet(
       PREFIX + '<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row>' + SUFFIX,
     ));
-    expect(error).toBeUndefined();
+    expect(result).toBeUndefined();
     expect(sheetjs.calls).toBe(1);
   });
 
@@ -46,9 +46,9 @@ describe('pre-SheetJS worksheet resource budget', () => {
       const row = index + 1;
       return '<row r="' + row + '"><c r="A' + row + '"/><c r="B' + row + '"/></row>';
     }).join('');
-    const { sheetjs, error } = await attempt(packageWithWorksheet(PREFIX + rows + SUFFIX));
-    expect(error).toBeInstanceOf(LimitExceeded);
-    expect(error).toMatchObject({ stage: 'A', limit: 'worksheet-cell-elements', max: 100_000 });
+    const { sheetjs, result } = await attempt(packageWithWorksheet(PREFIX + rows + SUFFIX));
+    expect(result).toBeInstanceOf(LimitExceeded);
+    expect(result).toMatchObject({ stage: 'A', limit: 'worksheet-cell-elements', max: 100_000 });
     expect(sheetjs.calls).toBe(0);
   });
 
@@ -57,40 +57,40 @@ describe('pre-SheetJS worksheet resource budget', () => {
       const row = index + 1;
       return '<row r="' + row + '"><c r="XFD' + row + '"/></row>';
     }).join('');
-    const { sheetjs, error } = await attempt(packageWithWorksheet(PREFIX + rows + SUFFIX));
-    expect(error).toBeInstanceOf(LimitExceeded);
-    expect(error).toMatchObject({ stage: 'A', limit: 'worksheet-dense-slots' });
+    const { sheetjs, result } = await attempt(packageWithWorksheet(PREFIX + rows + SUFFIX));
+    expect(result).toBeInstanceOf(LimitExceeded);
+    expect(result).toMatchObject({ stage: 'A', limit: 'worksheet-dense-slots' });
     expect(sheetjs.calls).toBe(0);
   });
 
   it('rejects a row index beyond the preflight cap before SheetJS', async () => {
     const xml = PREFIX + '<row r="100001"><c r="A100001"/></row>' + SUFFIX;
-    const { sheetjs, error } = await attempt(packageWithWorksheet(xml));
-    expect(error).toBeInstanceOf(LimitExceeded);
-    expect(error).toMatchObject({ stage: 'A', limit: 'worksheet-row-index' });
+    const { sheetjs, result } = await attempt(packageWithWorksheet(xml));
+    expect(result).toBeInstanceOf(LimitExceeded);
+    expect(result).toMatchObject({ stage: 'A', limit: 'worksheet-row-index' });
     expect(sheetjs.calls).toBe(0);
   });
 
   it('rejects duplicate worksheet cell coordinates before SheetJS', async () => {
     const xml = PREFIX + '<row r="1"><c r="A1"/><c r="A1"/></row>' + SUFFIX;
-    const { sheetjs, error } = await attempt(packageWithWorksheet(xml));
-    expect(error).toBeInstanceOf(InvalidArchive);
-    expect(error).toMatchObject({ reason: 'duplicate worksheet cell reference' });
+    const { sheetjs, result } = await attempt(packageWithWorksheet(xml));
+    expect(result).toBeInstanceOf(InvalidArchive);
+    expect(result).toMatchObject({ reason: 'duplicate worksheet cell reference' });
     expect(sheetjs.calls).toBe(0);
   });
 
   it('rejects malformed worksheet XML before SheetJS', async () => {
     const xml = PREFIX + '<row r="1"><c r="A1"/>';
-    const { sheetjs, error } = await attempt(packageWithWorksheet(xml));
-    expect(error).toBeInstanceOf(InvalidArchive);
+    const { sheetjs, result } = await attempt(packageWithWorksheet(xml));
+    expect(result).toBeInstanceOf(InvalidArchive);
     expect(sheetjs.calls).toBe(0);
   });
 
   it('rejects an oversized XML part from its declared size before inflation and SheetJS', async () => {
     const xml = PREFIX + '<!--' + 'x'.repeat(8 * 1024 * 1024) + '-->' + SUFFIX;
-    const { sheetjs, error } = await attempt(packageWithWorksheet(xml));
-    expect(error).toBeInstanceOf(LimitExceeded);
-    expect(error).toMatchObject({ stage: 'A', limit: 'xml-part-size' });
+    const { sheetjs, result } = await attempt(packageWithWorksheet(xml));
+    expect(result).toBeInstanceOf(LimitExceeded);
+    expect(result).toMatchObject({ stage: 'A', limit: 'xml-part-size' });
     expect(sheetjs.calls).toBe(0);
   });
 });

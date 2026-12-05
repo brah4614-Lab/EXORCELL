@@ -129,6 +129,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
       // Exactly the declared size (<= 1 MB), filled in place: no chunk list, no concatenation copy.
       const kept = keep ? new Uint8Array(info.uncompressedSize) : null;
       let entryBytes = 0;
+      let worksheetError: unknown = null;
       const writable = new WritableStream<Uint8Array>({
         write(chunk) {
           if (opts.signal?.aborted) throw new ImportCancelled();
@@ -139,7 +140,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
           if (entryBytes > info.uncompressedSize) {
             throw new InvalidArchive('decompressed size exceeds declared size', JSON.stringify(info.name));
           }
-          worksheetScanner?.write(chunk);
+          try { worksheetScanner?.write(chunk); } catch (error) { worksheetError = error; throw error; }
           if (kept) kept.set(chunk, entryBytes - chunk.length);
           opts.onChunk?.(info.name, entryBytes);
         },
@@ -153,6 +154,7 @@ export async function stageA(bytes: Uint8Array, opts: StageAOptions = {}): Promi
           ...(opts.signal ? { signal: opts.signal } : {}),
         });
       } catch (e) {
+        if (worksheetError instanceof LimitExceeded || worksheetError instanceof InvalidArchive) throw worksheetError;
         if (findCause(e, ImportCancelled) || opts.signal?.aborted) throw new ImportCancelled();
         const budget = findCause(e, BudgetExceeded);
         if (budget) throw new LimitExceeded('A', budget.limit, budget.value, budget.max);

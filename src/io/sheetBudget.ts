@@ -201,6 +201,9 @@ export class WorkbookXmlBudget {
 
   begin(part: string, declaredBytes: number): WorksheetScanner | null {
     if (!part.endsWith('.xml')) return null;
+    const isWorksheet = /^xl\\/worksheets\\/[^/]+\\.xml$/.test(part);
+    const boundedXmlPart = isWorksheet || part === 'xl/sharedstrings.xml' || part === 'xl/styles.xml';
+    if (!boundedXmlPart) return null;
     if (declaredBytes > XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) {
       throw new LimitExceeded('A', 'xml-part-size', declaredBytes, XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes);
     }
@@ -208,12 +211,12 @@ export class WorkbookXmlBudget {
     if (this.totalXmlBytes > XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes) {
       throw new LimitExceeded('A', 'total-xml-size', this.totalXmlBytes, XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes);
     }
-    return new WorksheetScanner(part, () => {
+    return isWorksheet ? new WorksheetScanner(part, () => {
       this.totalCellElements++;
       if (this.totalCellElements > XLSX_PREFLIGHT_LIMITS.maxCellElements) {
         throw new LimitExceeded('A', 'worksheet-cell-elements', this.totalCellElements, XLSX_PREFLIGHT_LIMITS.maxCellElements);
       }
-    });
+    }) : null;
   }
 
   finish(part: string, scanner: WorksheetScanner | null): void {
