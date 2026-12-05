@@ -128,7 +128,11 @@ describe('CFB: directory', () => {
     bad(mut(b, (d, l) => d.setUint16(dirOff(l, 1, 64), 200, true)), /name length/);
     bad(mut(b, (d, l) => d.setUint16(dirOff(l, 1, 16), 0x41, true)), /not NUL-terminated/);
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 2, C), 1, true)), /has a child|referenced twice/);
-    bad(mut(b, (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 1, true)), /above 4 GB/);
+    // CFB v3 uses 32-bit stream sizes. Legacy writers sometimes left the high DWORD
+    // uninitialized; MS-CFB 2.6.3 requires readers to ignore it.
+    expect(validateXls(mut(b, (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 0xdeadbeef, true))).biff).toBe('BIFF8');
+    // CFB v4 uses a full 64-bit stream size; >4 GiB is outside this application's 25 MiB limit.
+    bad(mut(regular(4), (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 1, true)), /above 4 GB/);
   });
 });
 
