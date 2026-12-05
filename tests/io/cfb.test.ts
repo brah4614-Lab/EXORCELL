@@ -318,10 +318,14 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
   });
 
   it('rejects one-cell MULRK and MULBLANK runs and invalid column end points', () => {
-    const oneRk = record(0x00bd, [...le16(0), ...le16(1), ...new Array(6).fill(0), ...le16(1)]);
-    const oneBlank = record(0x00be, [...le16(0), ...le16(1), ...le16(0), ...le16(1)]);
-    expect(() => validateXls(xls(oneRk))).toThrow(/MULRK column span/);
-    expect(() => validateXls(xls(oneBlank))).toThrow(/MULBLANK column span/);
+    const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, body.length >>> 8, ...body];
+    const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
+    const oneRk = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00bd, [...le16(0), ...le16(1), ...new Array(6).fill(0), ...le16(1)]) }]);
+    const oneBlank = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00be, [...le16(0), ...le16(1), ...le16(0), ...le16(1)]) }]);
+    const outOfRange = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00bd, [...le16(0), ...le16(255), ...new Array(12).fill(0), ...le16(256)]) }]);
+    expect(() => validateXls(xls(oneRk.data))).toThrow(/invalid MULRK record length/);
+    expect(() => validateXls(xls(oneBlank.data))).toThrow(/invalid MULBLANK record length/);
+    expect(() => validateXls(xls(outOfRange.data))).toThrow(/MULRK column span/);
   });
   it('a workbook with a worksheet containing an embedded chart substream is accepted', () => {
     const w = biffWorkbook();
@@ -423,7 +427,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(() => validateXls(xls(dimensions8(0, 65_537, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 2, 0, 257)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(cell(0x0203, 0, 256, new Array(8).fill(0))))).toThrow(/cell range.*exceeds BIFF bounds/);
-    expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257)])))).toThrow(/invalid ROW column bounds/);
+    expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257), ...new Array(10).fill(0)])))).toThrow(/invalid ROW column bounds/);
   });
 
   it('validates MULRK and MULBLANK spans and counts all represented cells', () => {
@@ -437,7 +441,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(validateXls(xls([...mulrk, ...mulblank])).biff).toBe('BIFF8');
     const malformed = record(0x00bd, [...le16(4), ...le16(2), ...new Array(12).fill(0), ...le16(4)]);
     expect(() => validateXls(xls(malformed))).toThrow(/MULRK column span/);
-    const malformedBlank = record(0x00be, [...le16(5), ...le16(0), 0, 0, ...le16(3)]);
+    const malformedBlank = record(0x00be, [...le16(5), ...le16(0), 0, 0, 0, 0, ...le16(3)]);
     expect(() => validateXls(xls(malformedBlank))).toThrow(/MULBLANK column span/);
   });
 
