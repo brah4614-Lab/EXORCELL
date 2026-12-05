@@ -12,7 +12,9 @@ export const FILE_LIMITS = Object.freeze({
 
 export type LimitName =
   | 'file-size' | 'zip-entries' | 'central-directory-size' | 'entry-declared-size' | 'total-declared-size'
-  | 'entry-actual-size' | 'total-actual-size' | 'worksheet-parts' | 'sheets' | 'non-empty-cells';
+  | 'entry-actual-size' | 'total-actual-size' | 'worksheet-parts' | 'sheets' | 'non-empty-cells'
+  | 'xml-part-size' | 'total-xml-size' | 'worksheet-cell-elements' | 'worksheet-row-index'
+  | 'worksheet-column-index' | 'worksheet-dense-slots';
 
 const LABELS: Record<LimitName, string> = {
   'file-size': 'file size (25 MB)',
@@ -25,6 +27,12 @@ const LABELS: Record<LimitName, string> = {
   'worksheet-parts': 'number of worksheet parts (50)',
   sheets: 'number of sheets (50)',
   'non-empty-cells': 'number of non-empty cells (2,000,000)',
+  'xml-part-size': 'one OOXML part size (8 MiB)',
+  'total-xml-size': 'total OOXML part size (32 MiB)',
+  'worksheet-cell-elements': 'preflight worksheet cell elements (100,000)',
+  'worksheet-row-index': 'worksheet row index (100,000)',
+  'worksheet-column-index': 'worksheet column index (16,384)',
+  'worksheet-dense-slots': 'worksheet dense allocation footprint (1,000,000 slots)',
 };
 
 /** A file limit was exceeded: the import stops and no partial model or finding is kept. */

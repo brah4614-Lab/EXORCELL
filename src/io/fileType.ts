@@ -3,7 +3,8 @@
 // XLS only after a CFB Workbook/Book stream with a BIFF BOF record is found.
 import type { ContainerType } from '../core/model.ts';
 import { isCfb } from './cfb.ts';
-import { UnsupportedFile } from './limits.ts';
+import { InvalidArchive, UnsupportedFile } from './limits.ts';
+import { normalizeEntryName } from './zipNames.ts';
 import { validateOoxml } from './ooxml.ts';
 import type { StageAResult } from './guards.ts';
 
@@ -26,6 +27,11 @@ export function classifyXlsx(a: StageAResult): ContainerType {
   const parts = new Set(a.structure.entries.filter((e) => !e.isDirectory).map((e) => e.normalizedName));
   const missing = REQUIRED_PARTS.filter((n) => !parts.has(n));
   if (missing.length) throw new UnsupportedFile(`This ZIP file is not an Excel workbook (missing ${missing.join(', ')}).`);
-  validateOoxml({ parts, manifests: a.manifests });
+  const pkg = validateOoxml({ parts, manifests: a.manifests });
+  for (const sheet of pkg.sheets) {
+    if (sheet.kind === 'worksheet' && !a.worksheetBudgets.has(normalizeEntryName(sheet.part))) {
+      throw new InvalidArchive('worksheet XML was not resource-preflighted', sheet.part);
+    }
+  }
   return 'xlsx';
 }

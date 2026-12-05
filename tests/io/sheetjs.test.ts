@@ -27,7 +27,9 @@ d('SheetJS round trip through the full Stage-A gate', () => {
     const wb = x.utils.book_new();
     x.utils.book_append_sheet(wb, ws, 'Data');
     const bytes = new Uint8Array(x.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+    const originalBytes = bytes.slice();
     const { model, stage } = await importWorkbook('rt.xlsx', bytes, x, { trustedInAppReplica: true });
+    expect(bytes).toEqual(originalBytes);
     expect(stage.container).toBe('xlsx');
     expect(model.sheet('Data')!.getCell(1, 2)).toMatchObject({ formula: 'A2+B2', value: 3 });
   });
