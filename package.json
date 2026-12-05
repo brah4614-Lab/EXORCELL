@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test",
-    "bench": "node bench/run.ts"
+    "bench": "node bench/run.ts",
+    "replicas": "node scripts/makeReplicas.ts"
   },
   "dependencies": {
     "@zip.js/zip.js": "2.25.1",
