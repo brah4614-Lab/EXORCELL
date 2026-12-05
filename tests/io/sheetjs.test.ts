@@ -79,6 +79,47 @@ d('SheetJS parser-differential regression (H2)', () => {
     await mustReject(entries);
   });
 
+  it('rejects worksheet structural tags in foreign namespaces before real SheetJS', async () => {
+    const foreignRow = minimalXlsxEntries();
+    const rowPart = foreignRow.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!rowPart) throw new Error('worksheet fixture missing');
+    rowPart.data = String(rowPart.data)
+      .replace('<row r="1">', '<x:row xmlns:x="urn:exorcell:foreign" r="100001">')
+      .replace('</row>', '</x:row>');
+    await mustReject(foreignRow);
+
+    const foreignCell = minimalXlsxEntries();
+    const cellPart = foreignCell.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!cellPart) throw new Error('worksheet fixture missing');
+    cellPart.data = String(cellPart.data)
+      .replace('<c r="A1">', '<x:c xmlns:x="urn:exorcell:foreign" r="A1">')
+      .replace('</c>', '</x:c>');
+    await mustReject(foreignCell);
+
+    const foreignSheetData = minimalXlsxEntries();
+    const dataPart = foreignSheetData.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!dataPart) throw new Error('worksheet fixture missing');
+    dataPart.data = String(dataPart.data)
+      .replace('<sheetData>', '<x:sheetData xmlns:x="urn:exorcell:foreign">')
+      .replace('</sheetData>', '</x:sheetData>');
+    await mustReject(foreignSheetData);
+  });
+
+  it('accepts prefix-qualified row and cell tags in the validated SpreadsheetML namespace', async () => {
+    const mainNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const entries = minimalXlsxEntries();
+    const part = entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!part) throw new Error('worksheet fixture missing');
+    part.data = String(part.data)
+      .replace('"><sheetData>', '" xmlns:x="' + mainNs + '"><sheetData>')
+      .replace('<row r="1">', '<x:row r="1">')
+      .replace('</row>', '</x:row>')
+      .replace('<c r="A1">', '<x:c r="A1">')
+      .replace('</c>', '</x:c>');
+    const { model } = await importWorkbook('prefixed.xlsx', buildZip(entries), XLSX!, { trustedInAppReplica: true });
+    expect(model.sheet('Sheet1')!.getCell(0, 0)).toMatchObject({ value: 1 });
+  });
+
   it('rejects a <sheet> entry hidden inside a workbook XML comment before real SheetJS', async () => {
     const entries = minimalXlsxEntries();
     const workbook = String(entries.find((entry) => entry.name === 'xl/workbook.xml')?.data);

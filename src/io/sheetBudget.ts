@@ -3,6 +3,9 @@ import { InvalidArchive, LimitExceeded } from './limits.ts';
 import { NS } from './ooxml.ts';
 
 const MAIN_NS = new Set([NS.mainTransitional, NS.mainStrict]);
+// SheetJS 0.20.3 tokenizes worksheet tags without enforcing namespace URIs.
+// These structural local names must therefore stay in the worksheet's validated namespace.
+const WORKSHEET_STRUCTURAL_TAGS = new Set(['worksheet', 'dimension', 'sheetData', 'row', 'c']);
 
 export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxXmlPartBytes: 8 * 1024 * 1024,
@@ -227,6 +230,12 @@ class WorksheetScanner {
     if (this.elements > XLSX_PREFLIGHT_LIMITS.maxXmlElements) fail(this.part, 'worksheet XML has too many elements');
     const attrs = Object.values(tag.attributes).filter((a) => !a.uri.endsWith('/xmlns/'));
     if (attrs.length > XLSX_PREFLIGHT_LIMITS.maxAttributesPerElement) fail(this.part, 'worksheet XML element has too many attributes');
+    // Prevent a parser differential: the XML validator is namespace-aware, but SheetJS 0.20.3
+    // tokenizes row/c tags by local name. A foreign-namespace row/c could otherwise evade
+    // our coordinate and dense-allocation budgets while still matching SheetJS's tag tokens.
+    if (WORKSHEET_STRUCTURAL_TAGS.has(tag.local) && tag.uri !== this.namespace) {
+      fail(this.part, 'worksheet structural element uses a foreign namespace', tag.local);
+    }
     if (tag.uri !== this.namespace) return;
 
     if (tag.local === 'dimension') {
