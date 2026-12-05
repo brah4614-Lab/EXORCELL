@@ -408,6 +408,23 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
   const xls = (records: number[], version = 0x0600, globalRecords: number[] = []) =>
     buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(version, [{ name: 'Data', records }], globalRecords).data }] }).bytes;
 
+  it('accepts CONTINUE after non-SST globals records and rejects orphan CONTINUE', () => {
+    const base = record(0x0042, new Array(12).fill(0));
+    const continuation = record(0x003c, [0, 0]);
+    expect(validateXls(xls([], 0x0500, [...base, ...continuation])).biff).toBe('BIFF5');
+
+    const orphan = biffWorkbook(0x0600, [], continuation);
+    const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: orphan.data }] }).bytes;
+    expect(() => validateXls(bytes)).toThrow(/orphan CONTINUE/);
+  });
+
+  it('applies the correct per-version BIFF record-size ceiling', () => {
+    const oversized5 = record(0x0042, new Array(2081).fill(0));
+    const oversized8 = record(0x0042, new Array(8225).fill(0));
+    expect(() => validateXls(xls([], 0x0500, oversized5))).toThrow(/exceeds the BIFF maximum/);
+    expect(() => validateXls(xls([], 0x0600, oversized8))).toThrow(/exceeds the BIFF maximum/);
+  });
+
   it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
     const biff8 = [
       ...dimensions8(0, 10, 0, 4),
