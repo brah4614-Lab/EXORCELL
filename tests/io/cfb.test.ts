@@ -522,6 +522,34 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(err).toBeInstanceOf(LimitExceeded);
     expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 1_024_000, max: 1_000_000 });
   });
+
+  it('enforces the one-million BIFF record budget at the boundary before SheetJS', async () => {
+    const recordFlood = (count: number): Uint8Array => {
+      const base = biffWorkbook(0x0600, [{ name: 'Data' }]).data;
+      const records = new Uint8Array(count * 4);
+      const view = new DataView(records.buffer);
+      for (let i = 0; i < count; i++) {
+        view.setUint16(i * 4, 0xffff, true); // unknown, zero-length, allocation-free BIFF records
+      }
+      const prefix = base.subarray(0, base.length - 4);
+      const out = new Uint8Array(prefix.length + records.length + 4);
+      out.set(prefix);
+      out.set(records, prefix.length);
+      out.set(base.subarray(base.length - 4), prefix.length + records.length);
+      return buildCfbEx({ streams: [{ name: 'Workbook', data: out }] }).bytes;
+    };
+
+    // The minimal fixture has six framing records outside the injected run.
+    expect(validateXls(recordFlood(999_994)).biff).toBe('BIFF8');
+
+    const parser = spy();
+    const overBudget = recordFlood(999_995);
+    const err = await importWorkbook('record-heavy.xls', overBudget, parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-records', value: 1_000_001, max: 1_000_000 });
+    expect(parser.calls).toBe(0);
+  });
 });
 
 
