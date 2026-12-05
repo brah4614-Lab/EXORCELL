@@ -215,3 +215,11 @@ Unchanged: architecture, product principles, the four detectors and their priori
 - Exact-main verification: 538 tests / 25 files; 16 Playwright tests across Chromium, Firefox and WebKit (Linux); zero npm audit vulnerabilities; Stage-A worksheet preflight memory probe +67 MiB over baseline at 99,960 cells / 983,100 dense slots.
 - GitHub Pages deployment and live-site smoke test passed on the same SHA. The submission file and its challenge URLs/titles were not changed.
 - Release boundary remains fail-closed: independent security review, complete BIFF worksheet/XLS parse-resource evidence, and broader OS/device evidence remain outstanding; user-file import remains disabled.
+
+
+### 2026-12-05 — PR #18 and latest repository-head reconciliation
+
+- PR #18 merged the audit/task/K5/README/spec-changelog reconciliation as documentation-only changes; it did not alter application code or runtime configuration.
+- Latest `main` head: `dc58da333bf426ba7ebaece5d5ceeaf49683c830`. CI 47458717233 passed 538 unit/property tests, 16 browser tests, production build/CSP and npm audit (zero vulnerabilities); memory probe measured +68 MiB over baseline at 99,960 worksheet cells / 983,100 dense slots.
+- Pages deployment 47458717243 and public live-site check 47458817241 passed on the same head.
+- The Devpost submission file remained unchanged. The final top-level open task is the deliberate XLSX/XLS user-file import security-acceptance gate; imports remain disabled.
