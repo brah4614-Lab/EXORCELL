@@ -15,6 +15,7 @@ export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxDenseSlots: 1_000_000,
   maxXmlDepth: 64,
   maxXmlElements: 600_000,
+  maxAttributesPerElement: 64,
 });
 
 export interface WorksheetXmlBudget {
@@ -34,7 +35,7 @@ function attr(tag: SaxesTagNS, name: string): string | undefined {
 
 function address(value: string, part: string): { row: number; column: number } {
   const m = /^\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)$/.exec(value);
-  if (!m) fail(part, 'invalid worksheet cell reference', value);
+  if (m === null) throw new InvalidArchive('invalid worksheet cell reference', part + ': ' + value);
   let column = 0;
   for (const ch of m[1].toUpperCase()) column = column * 26 + ch.charCodeAt(0) - 64;
   const row = Number(m[2]);
@@ -79,14 +80,14 @@ class WorksheetScanner {
   }
 
   write(bytes: Uint8Array): void {
-    let value: string;
+    let value = '';
     try { value = this.decoder.decode(bytes, { stream: true }); }
     catch { fail(this.part, 'worksheet XML is not valid UTF-8'); }
     this.writeText(value);
   }
 
   finish(): WorksheetXmlBudget | null {
-    let tail: string;
+    let tail = '';
     try { tail = this.decoder.decode(); }
     catch { fail(this.part, 'worksheet XML is not valid UTF-8'); }
     this.writeText(tail);
@@ -168,7 +169,7 @@ class WorksheetScanner {
     if (this.row === null || this.rowDepth !== this.depth - 1) fail(this.part, 'worksheet cell is not inside a row');
 
     const raw = attr(tag, 'r');
-    const row = this.row;
+    const row = this.row as number;
     let column: number;
     if (raw === undefined) {
       column = this.nextColumn++;
