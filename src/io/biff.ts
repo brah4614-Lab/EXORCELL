@@ -97,14 +97,16 @@ class SheetBudget {
   private readonly seenCells = new Set<number>();
   private readonly workbook: WorkbookBudget;
   private readonly name: string;
+  private readonly maxRows: number;
 
-  constructor(workbook: WorkbookBudget, name: string) {
+  constructor(workbook: WorkbookBudget, name: string, maxRows: number) {
     this.workbook = workbook;
     this.name = name;
+    this.maxRows = maxRows;
   }
 
   private checkRow(row: number): void {
-    if (row >= BIFF_LIMITS.maxRows) fail(`${this.name}: row index ${row} exceeds BIFF8 limit 65535`);
+    if (row >= this.maxRows) fail(this.name + ': row index ' + row + ' exceeds this BIFF version limit ' + (this.maxRows - 1));
   }
 
   addRowRecord(row: number): void {
@@ -131,7 +133,7 @@ class SheetBudget {
   }
 
   addDimension(rowFirst: number, rowLast: number, colFirst: number, colLast: number): void {
-    if (rowFirst > rowLast || rowLast > BIFF_LIMITS.maxRows || colFirst > colLast || colLast > BIFF_LIMITS.maxColumns) {
+    if (rowFirst > rowLast || rowLast > this.maxRows || colFirst > colLast || colLast > BIFF_LIMITS.maxColumns) {
       fail(`${this.name}: invalid DIMENSIONS bounds [${rowFirst},${rowLast}) x [${colFirst},${colLast})`);
     }
     this.maxRowExclusive = Math.max(this.maxRowExclusive, rowLast);
@@ -142,7 +144,7 @@ class SheetBudget {
   }
 
   addFormulaRange(rowFirst: number, rowLast: number, colFirst: number, colLast: number, record: string): void {
-    if (rowFirst > rowLast || rowLast >= BIFF_LIMITS.maxRows || colFirst > colLast || colLast >= BIFF_LIMITS.maxColumns) {
+    if (rowFirst > rowLast || rowLast >= this.maxRows || colFirst > colLast || colLast >= BIFF_LIMITS.maxColumns) {
       fail(`${this.name}: invalid ${record} cell range`);
     }
     this.maxRowExclusive = Math.max(this.maxRowExclusive, rowLast + 1);
@@ -274,7 +276,7 @@ function walkSubstream(
   if (start + 4 > size || u16(read, start) !== REC_BOF) fail(`sheet offset ${start} does not point at a BOF record`);
   let depth = 0;
   let pos = start;
-  const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name) : null;
+  const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name, biff8 ? BIFF_LIMITS.maxRows : 16_384) : null;
   for (let n = 0; n < size / 4 + 1; n++) {
     if (pos + 4 > size) fail(`sheet substream at ${start} has no EOF record`);
     const rid = u16(read, pos);
