@@ -10,6 +10,7 @@ const MAX_RECORD_DATA_BIFF8 = 8224;
 const REC_BOUNDSHEET = 0x0085;
 const REC_SST = 0x00fc;
 const REC_CONTINUE = 0x003c;
+const CONTINUABLE_GLOBAL_RECORDS = new Set([REC_SST, 0x01ae, 0x00eb]); // SST, SupBook, MsoDrawingGroup
 const DT_WORKBOOK_GLOBALS = 0x0005;
 const SHEET_BOF: Readonly<Record<number, number>> = { 0: 0x0010, 2: 0x0020 };
 const NAME_FORBIDDEN = /[\u0000\u0003:\/\\*?\[\]]/;
@@ -346,7 +347,7 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
 
   const sheets: Sheet[] = [];
   const names = new Set<string>();
-  let hasPreviousGlobalRecord = false;
+  let previousGlobalRecord: number | null = null;
   let pos = 4 + bofLen;
   for (let n = 0; n < size / 4 + 1; n++) {
     if (pos + 4 > size) bad('workbook-globals substream has no EOF record');
@@ -366,14 +367,17 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
       if (!biff8 || len < 8) bad('invalid SST record');
       budget.setSst(u32(read, pos + 4), u32(read, pos + 8));
     }
-    if (rid === REC_CONTINUE && !hasPreviousGlobalRecord) bad('orphan CONTINUE without a preceding workbook-global record');
+    if (rid === REC_CONTINUE) {
+      if (previousGlobalRecord === null || !CONTINUABLE_GLOBAL_RECORDS.has(previousGlobalRecord)) bad('orphan CONTINUE after a non-continuable workbook-global record');
+    } else {
+      previousGlobalRecord = rid;
+    }
     if (rid === REC_EOF) {
       if (len !== 0) bad('EOF record with a body');
       if (budget.hasLabelSst && !budget.hasSst) bad('LABELSST records exist without SST');
       checkSheets(read, size, sheets, pos + 4, version, bofLen, biff8, budget);
       return biff8 ? 'BIFF8' : 'BIFF5';
     }
-    hasPreviousGlobalRecord = true;
     pos += 4 + len;
   }
   return bad('record walk did not terminate');
