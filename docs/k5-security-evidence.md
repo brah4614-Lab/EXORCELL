@@ -300,3 +300,12 @@ Path: `SourceCompare.tsx → WorkerClient → analyze.worker.ts → decodeCsvByt
 - Browser memory: Playwright's Chromium could not be installed in the remediation environment (download host blocked), so no browser heap was measured; all figures above are Node/Linux.
 - A complete review of every nested SheetJS BIFF/OOXML parser (beyond §12.1–§12.4); OBJ/TxO under stress; `compareSource()` memory.
 - Independent re-review of this remediation. XLSX and XLS therefore remain **NOT ACCEPTED** and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.
+
+### 12.10 Exact implementation-head CI evidence
+Implementation head `043e20a` with its documentation commit `654abd3`. GitHub Actions push [47579516057](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47579516057) and pull-request [47579520539](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47579520539) both succeeded on `654abd3`:
+- Typecheck, benchmark, generated replica validation, production build, network/CSP guard, both memory-probe scripts, Playwright and npm audit all succeeded.
+- Unit/property suite: **30/30 test files; 628/628 tests** (565 before this pass; +63).
+- Browser suite: **16/16 Playwright tests** (Chromium full suite plus Firefox and WebKit compatibility smoke on Linux).
+- Dependency audit: **0 vulnerabilities**. Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
+- Memory probes (push / PR, peak over baseline): XLSX 99,960 cells **+70 / +69 MiB**; XLS 262,144 cells **+295 / +293 MiB**; XLS dense 335,360 slots **+174 / +174 MiB**; XLS row metadata 335,536 slots **+246 / +246 MiB**; 350,000-record flood **+139 / +142 MiB** — all below the 384 MiB CI threshold. Single-run Linux/Node results, not universal guarantees.
+
