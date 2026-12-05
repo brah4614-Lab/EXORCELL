@@ -40,6 +40,8 @@ jobs:
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-dense "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit
