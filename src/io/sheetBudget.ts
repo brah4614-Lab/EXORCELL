@@ -201,7 +201,8 @@ export class WorkbookXmlBudget {
 
   begin(part: string, declaredBytes: number): WorksheetScanner | null {
     if (!part.endsWith('.xml')) return null;
-    const isWorksheet = /^xl\\/worksheets\\/[^/]+\\.xml$/.test(part);
+    const pathParts = part.split('/');
+    const isWorksheet = pathParts.length === 3 && pathParts[0] === 'xl' && pathParts[1] === 'worksheets' && pathParts[2].endsWith('.xml');
     const boundedXmlPart = isWorksheet || part === 'xl/sharedstrings.xml' || part === 'xl/styles.xml';
     if (!boundedXmlPart) return null;
     if (declaredBytes > XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) {
