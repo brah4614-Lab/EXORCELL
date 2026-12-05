@@ -299,6 +299,30 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(two().data)).biff).toBe('BIFF8');
     expect(validateXls(xls(biffWorkbook(0x0500, [{ name: 'Old' }, { name: 'Two' }]).data)).biff).toBe('BIFF5');
   });
+
+  it('rejects BIFF BOF record lengths that do not match the declared version', () => {
+    const biff8 = biffWorkbook(0x0600, [{ name: 'Data' }]);
+    const biff5 = biffWorkbook(0x0500, [{ name: 'Old' }]);
+    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 8, true);
+    const mismatch5 = biff5.data.slice(); new DataView(mismatch5.buffer).setUint16(2, 16, true);
+    bad(xls(mismatch8), /BOF record length/);
+    bad(xls(mismatch5), /BOF record length/);
+  });
+
+  it('caps BoundSheet references before any per-sheet allocation', () => {
+    const sheets = Array.from({ length: 51 }, (_, i) => ({ name: `S${i}` }));
+    let err: unknown;
+    try { validateXls(xls(biffWorkbook(0x0600, sheets).data)); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'sheets', max: 50 });
+  });
+
+  it('rejects one-cell MULRK and MULBLANK runs and invalid column end points', () => {
+    const oneRk = record(0x00bd, [...le16(0), ...le16(1), ...new Array(6).fill(0), ...le16(1)]);
+    const oneBlank = record(0x00be, [...le16(0), ...le16(1), ...le16(0), ...le16(1)]);
+    expect(() => validateXls(xls(oneRk))).toThrow(/MULRK column span/);
+    expect(() => validateXls(xls(oneBlank))).toThrow(/MULBLANK column span/);
+  });
   it('a workbook with a worksheet containing an embedded chart substream is accepted', () => {
     const w = biffWorkbook();
     const bof = (dt: number) => [0x09, 0x08, 16, 0, 0, 6, dt, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0];
