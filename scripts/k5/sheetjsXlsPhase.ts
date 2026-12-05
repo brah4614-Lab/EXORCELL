@@ -80,9 +80,9 @@ if (!isMainThread) {
 } else if (process.argv[2] === 'gen-dense') {
   // 1280 rows x 256 columns = 327,680 address slots, with 99,841 populated cells.
   // The last cell is deliberately far away; DIMENSIONS and cell extents must both be budgeted.
-  const rowCount = 1_280;
+  const rowCount = 1_310;
   const populatedRows = 390;
-  const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV1280' };
+  const sheet: XLSX.WorkSheet = { '!ref': 'A1:IV1310' };
   let cells = 0;
   for (let row = 0; row < populatedRows; row++) {
     for (let col = 0; col < 256; col++) {
@@ -140,15 +140,14 @@ if (!isMainThread) {
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sheets: sheetCount, rowRecords: rowRecordCount, framingRecords: framingRecordCount, totalRecords, denseSlots: rowRecordCount }));
 } else if (process.argv[2] === 'gen-row-budget') {
-  // The exact 327,680 BIFF dense-slot ceiling: five sheets with 65,536 empty ROW records each.
-  // This exercises SheetJS row-metadata allocation at the accepted upper boundary.
-  const sheetCount = 5;
-  const rowsPerSheet = 65_536;
-  const rowCounts = Array.from({ length: sheetCount }, () => rowsPerSheet);
+  // The exact 335,536 BIFF dense-slot ceiling: five full 65,536-row sheets plus
+  // a sixth 7,856-row sheet. Empty ROW records exercise SheetJS row-metadata allocation.
+  const sheetCount = 6;
+  const rowCounts = Array.from({ length: sheetCount }, (_, i) => i < 5 ? 65_536 : 7_856);
   const rowRecordCount = rowCounts.reduce((sum, count) => sum + count, 0);
   const framingRecordCount = 1 + sheetCount + 1 + 1 + sheetCount * 2;
   const totalRecords = rowRecordCount + framingRecordCount;
-  if (rowRecordCount !== 327_680 || totalRecords > 1_000_000) throw new Error('Row-budget fixture is outside the configured BIFF limits');
+  if (rowRecordCount !== 335_536 || totalRecords > 1_000_000) throw new Error('Row-budget fixture is outside the configured BIFF limits');
 
   const base = biffWorkbook(0x0600, Array.from({ length: sheetCount }, (_, i) => ({ name: 'S' + i })));
   const workbookBytes = new Uint8Array(base.globalsEnd + rowCounts.reduce((sum, count) => sum + 24 + count * 20, 0));

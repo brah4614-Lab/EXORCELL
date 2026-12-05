@@ -33,7 +33,7 @@ const LABELS: Record<LimitName, string> = {
   'total-xml-elements': 'total OOXML XML elements (1,000,000)',
   'biff-records': 'BIFF records (1,000,000)',
   'biff-cell-records': 'BIFF worksheet cell records (270,000)',
-  'biff-dense-slots': 'BIFF worksheet dense allocation footprint (327,680 slots)',
+  'biff-dense-slots': 'BIFF worksheet dense allocation footprint (335,536 slots)',
   'biff-shared-strings': 'BIFF shared strings (100,000)',
   'worksheet-cell-elements': 'preflight worksheet cell elements (100,000)',
   'worksheet-row-index': 'worksheet row index (100,000)',

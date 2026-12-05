@@ -512,25 +512,23 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     let err: unknown;
     try { validateXls(xls(farCell)); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', max: 327_680 });
-    expect((err as LimitExceeded).value).toBeGreaterThan(327_680);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', max: 335_536 });
+    expect((err as LimitExceeded).value).toBeGreaterThan(335_536);
   });
 
-  it('accepts the exact 327,680 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
+  it('accepts the exact 335,536 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
     const row = (index: number) => record(0x0208, [...le16(index), ...le16(0), ...le16(0), ...le16(255), ...new Array(8).fill(0)]);
-    const makeWorkbook = (sheetCount: number) => {
-      const sheets = Array.from({ length: sheetCount }, (_, i) => ({
-        name: 'S' + i,
-        records: row(65_535),
-      }));
+    const makeWorkbook = (rowIndexes: number[]) => {
+      const sheets = rowIndexes.map((index, i) => ({ name: 'S' + i, records: row(index) }));
       return buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, sheets).data }] }).bytes;
     };
-    expect(validateXls(makeWorkbook(5)).biff).toBe('BIFF8');
+    const atLimit = [...new Array(5).fill(65_535), 7_855];
+    expect(validateXls(makeWorkbook(atLimit)).biff).toBe('BIFF8');
     const parser = spy();
-    const err = await importWorkbook('row-metadata.xls', makeWorkbook(6), parser, { trustedInAppReplica: true })
+    const err = await importWorkbook('row-metadata.xls', makeWorkbook([...atLimit, 0]), parser, { trustedInAppReplica: true })
       .then(() => null, (error) => error);
     expect(err).toBeInstanceOf(LimitExceeded);
-    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 393_216, max: 327_680 });
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 335_537, max: 335_536 });
     expect(parser.calls).toBe(0);
   });
 
