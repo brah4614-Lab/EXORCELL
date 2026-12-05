@@ -1,10 +1,8 @@
 import { SaxesParser, type SaxesTagNS } from 'saxes';
 import { InvalidArchive, LimitExceeded } from './limits.ts';
+import { NS } from './ooxml.ts';
 
-const MAIN_NS = new Set([
-  'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
-  'http://purl.oclc.org/ooxml/spreadsheetml/main',
-]);
+const MAIN_NS = new Set([NS.mainTransitional, NS.mainStrict]);
 
 export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxXmlPartBytes: 8 * 1024 * 1024,
