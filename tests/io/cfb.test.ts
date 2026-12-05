@@ -377,8 +377,8 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     record(0x0200, [...le32(rowFirst), ...le32(rowLast), ...le16(colFirst), ...le16(colLast), 0, 0]);
   const dimensions5 = (rowFirst: number, rowLast: number, colFirst: number, colLast: number) =>
     record(0x0200, [...le16(rowFirst), ...le16(rowLast), ...le16(colFirst), ...le16(colLast), 0, 0]);
-  const xls = (records: number[], version = 0x0600) =>
-    buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(version, [{ name: 'Data', records }]).data }] }).bytes;
+  const xls = (records: number[], version = 0x0600, globalRecords: number[] = []) =>
+    buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(version, [{ name: 'Data', records }], globalRecords).data }] }).bytes;
 
   it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
     const biff8 = [
@@ -388,8 +388,8 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
       ...cell(0x0006, 3, 1, new Array(16).fill(0)),
       ...cell(0x00fd, 3, 2, [...le32(0)]),
     ];
-    const withSst = [...record(0x00fc, [...le32(1), ...le32(1)]), ...biff8];
-    expect(validateXls(xls(withSst)).biff).toBe('BIFF8');
+    const sst = record(0x00fc, [...le32(1), ...le32(1)]);
+    expect(validateXls(xls(biff8, 0x0600, sst)).biff).toBe('BIFF8');
     const biff5 = [...dimensions5(0, 5, 0, 3), ...cell(0x0203, 1, 1, new Array(8).fill(0))];
     expect(validateXls(xls(biff5, 0x0500)).biff).toBe('BIFF5');
   });
@@ -420,7 +420,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
   it('rejects duplicate cell coordinates and bounds shared/array-formula ranges', () => {
     expect(() => validateXls(xls([...cell(0x0203, 7, 2, new Array(8).fill(0)), ...cell(0x0201, 7, 2)]))).toThrow(/duplicate cell record/);
     const arrayTooLarge = record(0x0221, [...le16(0), ...le16(5000), 0, 255, 0, 0]);
-    expect(() => validateXls(xls(arrayTooLarge))).toThrow(/BIFF dense allocation footprint/);
+    expect(() => validateXls(xls(arrayTooLarge))).toThrow(LimitExceeded);
     const shared = record(0x04bc, [...le16(0), ...le16(3), 0, 3, 0, 0]);
     expect(validateXls(xls(shared)).biff).toBe('BIFF8');
   });
@@ -428,14 +428,14 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
   it('rejects out-of-range LABELSST indexes and excessive SST string counts', () => {
     const sst = record(0x00fc, [...le32(2), ...le32(1)]);
     const badIndex = cell(0x00fd, 0, 0, [...le32(1)]);
-    expect(() => validateXls(xls([...sst, ...badIndex]))).toThrow(/shared-string index/);
-    expect(() => validateXls(xls(record(0x00fc, [...le32(100_001), ...le32(100_001)])))).toThrow(LimitExceeded);
-    expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)])))).toThrow(/SST record/);
+    expect(() => validateXls(xls(badIndex, 0x0600, sst))).toThrow(/shared-string index/);
+    expect(() => validateXls(xls([], 0x0600, record(0x00fc, [...le32(200_001), ...le32(200_001)])))).toThrow(LimitExceeded);
+    expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)]))).toThrow(/SST record/);
   });
 
   it('rejects more than 100,000 worksheet cells before SheetJS', () => {
     const records: number[] = [];
-    for (let row = 0; row < 391; row++) {
+    for (let row = 0; row < 782; row++) {
       const body = [...le16(row), ...le16(0)];
       for (let col = 0; col < 256; col++) body.push(0, 0);
       body.push(...le16(255));
