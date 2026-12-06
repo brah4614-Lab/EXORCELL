@@ -135,14 +135,19 @@ describe('formula token volume (SheetJS stringifies a shared formula for every d
   const silent = (count: number) => many(count, () => [0x19, 0x40, 0, 0]); // PtgAttrSpace, cch=0: four bytes, no formula text
   it('rejects shared-formula expansion beyond the 8 MB byte budget without charging hidden tokens as text', async () => {
     const master = silent(1_000); // 4,000 token bytes, zero rendered characters
-    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_999, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
-    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_000, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_998, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
+    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_999, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
   });
-  it('rejects ordinary formula-token bytes beyond 8 MB when the tokens render no formula text', async () => {
-    const body = silent(16_000); // 64,000 token bytes; each BIFF record stays below 65,535 bytes.
-    const long = (r: number) => rec(0x0006, [...le16(r), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(body.length), ...body]);
-    await rejected(xls(many(126, long)), limit('biff-formula-bytes'));
-  });
+  it('charges ordinary tokens and shared-formula expansion to one independent byte ceiling', async () => {
+    const body = silent(7_500); // 30,000 token bytes per FORMULA record; zero rendered formula text.
+    const ordinary = many(126, (i) => rec(0x0006, [
+      ...le16(2_000 + i), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(body.length), ...body,
+    ])); // 3,780,000 ordinary formula-token bytes, valid CFB size.
+    const master = silent(1_000); // 4,000 more token bytes, expanded for every PtgExp cell.
+    const shared = [...ptgExp(0, 0), ...shrfmla(master), ...many(1_100, (i) => ptgExp(1 + i, 0))];
+    await rejected(xls([...ordinary, ...shared]), limit('biff-formula-bytes'));
+    expect(await run(xls(ordinary))).toEqual({ err: null, calls: 1 }); // ordinary portion alone is below 8 MB.
+  }, 60_000);
   it('accepts many short shared-formula dependents', async () => {
     const master = [0x24, ...le16(0), ...le16(1), 0x03];
     expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
