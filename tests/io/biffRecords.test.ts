@@ -132,11 +132,11 @@ describe('CONTINUE records merged by SheetJS slurp()', () => {
 describe('formula token volume (SheetJS stringifies a shared formula for every dependent cell)', () => {
   const ptgExp = (r: number, c: number) => rec(0x0006, [...le16(r), ...le16(c), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(5), 0x01, ...le16(0), ...le16(0)]);
   const shrfmla = (rgce: number[]) => rec(0x04bc, [...le16(0), ...le16(65535), 0, 3, 0, 0, ...le16(rgce.length), ...rgce]);
-  const silent = (count: number) => many(count, () => [0x19, 0x08, 0, 0]); // PtgAttrGoto: four bytes, no formula text
+  const silent = (count: number) => many(count, () => [0x19, 0x40, 0, 0]); // PtgAttrSpace, cch=0: four bytes, no formula text
   it('rejects shared-formula expansion beyond the 8 MB byte budget without charging hidden tokens as text', async () => {
     const master = silent(1_000); // 4,000 token bytes, zero rendered characters
-    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_000, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
-    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_001, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_999, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
+    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_000, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
   });
   it('rejects ordinary formula-token bytes beyond 8 MB when the tokens render no formula text', async () => {
     const body = silent(16_000); // 64,000 token bytes; each BIFF record stays below 65,535 bytes.
@@ -148,7 +148,7 @@ describe('formula token volume (SheetJS stringifies a shared formula for every d
     expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
     expect(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes).toBe(8_000_000);
   });
-});;
+});
 
 let XLSX: (SheetJsLike & { write: (wb: unknown, o: unknown) => ArrayBuffer; utils: any }) | null = null;
 try { XLSX = (await import('xlsx')) as never; } catch { XLSX = null; }
