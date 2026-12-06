@@ -103,8 +103,8 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
   }, 60_000);
 
   it('counts fixed and variable function names and argument separators before SheetJS', async () => {
-    const fixed = [0x21, 0x0a, 0];
-    const variable = [0x22, 0, 0x0a, 0];
+    const fixed = [0x41, 0x0a, 0]; // classed PtgFunc
+    const variable = [0x58, 0, 0x0a, 0]; // classed PtgFuncVar
     const expression = [
       ...Array.from({ length: 1_000 }, () => fixed).flat(),
       ...Array.from({ length: 1_000 }, () => variable).flat(),

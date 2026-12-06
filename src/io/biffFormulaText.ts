@@ -51,7 +51,7 @@ const ERROR_TEXT = 11;
 
 const MAX_NUMBER_TEXT = 24;
 const ERROR_LENGTHS: readonly number[] = (() => {
-  const lengths = Array(256).fill(9); // Unknown BErr codes stringify as undefined.
+  const lengths = Array(256).fill(16); // Conservative for unknown SH33TJSERR codes plus a numeric suffix.
   lengths[0x00] = 6; lengths[0x07] = 7; lengths[0x0f] = 8; lengths[0x17] = 5;
   lengths[0x1d] = 6; lengths[0x24] = 6; lengths[0x2a] = 4; lengths[0x2b] = 13;
   return lengths;
@@ -63,22 +63,18 @@ function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, 
   if (id === 0x18 && byte(p, at + 1) === 0x19) return 30; // PtgList -> Table<10 digits>[#<RT>]
   if (id === 0x19) return byte(p, at + 1) === 0x10 ? 5 : 0; // PtgAttrSum; spacing handled in walkRgce.
 
-  // Classed tokens >= 0x20 cannot be treated as their low five-bit opcode without
-  // first excluding PtgName (0x23), PtgNameX (0x39), and 3-D tokens already charged
-  // by BiffFormulaText's XTI resolver.
+  // Classed tokens >= 0x20 must be classified using the resolved base opcode. Name / NameX
+  // and 3-D references are charged by the separate name/XTI resolver below.
   if (id >= 0x20) {
-    switch (id) {
-      case 0x20: return 0; // PtgArray is charged with the RgbExtra values.
-      case 0x21: return fixedFunctionFormulaChars(u16(p, at + 1));
-      case 0x22: {
-        const args = byte(p, at + 1) & 0x7f;
-        const flags = byte(p, at + 3);
-        const functionId = u16(p, at + 2) & 0x7fff;
-        return variableFunctionFormulaChars(functionId, (flags & 0x80) !== 0, args);
-      }
-      case 0x2a: case 0x3c: return 5; // PtgRefErr / PtgRefErr3d
-      case 0x2b: case 0x3d: return 5; // PtgAreaErr / PtgAreaErr3d
+    if (base === 0x20) return 0; // PtgArray output is charged from RgbExtra.
+    if (base === 0x21) return fixedFunctionFormulaChars(u16(p, at + 1));
+    if (base === 0x22) {
+      const args = byte(p, at + 1) & 0x7f;
+      const flags = byte(p, at + 3);
+      const functionId = u16(p, at + 2) & 0x7fff;
+      return variableFunctionFormulaChars(functionId, (flags & 0x80) !== 0, args);
     }
+    if (base === 0x2a || base === 0x2b || base === 0x3c || base === 0x3d) return 5;
     if (base === 0x04 || base === 0x0c) return MAX_CELL_TEXT; // PtgRef / PtgRefN
     if (base === 0x05 || base === 0x0d) return MAX_RANGE_TEXT; // PtgArea / PtgAreaN
     return 0; // Name, NameX, Ref3d and Area3d are accounted for separately.
