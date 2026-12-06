@@ -18,6 +18,12 @@
 // 3-D tokens against a 65,535-apostrophe external sheet name (68 KB file) was charged 0 by Stage A
 // and produced 5,243,119 characters in SheetJS before Stage B rejected it.
 //
+// PtgNameX's fallback emits one ";;" piece of the unquoted get_ixti_raw() text. Reproduced at
+// 50d4053: an external SupBook that declares a 65,535-character rgst name it does not hold (3 KB
+// file, 80 PtgNameX tokens) was estimated at 1,840 from the SupBook's byte length and produced
+// 5,242,879 characters in SheetJS before Stage B rejected it. The fallback now uses the same
+// XTI resolution and declared rgst counts as 3-D references.
+//
 // This module walks every rgce exactly as parse_Rgce() does, charges each name token the length
 // SheetJS will emit at the moment it stringifies the formula, follows PtgExp to the shared or
 // array formula SheetJS will expand (PtgExp is accepted only where MS-XLS allows it: as the
@@ -54,7 +60,7 @@ export interface Rgce {
 
 interface NameEntry { readonly length: number | undefined; readonly xlfn: boolean }
 interface SupBookGroup {
-  readonly kind: number | null; readonly entries: NameEntry[]; runBytes: number;
+  readonly kind: number | null; readonly entries: NameEntry[];
   readonly parts?: Uint8Array[];   // the SupBook record and its CONTINUE data (slurp())
   sheets?: SheetText[];            // parse_SupBook()'s rgst, computed on first use
 }
@@ -301,7 +307,6 @@ export class BiffFormulaText {
   expansionBytes = 0;
   private readonly names: NameEntry[] = [];      // supbooks.names
   private readonly groups: SupBookGroup[] = [];  // supbooks
-  private readonly xti: Array<[number, number, number]> = [];
   private longestSheetName = 0;
   private readonly sheets: SheetText[] = [];                        // supbooks.SheetNames (BoundSheet order)
   private readonly xti3d: Array<Xti | SheetText> = [];              // supbooks.XTI (BIFF8 triples, BIFF5 strings)
@@ -325,7 +330,6 @@ export class BiffFormulaText {
     if (owner !== RID.SUPBOOK || this.groups.length === 0) return;
     const g = this.groups[this.groups.length - 1];
     const p = body();
-    g.runBytes += p.length;
     // slurp() skips the FRT header of ContinueFrt (4 bytes) and ContinueFrt11/12 (12 bytes).
     g.parts?.push(p.subarray(Math.min(p.length, rid === 0x0812 ? 4 : rid === 0x0875 || rid === 0x087f ? 12 : 0)));
     g.sheets = undefined;
@@ -397,14 +401,14 @@ export class BiffFormulaText {
     }
     if (cce > 0 && p.length > rgceStart) this.stringify(walkRgce(p, rgceStart, cce, this.biff8, false, 'NAME')); // its Ref
     this.names.push(entry);
-    if (this.groups.length === 0) this.groups.push({ kind: null, entries: [], runBytes: 0 });
+    if (this.groups.length === 0) this.groups.push({ kind: null, entries: [] });
     this.groups[this.groups.length - 1].entries.push(entry);
   }
 
   private supBook(p: Uint8Array): void {
     const kind = u16(p, 2);
     this.lastSupBookKind = kind;
-    this.groups.push({ kind, entries: [{ length: undefined, xlfn: false }], runBytes: p.length, parts: [p] });
+    this.groups.push({ kind, entries: [{ length: undefined, xlfn: false }], parts: [p] });
   }
 
   private externName(p: Uint8Array): void {
@@ -415,15 +419,12 @@ export class BiffFormulaText {
   }
 
   private externSheet(p: Uint8Array): void {
-    if (this.groups.length === 0) this.groups.push({ kind: null, entries: [], runBytes: 0 });
-    // supbooks.XTI for 3-D references: one string per BIFF5 record (and per BIFF8 record of the
+    if (this.groups.length === 0) this.groups.push({ kind: null, entries: [] });
+    // supbooks.XTI (3-D references, PtgNameX fallback): one string per BIFF5 record (and per BIFF8 record of the
     // issue-2907 shape), otherwise the parse_XTI() triples (signed itabs).
     if (!this.biff8) this.xti3d.push(biff5ExternSheet(p));
     else if (p.length === byte(p, 0) + (byte(p, 1) === 0x03 ? 1 : 0) + 1) this.xti3d.push('string');
     else for (let i = 0; 2 + 6 * i + 6 <= p.length; i++) this.xti3d.push([u16(p, 2 + 6 * i), i16(p, 4 + 6 * i), i16(p, 6 + 6 * i)]);
-    if (!this.biff8) return; // BIFF5 PtgNameX does not use get_ixti_raw()
-    const count = u16(p, 0);
-    for (let i = 0; i < count && 2 + 6 * i + 6 <= p.length; i++) this.xti.push([u16(p, 2 + 6 * i), u16(p, 4 + 6 * i), u16(p, 6 + 6 * i)]);
   }
 
   // ---- stringify_formula() -------------------------------------------------------------------
@@ -483,15 +484,16 @@ export class BiffFormulaText {
     const prefix = group?.kind === 0x3a01 ? 0 : sheet + 1;           // "<sheet>!" (0x0401 only with itab)
     const entry = group?.entries[idx] ?? this.groups[0]?.entries[idx];
     if (entry !== undefined) return prefix + (entry.length ?? UNDEFINED_TEXT);
-    const x = this.xti[ixti];
+    // Fallback: (get_ixti_raw(supbooks, ixti) || "").split(";;")[idx - 1], unquoted, resolved
+    // through supbooks.XTI like a 3-D reference; a piece is never longer than the raw text.
+    const x = this.xti3d[ixti];
     let raw = ERROR_TEXT; // "SH33TJSERR1" without an XTI
-    if (x !== undefined) {
+    if (x === 'string') raw = (this.anyIxti8() - 2) / 2;  // issue-2907 string XTI: longest raw text
+    else if (Array.isArray(x)) {
       const g = this.groups[x[0]];
       if (g === undefined || g.entries.length === 0) return 0; // SheetJS throws a TypeError
-      if (g.kind === 0x0401) raw = 2 * Math.max(sheet, ERROR_TEXT) + 1;          // "A:B"
-      else if (g.kind === 0x3a01) { raw = 0; for (let i = 1; i < g.entries.length; i++) raw = Math.max(raw, g.entries[i].length ?? 0); } // one add-in name
-      else if (g.kind === null) raw = ERROR_TEXT;                                 // "SH33TJSERR2"
-      else raw = 2 * Math.max(g.runBytes, ERROR_TEXT) + 1;                       // rgst[a] ":" rgst[b]
+      if (g.kind === 0x3a01) { raw = 0; for (let i = 1; i < g.entries.length; i++) raw = Math.max(raw, g.entries[i].length ?? 0); } // one add-in name
+      else raw = this.xtiText(x as readonly [number, number, number])?.length ?? 0; // exact: sheet names / declared rgst counts
     }
     return Math.max(raw, prefix + ERROR_TEXT); // the piece replaces the prefix, else "SH33TJSERRX" is appended
   }
@@ -515,20 +517,25 @@ export class BiffFormulaText {
     if (x === undefined) return ERR_TEXT.length; // "SH33TJSERR1"
     if (x === 'string') return this.anyIxti8();
     if (!Array.isArray(x)) return null;
-    const [book, a, b] = x as readonly [number, number, number];
+    const g = this.groups[(x as readonly number[])[0]];
+    if (g?.kind === 0x3a01 && g.entries.length > 0) return this.addInIxti(g);
+    const t = this.xtiText(x as readonly [number, number, number]);
+    if (t === null) return null;
+    if (t === REF) return REF.length; // "#REF" is returned unquoted
+    return t.length === 0 ? null : quoted(t);
+  }
+
+  /** BIFF8 get_ixti_raw() text for a parse_XTI() triple (add-in SupBooks excepted), or null where SheetJS throws. */
+  private xtiText([book, a, b]: readonly [number, number, number]): SheetText | null {
     const g = this.groups[book];
     if (g === undefined || g.entries.length === 0) return null; // supbooks[XTI[0]][0][0] throws
-    let at: (i: number) => SheetText | undefined;
-    let missing: SheetText;
-    if (g.kind === 0x0401) { at = (i) => this.sheets[i]; missing = ERR_TEXT; }
-    else if (g.kind === 0x3a01) return this.addInIxti(g);
-    else if (g.kind === null) return ERR_TEXT.length; // "SH33TJSERR2"
-    else { const rgst = this.rgst(g); at = (i) => (rgst[i]?.length ? rgst[i] : undefined); missing = ERR_TEXT; }
-    if (a === -1 && b === -1) return REF.length; // "#REF" is returned unquoted
-    const first = a === -1 ? REF : at(a) ?? missing;
-    if (a === b) return first.length === 0 ? null : quoted(first);
-    const second = b >= 0 && (g.kind === 0x0401 ? this.sheets[b] : this.rgst(g)[b]) || UNDEFINED;
-    return quoted(range3d(first, second));
+    if (g.kind === null) return ERR_TEXT; // "SH33TJSERR2"
+    const at = g.kind === 0x0401 ? (i: number) => this.sheets[i] : (i: number) => this.rgst(g)[i];
+    if (a === -1 && b === -1) return REF;
+    const found = a === -1 ? REF : at(a);
+    const first = found?.length ? found : ERR_TEXT; // SheetNames[a] || "SH33TJSERR3", rgst[a] || "SH33TJSERR4"
+    if (a === b) return first;
+    return range3d(first, (b >= 0 ? at(b) : undefined) ?? UNDEFINED);
   }
 
   private rgst(g: SupBookGroup): SheetText[] {

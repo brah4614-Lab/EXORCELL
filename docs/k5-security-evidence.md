@@ -712,7 +712,43 @@ A SupBook that only declares the 65,535 characters (3 KB file, record ends; or t
 - Local corpus (POI spreadsheet test data): XLS 324/418 and XLSX 297/353 accepted, **no per-file change**; 46 accepted XLS files hold 32,967 formula cells with sheet references.
 
 ### 16.5 Remaining risks
-- **PtgNameX residual (new, reproduced, not changed).** The §15 PtgNameX bound for an external SupBook uses the SupBook's byte length, but SheetJS emits the declared `rgst` count: a 3 KB file of 80 PtgNameX tokens was estimated at 1,840 characters and produced 5,242,879 in SheetJS before Stage B rejected it. PtgNameX was out of scope for this pass.
+- **PtgNameX residual (reproduced here; closed in §17).** The §15 PtgNameX bound for an external SupBook used the SupBook's byte length, but SheetJS emits the declared `rgst` count: a 3 KB file of 80 PtgNameX tokens was estimated at 1,840 characters and produced 5,242,879 in SheetJS before Stage B rejected it.
 - **Formula text other than name / 3-D text** is still bounded only by Stage B.
 - **Independent review.** §12–§16 have not been independently reviewed.
+- **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
+
+## 17. XLS `PtgNameX` fallback accounting — 2026-12-06 (branch-only; not merged)
+
+Scope: the §16.5 PtgNameX residual only. Implementation record by the implementing agent, **not** independent security acceptance.
+
+### 17.1 Source trace (SheetJS 0.20.3, `case 'PtgNameX'`, BIFF8)
+- `parse_PtgNameX()` reads `ixti` (u16) and `nameindex` (u32). Unlike the 3-D path, the prefix and name lookups index `supbooks[ixti]` directly (no XTI resolution):
+  - prefix: `""` for an add-in SupBook (0x3A01); for an internal SupBook (0x0401) `SheetNames[entry.itab − 1] + "!"` only when the entry has `itab > 0`; otherwise `SheetNames[nameindex − 1] + "!"` (`"undefined!"` when absent);
+  - name: `supbooks[ixti][nameindex].Name`, else `supbooks[0][nameindex].Name`.
+- **Fallback** (no such entry): `(get_ixti_raw(supbooks, ixti) || "").split(";;")[nameindex − 1]` replaces the prefix when non-empty, otherwise `"SH33TJSERRX"` is appended. `get_ixti_raw()` resolves `supbooks.XTI[ixti]` exactly as for 3-D references (§16.1); the piece is **not** quoted.
+- For an external SupBook the piece is `rgst[a]` (or `rgst[a] + ":" + rgst[b]`), with the declared character count even past the merged record end; ContinueBigName (0x043C) data is merged into the SupBook (§16).
+- BIFF5 PtgNameX emits `supbooks[|ixti|][nameindex].Name` or `"SH33TJSERRY"` and never calls `get_ixti_raw()` (unchanged).
+
+### 17.2 Reproduction at `50d4053` (real import gate, pinned SheetJS 0.20.3)
+3,072-byte BIFF8 file: an external SupBook declaring one 65,535-character `rgst` name with no character data, one XTI, one formula of 80 `PtgNameX(0, 1)` tokens joined by PtgAdd.
+
+| | Stage A estimate | Stage A | SheetJS calls | SheetJS text | Stage B |
+|---|---:|---|---:|---:|---|
+| `50d4053` | 1,840 | accepted | 1 | 5,242,879 (80 × 65,535 + 79 `+`) | rejected |
+| this change | **5,242,800** | **rejected** | **0** | — | — |
+| short-name control (`SSSSSSSS`, 80 tokens), `50d4053` | 2,800 | accepted | 1 | 719 (640 name characters) | accepted |
+| short-name control, this change | 1,680 | accepted | 1 | 719 (640 name characters) | accepted |
+
+### 17.3 Implementation (`src/io/biffFormulaText.ts`)
+- The PtgNameX fallback now resolves `supbooks.XTI[ixti]` through the same XTI list as the 3-D path (BIFF8 triples with signed itabs, issue-2907 string entries) and takes the raw text from the shared `xtiText()` helper: BoundSheet names, `rgst` declared counts re-parsed from the merged SupBook data, `#REF`, `SH33TJSERR*`, `"undefined"`. The charge is `max(raw text, prefix + "SH33TJSERRX")`; a `;;` piece is never longer than the raw text.
+- The add-in branch (longest single name), the prefix bound and the direct-name branches are unchanged. The SupBook byte-length bound (`runBytes`) and the unsigned XTI list it used are removed.
+- 3-D reference charging is unchanged in result (`ixti8()` now calls the shared helper).
+
+### 17.4 Verification
+- New tests in `tests/io/biffNames.test.ts`: the 3,072-byte / 80-token reproduction and its ContinueBigName variant are rejected at Stage A with value 5,242,800 and zero SheetJS calls; the short external name is charged 21 per token (190 × 1,000 tokens accepted, 191 rejected at 4,011,000); with real SheetJS the same 80-token control is accepted and emits 719 characters (640 name characters, charged 1,680).
+- Existing PtgNameX, add-in (`EOMONTH`) and 3-D regression tests pass unchanged.
+
+### 17.5 Remaining risks
+- **Formula text other than name / 3-D text** is still bounded only by Stage B.
+- **Independent review.** §12–§17 have not been independently reviewed.
 - **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**

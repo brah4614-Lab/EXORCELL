@@ -124,6 +124,25 @@ describe('PtgNameX: external-name text before SheetJS', () => {
     await rejectedAt(xls([many(2, (i) => formula(i, 0, rgce))], externalBook(65_535)));
   });
 
+  it('charges the declared rgst count, not the SupBook byte length (3 KB, 80 tokens; SheetJS: 5,242,879 characters)', async () => {
+    // rgst[0] declares 65,535 characters but the record ends (SheetJS reads U+0000), or the
+    // declaration arrives in a ContinueBigName record merged into the SupBook.
+    const header = [...le16(1), ...le16(1), 0, 0x78];
+    const xti = rec(0x0017, [...le16(1), ...le16(0), ...le16(0), ...le16(0)]);
+    const rgce = [...ptgNameX(0, 1), ...Array.from({ length: 79 }, () => [...ptgNameX(0, 1), 0x03]).flat()];
+    const overrun = xls([formula(0, 0, rgce)], [...rec(0x01ae, [...header, ...le16(65_535), 0]), ...xti]);
+    expect(overrun.length).toBe(3072);
+    await rejectedAt(overrun, 80 * 65_535);
+    await rejectedAt(xls([formula(0, 0, rgce)], [...rec(0x01ae, header), ...rec(0x043c, [...le16(65_535), 0]), ...xti]), 80 * 65_535);
+  });
+
+  it('charges a short external name conservatively: 21 per token (actual 8), 190 x 1,000 tokens pass, 191 do not', async () => {
+    const rgce = [...ptgNameX(0, 1), ...Array.from({ length: 999 }, () => [...ptgNameX(0, 1), 0x03]).flat()];
+    // max(rgst piece "SSSSSSSS", "Sheet1"-or-"undefined" prefix + "!" + "SH33TJSERRX") = 21.
+    expect(await run(xls([many(190, (i) => formula(i, 0, rgce))], externalBook(8)))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(191, (i) => formula(i, 0, rgce))], externalBook(8)), 191 * 21_000);
+  });
+
   it('accepts add-in function names (ExternName text, as Analysis ToolPak workbooks use)', async () => {
     const addin = [...rec(0x01ae, [...le16(1), ...le16(0x3a01)]), ...rec(0x0023, [0, 0, 0, 0, 0, 0, 7, 0, ...ascii('EOMONTH'), 0, 0])];
     expect(await run(xls([many(2000, (i) => formula(i, 0, ptgNameX(0, 1)))], addin))).toEqual({ err: null, calls: 1 });
@@ -175,6 +194,11 @@ describe.skipIf(XLSX === null)('defined names with the real SheetJS 0.20.3', () 
 
   it('a near-boundary defined-name workbook is accepted end to end (3,993,588 characters)', async () => {
     expect(await actual(xls([many(12, (i) => formula(i, 0, names(1300)))], lbl(N255)))).toEqual({ err: null, calls: 1, chars: 3_993_588 });
+  });
+
+  it('a short external-SupBook name produces no more text than Stage A charged (640 name characters, charged 1,680)', async () => {
+    const rgce = [...ptgNameX(0, 1), ...Array.from({ length: 79 }, () => [...ptgNameX(0, 1), 0x03]).flat()];
+    expect(await actual(xls([formula(0, 0, rgce)], externalBook(8)))).toEqual({ err: null, calls: 1, chars: 80 * 8 + 79 });
   });
 
   it('add-in names produce the text Stage A charged', async () => {
