@@ -24,11 +24,10 @@
 // 5,242,879 characters in SheetJS before Stage B rejected it. The fallback now uses the same
 // XTI resolution and declared rgst counts as 3-D references.
 //
-// This module walks every rgce exactly as parse_Rgce() does, charges each name token the length
-// SheetJS will emit at the moment it stringifies the formula, follows PtgExp to the shared or
-// array formula SheetJS will expand (PtgExp is accepted only where MS-XLS allows it: as the
-// first token of a cell formula), and enforces the existing budgets before SheetJS:
-//  - name text and 3-D reference text against FILE_LIMITS.maxFormulaCharacters (it is part of
+// This module walks every rgce exactly as parse_Rgce() does, charges formula-token, array-constant,
+// defined-name and 3-D-reference output at the point SheetJS stringifies it, follows PtgExp to the
+// shared or array formula SheetJS will expand, and enforces the existing budgets before SheetJS:
+//  - rendered formula text against FILE_LIMITS.maxFormulaCharacters (it is part of
 //    the cell formula text Stage B counts; 3-D text is computed exactly from the BoundSheet names,
 //    the SupBook rgst strings and the token bytes, so a workbook Stage B accepts is not rejected);
 //  - the token bytes SheetJS walks again for each PtgExp expansion against
@@ -50,8 +49,6 @@ const UNDEFINED_TEXT = 9;
 /** "SH33TJSERR1", "SH33TJSERR2", "SH33TJSERR3", "SH33TJSERRX", "SH33TJSERRY". */
 const ERROR_TEXT = 11;
 
-const MAX_CELL_TEXT = 12;
-const MAX_RANGE_TEXT = 2 * MAX_CELL_TEXT + 1;
 const MAX_NUMBER_TEXT = 24;
 const ERROR_LENGTHS: readonly number[] = (() => {
   const lengths = Array(256).fill(9); // Unknown BErr codes stringify as undefined.
