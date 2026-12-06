@@ -78,6 +78,7 @@ export async function importWorkbook(fileName: string, bytes: Uint8Array, xlsx: 
     throw new LimitExceeded('B', 'sheets', wb.SheetNames.length, FILE_LIMITS.maxSheets);
   }
   let nonEmpty = 0;
+  let formulaCharacters = 0;
   const sheets: { name: string; cells: CellInput[] }[] = [];
   for (const name of wb.SheetNames) {
     const cells: CellInput[] = [];
@@ -86,6 +87,11 @@ export async function importWorkbook(fileName: string, bytes: Uint8Array, xlsx: 
       if (!input) return;
       if (++nonEmpty > FILE_LIMITS.maxNonEmptyCells) {
         throw new LimitExceeded('B', 'non-empty-cells', nonEmpty, FILE_LIMITS.maxNonEmptyCells);
+      }
+      // The model parses and retains every formula; bound the exact total before building it.
+      formulaCharacters += input.formula?.length ?? 0;
+      if (formulaCharacters > FILE_LIMITS.maxFormulaCharacters) {
+        throw new LimitExceeded('B', 'formula-characters', formulaCharacters, FILE_LIMITS.maxFormulaCharacters);
       }
       cells.push(input);
     });

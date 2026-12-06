@@ -103,6 +103,49 @@ describe('ARRAY x FORMULA work and legacy cell record ids', () => {
   });
 });
 
+describe('CONTINUE records merged by SheetJS slurp()', () => {
+  const mulrk = (row: number, cells: number) => {
+    const body = [...le16(row), ...le16(0)];
+    for (let i = 0; i < cells; i++) body.push(...le16(15), ...le32(0x3ff00002));
+    return rec(0x00bd, [...body, ...le16(cells - 1)]);
+  };
+  it('rejects a CONTINUE after a length-checked record (MULRK continued to 2.6M cells cost +1,089 MiB)', async () => {
+    const payload = many(1000, () => [...le16(15), ...le32(0x3ff00002)]);
+    payload.splice(payload.length - 2, 2, ...le16(1001));
+    await rejected(xls([...mulrk(0, 2), ...rec(0x003c, payload)]), invalid(/CONTINUE record after record 0xbd/));
+    for (const id of [0x0812, 0x0875, 0x087f]) await rejected(xls([...number(0, 0), ...rec(id, [1, 2, 3, 4])]), invalid(/CONTINUE record after record 0x203/));
+    await rejected(xls(number(0, 0), { globals: [...rec(0x0092, [...le16(1), 0, 0, 0, 0]), ...rec(0x0812, [0, 0, 0, 0])] }), invalid(/CONTINUE record after record 0x92/));
+  });
+  it('still accepts continued TXO, STRING and drawing records as Excel writes them', async () => {
+    const txo = rec(0x01b6, [...le16(0x0212), ...new Array(6).fill(0), ...le16(4), ...le16(16), ...le16(0), ...le16(0), ...le32(0)]);
+    expect(await run(xls([...number(0, 0), ...rec(0x00ec, new Array(16).fill(0)), ...rec(0x003c, new Array(100).fill(0)), ...txo, ...rec(0x003c, [0, 65, 66, 67, 68]), ...rec(0x003c, new Array(16).fill(0))]))).toEqual({ err: null, calls: 1 });
+  });
+  it('caps a CONTINUE run at 1 MiB in a sheet and 8 MiB in the globals', async () => {
+    const run8k = (n: number) => many(n, () => rec(0x003c, new Array(8224).fill(0)));
+    await rejected(xls([...number(0, 0), ...rec(0x00ec, new Array(16).fill(0)), ...run8k(128)]), limit('biff-continue-run'));
+    expect(await run(xls([...number(0, 0), ...rec(0x00ec, new Array(16).fill(0)), ...run8k(127)]))).toEqual({ err: null, calls: 1 });
+    await rejected(xls(number(0, 0), { globals: [...rec(0x00eb, new Array(16).fill(0)), ...run8k(1021)] }), limit('biff-continue-run'));
+    expect(BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet).toBe(1024 * 1024);
+  }, 60_000);
+});
+
+describe('formula token volume (SheetJS stringifies a shared formula for every dependent cell)', () => {
+  const refTerms = (terms: number) => { const r = [0x24, ...le16(0), ...le16(1)]; for (let i = 1; i < terms; i++) r.push(0x24, ...le16(i % 60), ...le16(1), 0x03); return r; };
+  const ptgExp = (r: number, c: number) => rec(0x0006, [...le16(r), ...le16(c), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(5), 0x01, ...le16(0), ...le16(0)]);
+  const shrfmla = (rgce: number[]) => rec(0x04bc, [...le16(0), ...le16(65535), 0, 3, 0, 0, ...le16(rgce.length), ...rgce]);
+  it('rejects shared-formula expansion beyond the budget (70 KB -> 726 MiB before the fix)', async () => {
+    await rejected(xls([...ptgExp(0, 0), ...shrfmla(refTerms(1000)), ...many(2000, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
+  });
+  it('rejects ordinary formula tokens beyond the budget', async () => {
+    const long = (r: number) => { const g = refTerms(1300); return rec(0x0006, [...le16(r), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(g.length), ...g]); };
+    await rejected(xls(many(1030, long)), limit('biff-formula-bytes'));
+  });
+  it('accepts many short shared-formula dependents', async () => {
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(refTerms(3)), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
+    expect(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes).toBe(8_000_000);
+  });
+});
+
 let XLSX: (SheetJsLike & { write: (wb: unknown, o: unknown) => ArrayBuffer; utils: any }) | null = null;
 try { XLSX = (await import('xlsx')) as never; } catch { XLSX = null; }
 

@@ -31,6 +31,20 @@ const REC_PALETTE = 0x0092;
 const REC_CLRTCLIENT = 0x105c;
 const REC_HLINK = 0x01b8;
 const REC_HLINKTOOLTIP = 0x0800;
+const REC_SHRFMLA = 0x04bc;
+/** Record ids that SheetJS's slurp() appends to the preceding record's payload (CONTINUE_RT). */
+const CONTINUE_RECORDS = new Set([0x003c, 0x0812, 0x0875, 0x087f]);
+/**
+ * Records whose size, counts or cells this preflight derives from the record's own length.
+ * SheetJS merges any following CONTINUE records into the payload it parses, so a continued
+ * record would be measured here on one length and parsed there on another (a MULRK whose
+ * cells continued into CONTINUE records produced 2.6 million cells, +1,089 MiB). Excel never
+ * continues these records; a continuation after one is rejected.
+ */
+const LENGTH_CHECKED_RECORDS = new Set([
+  ...CELL_RECORDS, 0x00bd, 0x00be, 0x0208, 0x0200, ...ARRAY_RECORDS, REC_SHRFMLA, 0x001c,
+  REC_MERGECELLS, REC_PALETTE, REC_CLRTCLIENT, REC_HLINK, REC_HLINKTOOLTIP,
+]);
 
 const BIFF_LIMITS = Object.freeze({
   maxRecords: BIFF_MAX_RECORDS,
@@ -70,6 +84,15 @@ class WorkbookBudget {
   hasLabelSst = false;
   hyperlinkCells = 0;
   mergeRanges = 0;
+  formulaBytes = 0;
+
+  /** Formula token bytes SheetJS will stringify: own tokens plus every shared formula per dependent cell. */
+  addFormulaBytes(delta: number): void {
+    this.formulaBytes += delta;
+    if (this.formulaBytes > BIFF_PREFLIGHT_LIMITS.maxFormulaBytes) {
+      throw new LimitExceeded('A', 'biff-formula-bytes', this.formulaBytes, BIFF_PREFLIGHT_LIMITS.maxFormulaBytes);
+    }
+  }
 
   addHyperlinkCells(cells: number): void {
     this.hyperlinkCells += cells;
@@ -333,14 +356,36 @@ function inspectChartCell(read: StreamReader, at: number, len: number, rid: numb
 class SubstreamWork {
   arrays = 0;
   formulas = 0;
-  add(rid: number): void {
-    if (ARRAY_RECORDS.has(rid)) this.arrays++;
-    else if (FORMULA_RECORDS.has(rid)) this.formulas++;
-    else return;
+  /** Token bytes of FORMULA/ARRAY/SHRFMLA records (upper bound: the record payload after the fixed header). */
+  ownFormulaBytes = 0;
+  /** FORMULA records whose formula starts with PtgExp: SheetJS stringifies the shared formula for each. */
+  sharedReferences = 0;
+  longestSharedFormula = 0;
+  private contributed = 0;
+  private readonly budget: WorkbookBudget;
+  constructor(budget: WorkbookBudget) { this.budget = budget; }
+
+  add(rid: number, read: StreamReader, at: number, len: number): void {
+    if (ARRAY_RECORDS.has(rid)) {
+      this.arrays++;
+      this.ownFormulaBytes += Math.max(0, len - 14);
+    } else if (FORMULA_RECORDS.has(rid)) {
+      this.formulas++;
+      this.ownFormulaBytes += Math.max(0, len - 22);
+      if (len > 22 && read(at + 22, 1)[0] === 0x01) this.sharedReferences++;
+    } else if (rid === REC_SHRFMLA) {
+      this.longestSharedFormula = Math.max(this.longestSharedFormula, Math.max(0, len - 10));
+      this.ownFormulaBytes += Math.max(0, len - 10);
+    } else {
+      return;
+    }
     const work = this.arrays * this.formulas;
     if (work > BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan) {
       throw new LimitExceeded('A', 'biff-array-formula-scan', work, BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan);
     }
+    const contribution = this.ownFormulaBytes + this.sharedReferences * this.longestSharedFormula;
+    this.budget.addFormulaBytes(contribution - this.contributed);
+    this.contributed = contribution;
   }
 }
 
@@ -354,7 +399,7 @@ class SubstreamWork {
  *  - ARRAY x FORMULA: each formula cell scans every array formula of the substream (quadratic).
  */
 function inspectAnyRecord(read: StreamReader, at: number, len: number, rid: number, maxRows: number, budget: WorkbookBudget, work: SubstreamWork): void {
-  work.add(rid);
+  work.add(rid, read, at, len);
   if (rid === REC_MERGECELLS) {
     if (len < 2) fail('invalid MERGEDCELLS record length');
     const count = u16(read, at);
@@ -400,7 +445,9 @@ function walkSubstream(
   const sheetBudget = sheet.dt === 0 ? new SheetBudget(budget, sheet.name, maxRows) : null;
   // Chart sheets carry cached-value cells that SheetJS also materializes: budget them too.
   const chartBudget = sheet.dt === 2 ? new SheetBudget(budget, sheet.name, maxRows) : null;
-  const work = new SubstreamWork();
+  const work = new SubstreamWork(budget);
+  let owner = -1; // the record SheetJS would append a CONTINUE to
+  let continueRun = 0;
   for (let n = 0; n < size / 4 + 1; n++) {
     if (pos + 4 > size) fail(`sheet substream at ${start} has no EOF record`);
     const rid = u16(read, pos);
@@ -420,11 +467,18 @@ function walkSubstream(
         chartBudget?.finish();
         return pos + 4;
       }
+    } else if (CONTINUE_RECORDS.has(rid)) {
+      if (LENGTH_CHECKED_RECORDS.has(owner)) fail(`sheet substream at ${start}: CONTINUE record after record 0x${owner.toString(16)}`);
+      continueRun += len;
+      if (continueRun > BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet) {
+        throw new LimitExceeded('A', 'biff-continue-run', continueRun, BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet);
+      }
     } else {
       inspectAnyRecord(read, pos + 4, len, rid, maxRows, budget, work);
       if (depth === 1 && sheetBudget) inspectWorksheetRecord(read, pos + 4, len, rid, biff8, sheetBudget, budget);
       if (depth === 1 && chartBudget) inspectChartCell(read, pos + 4, len, rid, chartBudget);
     }
+    if (!CONTINUE_RECORDS.has(rid)) { owner = rid; continueRun = 0; }
     pos += 4 + len;
   }
   return fail('sheet record walk did not terminate');
@@ -473,7 +527,8 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
 
   const sheets: Sheet[] = [];
   const names = new Set<string>();
-  const globalsWork = new SubstreamWork();
+  const globalsWork = new SubstreamWork(budget);
+  let globalsContinueRun = 0;
   let previousGlobalRecord: number | null = null;
   let pos = 4 + bofLen;
   for (let n = 0; n < size / 4 + 1; n++) {
@@ -496,8 +551,18 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
       if (!biff8 || len < 8) bad('invalid SST record');
       budget.setSst(u32(read, pos + 4), u32(read, pos + 8));
     }
+    if (CONTINUE_RECORDS.has(rid)) {
+      globalsContinueRun += len;
+      if (globalsContinueRun > BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesGlobals) {
+        throw new LimitExceeded('A', 'biff-continue-run', globalsContinueRun, BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesGlobals);
+      }
+    } else {
+      globalsContinueRun = 0;
+    }
     if (rid === REC_CONTINUE) {
       if (previousGlobalRecord === null || !CONTINUABLE_GLOBAL_RECORDS.has(previousGlobalRecord)) bad('orphan CONTINUE after a non-continuable workbook-global record');
+    } else if (CONTINUE_RECORDS.has(rid)) {
+      if (previousGlobalRecord !== null && LENGTH_CHECKED_RECORDS.has(previousGlobalRecord)) bad(`CONTINUE record after record 0x${previousGlobalRecord.toString(16)}`);
     } else {
       previousGlobalRecord = rid;
     }

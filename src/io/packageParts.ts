@@ -11,7 +11,7 @@
 // module proves, after Stage A and before SheetJS, that none of those selection paths can make
 // SheetJS read an opaque (unscanned) part, and that every content-type-selected part is a
 // canonical, existing, scanned .xml part. Anything ambiguous or inconsistent fails closed.
-import { InvalidArchive } from './limits.ts';
+import { InvalidArchive, LimitExceeded, XLSX_PREFLIGHT_LIMITS } from './limits.ts';
 import type { ContentTypeTable } from './ooxml.ts';
 import { isOpaquePart, partExtension } from './partKinds.ts';
 import type { PackageScan } from './sheetBudget.ts';
@@ -164,13 +164,25 @@ export function validatePackageBoundary(input: PackageBoundaryInput): void {
 
   // 4. Relationships: SheetJS resolves Targets with its own resolve_path and selects comments by
   //    Type and drawings/VML/charts by Id. None of those may land on an opaque part.
+  //    A part whose comment or drawing-anchor addresses SheetJS turns into worksheet cells adds its
+  //    dense-slot footprint once for every relationship that resolves to it (comments are selected
+  //    by Type, VML by the worksheet's legacyDrawing Id whatever the Type: count any relationship).
+  let denseSlots = scan.worksheetDenseSlots;
   for (const [relsPart, rels] of scan.relationships) {
     const source = sourceOfRelationshipsPart(relsPart);
     const referenced = source === null ? undefined : scan.referenceIds.get(source);
     for (const rel of rels) {
       if (ID_NEEDS_REFERENCE.test(rel.id)) fail('invalid relationship', `${relsPart}: Id ${JSON.stringify(rel.id)} is written with character references`);
+      const resolved = normalizeEntryName(sheetJsResolvePath(sheetJsDecodeCodes(rel.target), source ?? relsPart));
+      const stubSlots = scan.cellStubSlots.get(resolved) ?? 0;
+      if (stubSlots > 0) {
+        denseSlots += stubSlots;
+        if (denseSlots > XLSX_PREFLIGHT_LIMITS.maxDenseSlots) {
+          throw new LimitExceeded('A', 'worksheet-dense-slots', denseSlots, XLSX_PREFLIGHT_LIMITS.maxDenseSlots);
+        }
+      }
       if (rel.targetMode === 'External') continue;
-      const target = normalizeEntryName(sheetJsResolvePath(sheetJsDecodeCodes(rel.target), source ?? relsPart));
+      const target = resolved;
       if (!parts.has(target) || !opaque.has(target)) continue;
       const kind = rel.type.slice(rel.type.lastIndexOf('/') + 1).toLowerCase();
       if (XML_SELECTED_RELATIONSHIP_TYPES.has(kind)) {

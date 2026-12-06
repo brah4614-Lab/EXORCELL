@@ -8,6 +8,12 @@ export const FILE_LIMITS = Object.freeze({
   maxWorksheetParts: 50,
   maxSheets: 50,
   maxNonEmptyCells: 2_000_000,
+  /**
+   * Formula text, in characters, summed over the workbook after SheetJS (Stage B) and estimated
+   * before it (Stage A, including shared-formula expansion). The workbook model parses and keeps
+   * every formula: measured at ~85-135 bytes per character plus ~1 KB per formula cell (Node).
+   */
+  maxFormulaCharacters: 4_000_000,
 });
 
 /**
@@ -29,6 +35,8 @@ export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxHyperlinkCells: 100_000,
   /** Worksheet mergeCell ranges, summed over the workbook (one !merges range object each in SheetJS). */
   maxMergeRanges: 100_000,
+  /** Array-formula ranges x cells per worksheet: SheetJS scans every recorded array range for every cell. */
+  maxArrayFormulaScan: 25_000_000,
 });
 
 /** Pre-SheetJS BIFF (legacy XLS) budgets, enforced in biff.ts and calibrated in docs/k5-security-evidence.md. */
@@ -43,6 +51,15 @@ export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
   maxMergeRanges: 100_000,
   /** ARRAY records x FORMULA records in one substream (SheetJS scans every array per formula cell). */
   maxArrayFormulaScan: 25_000_000,
+  /** FORMULA/ARRAY/SHRFMLA token bytes SheetJS stringifies, with each shared formula counted once per dependent cell. */
+  maxFormulaBytes: 8_000_000,
+  /**
+   * Bytes SheetJS merges into one record from following CONTINUE records (slurp copies them into one
+   * buffer; ~15-25x the bytes in Node). Real-world maxima in a 418-file XLS corpus: 2.4 MB in the globals
+   * (MsoDrawingGroup pictures), 60 KB in a sheet (TXO).
+   */
+  maxContinueRunBytesGlobals: 8 * 1024 * 1024,
+  maxContinueRunBytesSheet: 1024 * 1024,
 });
 
 const n = (v: number): string => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -55,7 +72,8 @@ export type LimitName =
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
-  | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan';
+  | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
+  | 'formula-characters' | 'biff-continue-run' | 'worksheet-array-formula-scan';
 
 const LABELS: Record<LimitName, string> = {
   'file-size': `file size (${mb(FILE_LIMITS.maxFileBytes)})`,
@@ -78,12 +96,16 @@ const LABELS: Record<LimitName, string> = {
   'biff-hyperlink-cells': `cells covered by BIFF hyperlinks (${n(BIFF_PREFLIGHT_LIMITS.maxHyperlinkCells)})`,
   'biff-merge-ranges': `BIFF merged-cell ranges (${n(BIFF_PREFLIGHT_LIMITS.maxMergeRanges)})`,
   'biff-array-formula-scan': `BIFF array-formula x formula-cell work (${n(BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan)})`,
+  'biff-formula-bytes': `BIFF formula token bytes including shared-formula expansion (${n(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes)})`,
+  'formula-characters': `formula text (${n(FILE_LIMITS.maxFormulaCharacters)} characters)`,
+  'biff-continue-run': `BIFF CONTINUE run (${mib(BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet)} in a sheet, ${mib(BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesGlobals)} in the workbook globals)`,
   'worksheet-cell-elements': `preflight worksheet cell elements (${n(XLSX_PREFLIGHT_LIMITS.maxCellElements)})`,
   'worksheet-row-index': `worksheet row index (${n(XLSX_PREFLIGHT_LIMITS.maxWorksheetRowIndex)})`,
   'worksheet-column-index': `worksheet column index (${n(XLSX_PREFLIGHT_LIMITS.maxColumns)})`,
   'worksheet-dense-slots': `worksheet dense allocation footprint (${n(XLSX_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,
   'worksheet-hyperlink-cells': `cells covered by worksheet hyperlinks (${n(XLSX_PREFLIGHT_LIMITS.maxHyperlinkCells)})`,
   'worksheet-merge-ranges': `worksheet merged-cell ranges (${n(XLSX_PREFLIGHT_LIMITS.maxMergeRanges)})`,
+  'worksheet-array-formula-scan': `worksheet array-formula x cell work (${n(XLSX_PREFLIGHT_LIMITS.maxArrayFormulaScan)})`,
 };
 
 /** A file limit was exceeded: the import stops and no partial model or finding is kept. */

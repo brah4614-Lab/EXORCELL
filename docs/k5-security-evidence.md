@@ -309,3 +309,160 @@ Implementation head `043e20a` with its documentation commit `654abd3`. GitHub Ac
 - Dependency audit: **0 vulnerabilities**. Environment: GitHub-hosted Ubuntu Linux, Node **v24.22.3**.
 - Memory probes (push / PR, peak over baseline): XLSX 99,960 cells **+70 / +69 MiB**; XLS 262,144 cells **+295 / +293 MiB**; XLS dense 335,360 slots **+174 / +174 MiB**; XLS row metadata 335,536 slots **+246 / +246 MiB**; 350,000-record flood **+139 / +142 MiB** — all below the 384 MiB CI threshold. Single-run Linux/Node results, not universal guarantees.
 
+
+## 13. Focused final security closeout — 2026-12-06 (branch-only; not merged)
+
+**Scope:** the focused closeout of PR #22 on branch `fix/security-ooxml-parser-parity-20261205`, starting from `9f866fb0deedb9af8a1eab4146893f8fe0a153ad`. `USER_FILE_IMPORT_ENABLED=false` is unchanged and nothing is merged or deployed. Every reproduction used the pinned SheetJS 0.20.3 through the real `importWorkbook()` gate on Linux Node v22.23.5. Memory is the process high-water mark (`VmHWM`, reset through `/proc/self/clear_refs` before the measured step) over the resident set before it, from single runs. These are environment-specific evidence, not universal guarantees. "Fixed" below means implemented, regression-tested locally with zero-SheetJS-call assertions and re-run in CI (§13.9). It was reviewed by the implementing agent only and has **not** been independently verified.
+
+### 13.1 OBJ and TxO (investigated)
+- **OBJ `0x005D`.** `parse_Obj` walks the sub-records (`ftCmo`, then each `ft`/`cb` pair) inside the record, advancing at least 4 bytes per iteration. 3,000 maximal OBJ records (24.9 MB of input) took 1.6 s and about 0 MiB; 65,535 distinct object ids were trivial. Bounded by the record and the file, so no guard was added.
+- **TxO `0x01B6`.** The text length `cchText` (≤ 65,535) is read from the record and the text from the following CONTINUE records, so a single TxO is bounded. The real cost was **record merging** (§13.2): a TxO followed by a 24 MB CONTINUE run cost +433 MiB, and a drawing followed by one cost +363 to +596 MiB. Both are now rejected with zero SheetJS calls by the CONTINUE-run caps. A TxO with 120 continuation records of 8 KiB in a sheet is accepted (+18 MiB).
+
+### 13.2 CONTINUE records merged into the preceding record (new finding, fixed)
+- **Root cause.** SheetJS's `slurp()` appends every following CONTINUE-type record (`0x003C`, `0x0812`, `0x0875`, `0x087F`) to the preceding record's payload before that record is parsed. `parse_MulRk` then derives its cell count from the merged length. Reproduced at `9f866fb`: a MULRK followed by CONTINUE records, in a 15.9 MB file, produced 2.6 million cells (+1,089 MiB, 3.6 s), bypassing the 262,144-cell budget; a 4 MB file cost +381 MiB.
+- **Fix (`src/io/biff.ts`).** A CONTINUE-type record that follows a record whose length the scanner checks (cell records, MULRK/MULBLANK, ARRAY, SHRFMLA, NOTE, MERGEDCELLS, PALETTE, CLRTCLIENT, HLINK, HLinkTooltip and the other length-checked records) is rejected, in worksheets and in the globals. Continuation runs after other records are capped at **1 MiB per run in a sheet** and **8 MiB per run in the globals**. The largest runs in the corpus's 418 XLS files are 60 KB in a sheet (a TxO) and 2.4 MB in the globals (MsoDrawingGroup).
+- **Evidence.** `tests/io/biffRecords.test.ts`: MULRK + CONTINUE; `0x0812`/`0x0875`/`0x087F` after NUMBER; PALETTE + `0x0812` in the globals; run caps at 127 vs 128 records of 8 KiB in a sheet and at 1,021 in the globals; continued TXO/STRING/drawing records accepted. Every rejection has zero SheetJS calls.
+
+### 13.3 Formula text volume (new finding, fixed)
+- **Root cause.** SheetJS expands shared formulas into every dependent cell. OOXML `shift_formula_xlsx` copies the master text into every dependent; in XLS, each FORMULA holding PtgExp is rendered as text against its SHRFMLA. EXORCELL's model then parses and keeps every formula, at about 85–135 bytes per character plus about 1 KB per formula cell.
+- **Reproduced at `9f866fb`.**
+  - XLS shared formulas: 40 KB +446 MiB; 70 KB +726 MiB; 321 KB with 10,000 dependents reached 4.8 GB and 41 s.
+  - XLS long ordinary formulas: 15.8 MB +720 MiB.
+  - XLSX shared formulas with references: a 310 KB file took 26.5 s and +776 MiB.
+  - XLSX long formulas: a 47 KB file cost +621 MiB, of which SheetJS 12 MiB and the rest the model.
+- **Fix.**
+  - A workbook formula-text budget of **4,000,000 characters**.
+  - XLSX Stage A (`sheetBudget.ts`) sums the text of every `<f>` element in any namespace. Each empty shared-formula dependent is counted at the length of the sheet's longest shared master.
+  - XLS Stage A (`biff.ts`) budgets formula token bytes at **8,000,000** per workbook. This covers FORMULA, ARRAY and SHRFMLA token bytes, plus each PtgExp reference at the size of the longest SHRFMLA in its substream.
+  - Stage B (`importWorkbook.ts`) enforces the exact character total on SheetJS's output before the model is built.
+  - The largest formula text in the corpus is 1.96 million characters (`StringContinueRecords.xls`).
+- **Evidence.** `tests/io/formulaBudget.test.ts` covers:
+  - XLSX shared expansion and long formulas rejected in Stage A with zero calls;
+  - shared dependents of a short master and formulas within budget accepted;
+  - Stage B rejection after one call.
+
+  `tests/io/biffRecords.test.ts` covers XLS shared expansion and long formulas rejected with zero calls, and 20,000 short shared dependents accepted.
+
+### 13.4 XLSX array-formula scan (new finding, fixed)
+- **Root cause.** With `cellFormula` on, `parse_ws_xml_data` records each `<f t="array" ref="X:Y">` range and, for every later cell, scans all recorded ranges. The cost is quadratic within a sheet. Reproduced at `9f866fb`: 20,000 array ranges and 20,000 cells (a 276 KB file) took 4.8 s; 45,000 and 45,000 (620 KB) took 29.5 s.
+- **Fix.** The worksheet scan counts every `f` element with any attribute value `array` (a superset) and caps array ranges × cell elements at **25,000,000 per worksheet**, the same budget as the BIFF ARRAY × FORMULA scan. After the fix all three probes are rejected in 136–142 ms with zero SheetJS calls.
+- **Evidence.** `tests/io/formulaBudget.test.ts`: 7,500 array ranges, and 300 ranges followed by 90,000 cells, rejected with zero calls; 200 ranges with 50,000 cells, and 4,000 ranges, accepted.
+
+### 13.5 Cells created outside `<sheetData>` (new finding, fixed)
+- **Root cause.** SheetJS creates a worksheet cell (a `{t:"z"}` stub) for:
+  - every comment and threaded-comment address (`sheet_insert_comments`), decoded with `decode_cell()`, which takes every digit as the row and every A–Z letter as the column with no grid check;
+  - every legacy-drawing `Note` shape's `<x:Row>`/`<x:Column>` (`parse_vml` → `ws_get_cell_stub`);
+  - every cell of a hyperlink range.
+
+  These cells widen the dense row arrays that the gate's cell walk then visits. The hyperlink budget limited the number of cells, not their width. SheetJS itself took under 0.5 s in every case below; the time is the walk.
+- **Reproduced at `9f866fb` (all accepted by the gate).**
+
+  | Input | Size | Time |
+  |---|---|---|
+  | One comment at row 200,000,000 | 2 KB | 6.1 s, linear in the row (row 4,000,000,000 did not finish in 120 s) |
+  | 100,000 comments along column XFD | 472 KB | 38 s |
+  | One hyperlink `XFD1:XFD100000` | — | 37 s |
+  | One VML note anchor at row 40,000,000 | 2 KB | 1.3 s |
+  | 20,000 VML notes at column XFD | 62 KB | 7.8 s |
+- **Fix.**
+  - `CellStubCollector` in `sheetBudget.ts` records a superset of these addresses in every scanned part: every `ref` that SheetJS's attribute parser could read on an element whose local name contains "comment", decoded exactly as `decode_cell()` does, and every non-negative `Row`/`Column` value.
+  - The worksheet row cap (100,000) and column cap (16,384) are applied.
+  - Each part's dense footprint is added to the workbook dense-slot budget (1,000,000) once for every relationship that resolves to that part (`packageParts.ts`).
+  - Hyperlink-covered cells now also count toward the worksheet's dense footprint.
+- **Evidence.** `tests/io/commentCells.test.ts` (11 tests) covers:
+  - the reproductions;
+  - SheetJS's address decoding (`A1:A200000`, `1A00001`, `XFE1`, `a1Z2Z3Z4`);
+  - attribute and element spellings (`REF`, `x:ref`, `ref_x`, prefixed elements) and threaded comments;
+  - the per-relationship count (accepted once, rejected when referenced twice);
+  - VML far rows and columns and wide anchors;
+  - accepted ordinary comments, notes and hyperlinks.
+
+  Every rejection has zero SheetJS calls.
+- **XLS.** XLS NOTE cells were already counted in the BIFF cell and dense budgets (§12.4). XLS HLINK sets `.l` only on cells that already exist: a hyperlink over 65,536 rows of column IV took 18 ms.
+
+### 13.6 Scoped nested-parser inventory (reachable with `importWorkbook()`'s read options)
+Options: `type:'array', dense:true, cellFormula:true, cellHTML/cellText/cellDates/cellStyles/cellNF/sheetStubs/bookVBA/WTF:false`. Only XLSX (OOXML ZIP) and XLS (CFB/BIFF8) reach SheetJS. XLSB, ODS, XML-2003, SYLK and Numbers are not classified as supported, and `.bin` worksheet parts are rejected by the package boundary (§12.1).
+
+**Assessment key:**
+- **Sufficient** — guarded before SheetJS and reproduced/regression-tested.
+- **Bounded** — the cost is limited by an existing size limit, and is measured or reasoned rather than separately guarded.
+- **Unverified** — not individually stress-tested.
+
+**XLSX (OOXML)**
+
+| Parser / part | Input-controlled loops / allocations | Existing protection | Assessment | Remaining issue / evidence |
+|---|---|---|---|---|
+| ZIP container (zip.js) | entries, inflated sizes, headers | 25 MB file, 10,000 entries, CRC, overlap and descriptor checks, chunk-level cancellation | Sufficient | none (§9–§10) |
+| Content types, root/workbook rels, workbook | Overrides, relationships, sheet list | strict XML scan of every non-opaque part (8 MiB / 32 MiB), content-type and relationship boundary, 50 sheets | Sufficient | none (§11–§12.1) |
+| Worksheet `sheetData` cells | cell objects, dense rows × columns | 100,000 cell elements, row ≤ 100,000, 1,000,000 dense slots; Stage B 2,000,000 non-empty cells | Sufficient | CI XLSX +70 MiB at the ceiling |
+| Hyperlinks | one cell per covered cell; row width | 100,000 covered cells; **footprint now in the dense budget** | Sufficient | §12.3, §13.5 |
+| Merge cells | one range per merge | 100,000 ranges, grid-checked | Sufficient | §12.3 |
+| Shared formulas | master text copied into each dependent | **4,000,000 formula characters (Stage A estimate + Stage B exact)** | Sufficient | §13.3 |
+| Array formulas | ranges × cells scan | **25,000,000 per worksheet** | Sufficient | §13.4 |
+| Ordinary formula text | model parse ~85–135 B/char | **4,000,000 characters** | Sufficient | §13.3 |
+| Comments, threaded comments | one cell per address (unbounded `decode_cell`) | **row/column caps + dense footprint per relationship** | Sufficient | §13.5 |
+| VML legacy drawing | one cell per Note anchor | **row/column caps + dense footprint per relationship** | Sufficient | §13.5 |
+| Shared strings | one string (+ rich runs) per `si` | 8 MiB part, 600,000 elements per part (1,000,000 in total) | Bounded | not separately stress-measured |
+| Styles (number formats, XFs) | arrays per entry | 8 MiB part, element limits | Bounded | not separately stress-measured |
+| Core/app/custom properties | one property per element | XML scan, content-type boundary | Sufficient | §12.1 (`.dat` reproduction) |
+| Drawings, charts (raw-text Id regexes) | relationship lookups | referenced Ids must target scanned parts | Sufficient | §12.1 |
+| Defined names, external links, people, metadata | arrays per element | 8 MiB part, element limits | Bounded | not separately stress-measured |
+
+**XLS (CFB / BIFF8)**
+
+| Parser / record | Input-controlled loops / allocations | Existing protection | Assessment | Remaining issue / evidence |
+|---|---|---|---|---|
+| CFB container | sectors, FAT/mini-FAT chains, directory | full structure checks (§9, §11) | Sufficient | none |
+| Summary property sets | NumProps, dictionaries, vectors, strings | `propertySets.ts` (§12.2) | Sufficient | none |
+| Substream framing (BOF/EOF, BoundSheet) | records, substreams | 350,000 records, 50 sheets | Sufficient | CI flood +139 MiB |
+| Cell records (incl. BIFF2–4 ids) | cells, dense slots | 262,144 cells, 335,536 slots | Sufficient | CI +295 MiB |
+| MULRK / MULBLANK + CONTINUE | count from merged length | **CONTINUE after length-checked records rejected** | Sufficient | §13.2 |
+| Generic CONTINUE runs (drawing, TxO, SST, …) | merged payload per record | **1 MiB per run in a sheet, 8 MiB in the globals** | Sufficient | §13.2 |
+| SST | strings | 100,000 shared strings | Sufficient | §11 |
+| MERGEDCELLS, PALETTE/CLRTCLIENT, HLINK/HLinkTooltip | count- and range-driven loops | exact lengths, grid checks, 100,000 budgets | Sufficient | §12.4 |
+| ARRAY × FORMULA | per-formula scan of arrays | 25,000,000 per substream | Sufficient | §12.4 |
+| SHRFMLA / PtgExp, FORMULA tokens | text rendered per cell | **8,000,000 token bytes; Stage B 4,000,000 characters** | Sufficient | §13.3 |
+| PtgName / NAME | name lookups per token | record/file size | Bounded | measured 1.58 MB → +114 MiB |
+| PtgArray | constant arrays | SheetJS throws on over-read ("Bad SerAr") | Bounded | fails fast |
+| NOTE / OBJ / TxO | one cell per NOTE; sub-records; text | NOTE in cell/dense budgets; CONTINUE caps | Sufficient | §12.4, §13.1 |
+| EXTERNSHEET, XFExt, CompObj, FEAT | count-driven or unparsed | SheetJS length checks / throws; FEAT not parsed | Bounded | §12.4 |
+| Drawing groups (MsoDrawing*) | merged payload | CONTINUE run caps | Sufficient | corpus max 2.4 MB in globals |
+
+**Not exhaustive.** This covers the record types and parts reachable with the options above that allocate or loop in proportion to input. It was built by reading SheetJS 0.20.3's XLSX read path and XLS record table, and by searching for every cell-creating site. Less common record parsers that were not individually listed, and the "Bounded" rows, have not been stress-tested.
+
+### 13.7 Source CSV comparison path (measured)
+Path: `decodeCsvBytes() → parseCsv() → compareSource()`, measured stage by stage in Node v22.23.5 with `VmHWM` reset before each stage. The input buffer (≤ 50 MB) is held in addition and is not counted below. Values are MiB over the RSS before the stage; "retained" is what the stage leaves allocated.
+
+| Workload | decode peak | parse peak / retained / time | compare peak / retained / time | combined |
+|---|---|---|---|---|
+| short fields, 45.6 MB, 250,000 rows, 2,000,000 cells, key-based | +44 | +39 / +36 / 855 ms | +49 / +8 / 645 ms | +88 |
+| same, count-based (no key) | +44 | +27 | +24 | +76 |
+| 2,000,000 one-character cells, 5.4 MB, key-based | +5 | +41 | +51 | +50 |
+| large fields (200 KB each), 52 MB | +50 | +0 | +5 | +56 |
+| quoted fields with escapes, 52 MB | +50 | +40 | +32 | +96 |
+
+`compareSource()` memory is reported separately from parse memory as required. Its peak is at most +51 MiB, and the key-based run retains only +8 MiB. Worst estimate for the whole path including the transferred buffer: about 190 MB. The limits are unchanged (50 MB, 250,000 rows, 256 columns per row, 2,000,000 cells, 1 MiB per field) and no code was changed: no material problem was found. **Not measured:** the workbook model held alongside the comparison, and browser heap behaviour on this path.
+
+### 13.8 Browser memory — method (Chromium only)
+`tests/e2e/browser-memory.spec.ts` runs inside the existing Playwright CI job on the GitHub-hosted Linux runner. Method:
+- It bundles `tests/e2e/memory/probeWorker.ts` with Vite. The bundle is the production `importWorkbook()` gate plus SheetJS 0.20.3, as in the app worker.
+- For each fixture, in three fresh browser contexts on the production preview: wait for the app's worker to be Ready, load the fixture bytes and start the probe worker; then read the new renderer process's `VmRSS` (baseline), reset its `VmHWM`, transfer the bytes for import, and read `VmHWM` (peak) and `VmRSS` (retained) from `/proc`.
+- Fixtures are the same generated ceilings the Node probes use: XLSX 99,960 cells / 983,100 dense slots; XLS 262,144 cells; XLS 99,841 cells / 335,360 slots.
+
+It records **operating-system process memory of the Chromium renderer that hosts the page and its dedicated worker**. That is not a JavaScript-heap figure and not directly comparable with Node RSS. It is evidence only, with no pass/fail threshold. Firefox and WebKit are **not** measured. Results are in §13.9.
+
+### 13.9 Exact implementation-head CI evidence
+_Recorded after the CI run on the implementation head; see the follow-up commit._
+
+### 13.10 Status after this pass
+- **Implemented and tested locally:** §13.2–§13.5 guards. Unit suite 32 files, 651 passed, 1 skipped. Typecheck, production build and the network/CSP guard pass.
+- **Compatibility:** the 771-file Apache POI corpus (used locally, not committed) gives **326/418 XLS and 297/353 XLSX accepted, unchanged, with no newly rejected file**. Accepted XLSX files include 25 with comments, 3 with threaded comments, 28 with VML, 13 with hyperlinks and 5 with array formulas. The built-in RR (XLSX) and PHE (XLS) replicas import with exactly one SheetJS call.
+- **Reviewed by the implementing agent only.** This is not an independent security review or acceptance.
+- **Still unverified:**
+  - independent re-review of §12 and §13;
+  - browser memory on Firefox and WebKit;
+  - any browser or OS other than the Linux CI runner;
+  - mobile devices;
+  - the "Bounded" inventory rows under stress;
+  - SheetJS record parsers outside the inventory.
+- **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
