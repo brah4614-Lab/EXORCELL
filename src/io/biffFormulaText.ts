@@ -60,20 +60,42 @@ const ERROR_LENGTHS: readonly number[] = (() => {
 /** Conservative formula-text length for one SheetJS 0.20.3 token. */
 function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, biff8: boolean): number {
   const id = byte(p, at);
-  if (id === 0x18 && byte(p, at + 1) === 0x19) return 30; // Table<10 digits>[#<RT>]
-  if (id === 0x19) return byte(p, at + 1) === 0x10 ? 5 : 0; // PtgAttrSum; spacing is handled in walkRgce.
+  if (id === 0x18 && byte(p, at + 1) === 0x19) return 30; // PtgList -> Table<10 digits>[#<RT>]
+  if (id === 0x19) return byte(p, at + 1) === 0x10 ? 5 : 0; // PtgAttrSum; spacing handled in walkRgce.
+
+  // Classed tokens >= 0x20 cannot be treated as their low five-bit opcode without
+  // first excluding PtgName (0x23), PtgNameX (0x39), and 3-D tokens already charged
+  // by BiffFormulaText's XTI resolver.
+  if (id >= 0x20) {
+    switch (id) {
+      case 0x20: return 0; // PtgArray is charged with the RgbExtra values.
+      case 0x21: return fixedFunctionFormulaChars(u16(p, at + 1));
+      case 0x22: {
+        const args = byte(p, at + 1) & 0x7f;
+        const flags = byte(p, at + 3);
+        const functionId = u16(p, at + 2) & 0x7fff;
+        return variableFunctionFormulaChars(functionId, (flags & 0x80) !== 0, args);
+      }
+      case 0x2a: case 0x3c: return 5; // PtgRefErr / PtgRefErr3d
+      case 0x2b: case 0x3d: return 5; // PtgAreaErr / PtgAreaErr3d
+    }
+    if (base === 0x04 || base === 0x0c) return MAX_CELL_TEXT; // PtgRef / PtgRefN
+    if (base === 0x05 || base === 0x0d) return MAX_RANGE_TEXT; // PtgArea / PtgAreaN
+    return 0; // Name, NameX, Ref3d and Area3d are accounted for separately.
+  }
+
   switch (base) {
     case 0x03: case 0x04: case 0x05: case 0x06: case 0x07: case 0x08: case 0x09: case 0x0b: case 0x0d:
     case 0x0f: case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: return 1;
     case 0x0a: case 0x0c: case 0x0e: return 2;
     case 0x15: return 2; // parentheses
-    case 0x17: { // PtgStr: quoted text, doubling embedded quotes
+    case 0x17: {
       const count = byte(p, at + 1);
       if (!Number.isFinite(count)) return 512;
       const wide = biff8 && byte(p, at + 2) !== 0;
-      const start = biff8 ? at + 3 : at + 2;
+      const textStart = biff8 ? at + 3 : at + 2;
       let quotes = 0;
-      for (let i = 0; i < count; i++) if ((wide ? u16(p, start + 2 * i) : byte(p, start + i)) === 0x22) quotes++;
+      for (let i = 0; i < count; i++) if ((wide ? u16(p, textStart + 2 * i) : byte(p, textStart + i)) === 0x22) quotes++;
       return 2 + count + quotes;
     }
     case 0x1c: return ERROR_LENGTHS[byte(p, at + 1)] ?? 9;
@@ -83,17 +105,6 @@ function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, 
       if (at + 9 > p.length) return MAX_NUMBER_TEXT;
       return String(new DataView(p.buffer, p.byteOffset + at + 1, 8).getFloat64(0, true)).length;
     }
-    case 0x20: return 0; // PtgArray text is charged with its RgbExtra values, separators and braces.
-    case 0x21: return fixedFunctionFormulaChars(u16(p, at + 1));
-    case 0x22: {
-      const args = byte(p, at + 1) & 0x7f;
-      const flags = byte(p, at + 3);
-      const id = u16(p, at + 3) & 0x7fff;
-      return variableFunctionFormulaChars(id, (flags & 0x80) !== 0, args);
-    }
-    case 0x24: case 0x2c: return MAX_CELL_TEXT; // PtgRef / PtgRefN
-    case 0x25: case 0x2d: return MAX_RANGE_TEXT; // PtgArea / PtgAreaN
-    case 0x2a: case 0x2b: case 0x3c: case 0x3d: return 5; // RefErr / AreaErr, including 3-D variants
     default: return 0;
   }
 }
