@@ -143,11 +143,11 @@ describe('formula token volume (SheetJS stringifies a shared formula for every d
   });
   it('charges ordinary tokens and shared-formula expansion to one independent byte ceiling', async () => {
     const body = silent(16_000); // 64,000 token bytes per FORMULA record; zero rendered formula text.
-    const ordinary = many(15, (i) => rec(0x0006, [
+    const ordinary = many(8, (i) => rec(0x0006, [
       ...le16(2_000 + i), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(body.length), ...body,
-    ])); // 960,000 ordinary formula-token bytes; each record fits the BIFF record limit.
+    ])); // 512,000 ordinary formula-token bytes; each record fits the BIFF record limit.
     const master = silent(1_000); // 4,000 token bytes, expanded for each PtgExp cell.
-    const shared = [...ptgExp(0, 0), ...shrfmla(master), ...many(1_800, (i) => ptgExp(1 + i, 0))];
+    const shared = [...ptgExp(0, 0), ...shrfmla(master), ...many(1_880, (i) => ptgExp(1 + i, 0))];
     await rejected(xls([...ordinary, ...shared]), limit('biff-formula-bytes'));
     expect(await run(xls(ordinary))).toEqual({ err: null, calls: 1 }); // ordinary portion alone is below 8 MB.
   }, 60_000);
