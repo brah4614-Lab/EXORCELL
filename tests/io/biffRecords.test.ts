@@ -138,16 +138,16 @@ describe('formula token volume (SheetJS stringifies a shared formula for every d
   const silent = (count: number) => many(count, () => [0x19, 0x40, 0, 0]); // PtgAttrSpace, cch=0: four bytes, no formula text
   it('rejects shared-formula expansion beyond the 8 MB byte budget without charging hidden tokens as text', async () => {
     const master = silent(1_000); // 4,000 token bytes, zero rendered characters
-    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_997, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
-    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_998, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_996, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
+    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(1_997, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
   });
   it('charges ordinary tokens and shared-formula expansion to one independent byte ceiling', async () => {
-    const body = silent(16_000); // 64,000 token bytes per FORMULA record; zero rendered formula text.
-    const ordinary = many(8, (i) => rec(0x0006, [
+    const body = silent(2_000); // 8,000 token bytes per FORMULA record, below the BIFF8 record payload limit.
+    const ordinary = many(64, (i) => rec(0x0006, [
       ...le16(2_000 + i), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(body.length), ...body,
-    ])); // 512,000 ordinary formula-token bytes; each record fits the BIFF record limit.
+    ])); // 512,000 ordinary formula-token bytes; 64 individually valid BIFF records.
     const master = silent(1_000); // 4,000 token bytes, expanded for each PtgExp cell.
-    const shared = [...ptgExp(0, 0), ...shrfmla(master), ...many(1_880, (i) => ptgExp(1 + i, 0))];
+    const shared = [...ptgExp(0, 0), ...shrfmla(master), ...many(1_875, (i) => ptgExp(1 + i, 0))];
     await rejected(xls([...ordinary, ...shared]), limit('biff-formula-bytes'));
     expect(await run(xls(ordinary))).toEqual({ err: null, calls: 1 }); // ordinary portion alone is below 8 MB.
   }, 60_000);
