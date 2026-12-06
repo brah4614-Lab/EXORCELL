@@ -148,6 +148,27 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('Record-flood XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, unknownRecords: count, framingRecords: 6, totalRecords: BIFF_MAX_RECORDS }));
+} else if (process.argv[2] === 'gen-array-constants') {
+  // 1,024 FORMULA records x (1 row x 256 columns) = exactly 262,144 PtgExtraArray elements,
+  // the configured pre-SheetJS aggregate ceiling. Each SerNil occupies the BIFF-defined 9 bytes.
+  const le16 = (v: number) => [v & 255, (v >>> 8) & 255];
+  const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, (body.length >>> 8) & 255, ...body];
+  const ptg = [0x20, ...new Array(7).fill(0)];
+  const nil = [0x00, ...new Array(8).fill(0)];
+  const records: number[] = [];
+  for (let row = 0; row < 1_024; row++) {
+    const extra = [255, 0, 0, ...Array.from({ length: 256 }, () => nil).flat()];
+    const body = [
+      ...le16(row), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...new Array(4).fill(0),
+      ...le16(ptg.length), ...ptg, ...extra,
+    ];
+    records.push(...rec(0x0006, body));
+  }
+  const workbookBytes = biffWorkbook(0x0600, [{ name: 'Arrays', records }]).data;
+  const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookBytes }] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('PtgExtraArray XLS fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, formulas: 1_024, rowsPerArray: 1, columnsPerArray: 256, arrayConstantElements: 262_144 }));
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
@@ -166,5 +187,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | run <file>');
 }

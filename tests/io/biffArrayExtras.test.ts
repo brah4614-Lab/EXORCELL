@@ -1,0 +1,109 @@
+import { describe, it, expect } from 'vitest';
+import { importWorkbook, type SheetJsLike, type SheetJsWorkbook } from '../../src/io/importWorkbook.ts';
+import { BIFF_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded } from '../../src/io/limits.ts';
+import { biffWorkbook, buildCfbEx } from './cfbBuilder.ts';
+
+const le16 = (v: number) => [v & 255, (v >>> 8) & 255];
+const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, (body.length >>> 8) & 255, ...body];
+const ptgArray = [0x20, ...new Array(7).fill(0)];
+const ptgMemArea = [0x26, ...new Array(6).fill(0)];
+const serNil = [0x00, ...new Array(8).fill(0)];
+
+function formula(row: number, token: number[], extra: number[] = []): number[] {
+  return rec(0x0006, [
+    ...le16(row), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...new Array(4).fill(0),
+    ...le16(token.length), ...token, ...extra,
+  ]);
+}
+function xls(records: number[][]): Uint8Array {
+  const data = biffWorkbook(0x0600, [{ name: 'Sheet1', records: records.flat() }]).data;
+  return buildCfbEx({ streams: [{ name: 'Workbook', data }] }).bytes;
+}
+function spy(): SheetJsLike & { calls: number } {
+  const s = {
+    calls: 0,
+    read: (): SheetJsWorkbook => {
+      s.calls++;
+      return { SheetNames: ['Sheet1'], Sheets: { Sheet1: { '!data': [[{ t: 'n', v: 1 }]] } } };
+    },
+  };
+  return s;
+}
+async function run(bytes: Uint8Array, xl: SheetJsLike & { calls: number } = spy()): Promise<{ err: unknown; calls: number }> {
+  const err = await importWorkbook('ptg-extra.xls', bytes, xl, { trustedInAppReplica: true }).then(() => null, (e: unknown) => e);
+  return { err, calls: xl.calls };
+}
+async function limited(bytes: Uint8Array, limit: string, value: number, max: number): Promise<void> {
+  const { err, calls } = await run(bytes);
+  expect(err).toBeInstanceOf(LimitExceeded);
+  expect(err).toMatchObject({ stage: 'A', limit, value, max });
+  expect(calls).toBe(0);
+}
+
+const arrayExtra = (rows: number, columns: number, value: number[] = serNil): number[] => [
+  columns - 1, ...le16(rows - 1), ...Array.from({ length: rows * columns }, () => value).flat(),
+];
+
+describe('BIFF8 formula extra data is bounded before SheetJS', () => {
+  it('rejects PtgExtraArray maximum dimensions before traversing or materializing any values', async () => {
+    await limited(xls([formula(0, ptgArray, [0xff, 0xff, 0xff])]),
+      'biff-array-constant-elements', 65_536 * 256, BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements);
+  });
+
+  it('enforces the aggregate PtgExtraArray element ceiling across formula records', async () => {
+    const atCeiling = Array.from({ length: 1_024 }, (_, row) => formula(row, ptgArray, arrayExtra(1, 256)));
+    expect(await run(xls(atCeiling))).toEqual({ err: null, calls: 1 });
+    const over = [...atCeiling, formula(1_024, ptgArray, arrayExtra(1, 256))];
+    await limited(xls(over), 'biff-array-constant-elements', 1_025 * 256, BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements);
+  }, 60_000);
+
+  it('accepts the scalar and XLUnicodeString SerAr forms handled by pinned SheetJS 0.20.3', async () => {
+    const entries = [
+      serNil,
+      [0x01, ...new Array(8).fill(0)], // number
+      [0x04, 1, ...new Array(7).fill(0)], // boolean
+      [0x10, ...new Array(8).fill(0)], // error
+      [0x25, ...new Array(8).fill(0)], // SheetJS error alias
+      [0x02, 0, 0, 0], // empty string: SheetJS consumes one flag byte
+      [0x02, 2, 0, 0, 65, 66], // two-byte SBCS string
+      [0x02, 2, 0, 1, 65, 0, 66, 0], // two-character DBCS string
+    ];
+    for (const [i, entry] of entries.entries()) {
+      expect(await run(xls([formula(i, ptgArray, arrayExtra(1, 1, entry))]))).toMatchObject({ err: null, calls: 1 });
+    }
+  });
+
+  it('rejects truncated array headers, string payloads and unsupported SerAr types before SheetJS', async () => {
+    for (const extra of [[0, 0], [0, 0, 0, 0x02, 2, 0, 1, 65], [0, 0, 0, 0xff]]) {
+      const { err, calls } = await run(xls([formula(0, ptgArray, extra)]));
+      expect(err).toBeInstanceOf(InvalidArchive);
+      expect(calls).toBe(0);
+    }
+  });
+
+  it('bounds PtgExtraMem range objects and verifies their complete eight-byte payloads', async () => {
+    const refs = (count: number) => [...le16(count), ...new Array(count * 8).fill(0)];
+    const atCeiling = Array.from({ length: 100 }, (_, row) => formula(row, ptgMemArea, refs(1_000)));
+    expect(await run(xls(atCeiling))).toEqual({ err: null, calls: 1 });
+    const over = [...atCeiling, formula(100, ptgMemArea, refs(1_000))];
+    await limited(xls(over), 'biff-extra-memory-ranges', 101_000, BIFF_PREFLIGHT_LIMITS.maxExtraMemoryRanges);
+    const truncated = await run(xls([formula(0, ptgMemArea, [...le16(2), ...new Array(8).fill(0)])]));
+    expect(truncated.err).toBeInstanceOf(InvalidArchive);
+    expect(truncated.calls).toBe(0);
+  }, 60_000);
+});
+
+let XLSX: SheetJsLike | null = null;
+try { XLSX = (await import('xlsx')) as never; } catch { XLSX = null; }
+
+describe.skipIf(XLSX === null)('PtgExtraArray with the real SheetJS 0.20.3', () => {
+  it('passes a bounded array-constant formula through the actual parser', async () => {
+    const counted: SheetJsLike & { calls: number } = {
+      calls: 0,
+      read: (bytes, options) => { counted.calls++; return XLSX!.read(bytes, options); },
+    };
+    const { err, calls } = await run(xls([formula(0, ptgArray, arrayExtra(1, 1, [0x01, ...new Array(8).fill(0)]))]), counted);
+    expect(err).toBeNull();
+    expect(calls).toBe(1);
+  });
+});

@@ -51,6 +51,10 @@ export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
   maxMergeRanges: 100_000,
   /** ARRAY records x FORMULA records in one substream (SheetJS scans every array per formula cell). */
   maxArrayFormulaScan: 25_000_000,
+  /** PtgExtraArray scalar values materialized across BIFF8 formula records. */
+  maxArrayConstantElements: 262_144,
+  /** PtgExtraMem Ref8U range objects materialized across BIFF8 formula records. */
+  maxExtraMemoryRanges: 100_000,
   /** FORMULA/ARRAY/SHRFMLA token bytes SheetJS stringifies, with each shared formula counted once per dependent cell. */
   maxFormulaBytes: 8_000_000,
   /**
@@ -73,6 +77,7 @@ export type LimitName =
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
   | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
+  | 'biff-array-constant-elements' | 'biff-extra-memory-ranges'
   | 'formula-characters' | 'biff-continue-run' | 'worksheet-array-formula-scan';
 
 const LABELS: Record<LimitName, string> = {
@@ -96,6 +101,8 @@ const LABELS: Record<LimitName, string> = {
   'biff-hyperlink-cells': `cells covered by BIFF hyperlinks (${n(BIFF_PREFLIGHT_LIMITS.maxHyperlinkCells)})`,
   'biff-merge-ranges': `BIFF merged-cell ranges (${n(BIFF_PREFLIGHT_LIMITS.maxMergeRanges)})`,
   'biff-array-formula-scan': `BIFF array-formula x formula-cell work (${n(BIFF_PREFLIGHT_LIMITS.maxArrayFormulaScan)})`,
+  'biff-array-constant-elements': `BIFF array-constant elements materialized by PtgExtraArray (${n(BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements)})`,
+  'biff-extra-memory-ranges': `BIFF PtgExtraMem ranges materialized (${n(BIFF_PREFLIGHT_LIMITS.maxExtraMemoryRanges)})`,
   'biff-formula-bytes': `BIFF formula token bytes including shared-formula expansion (${n(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes)})`,
   'formula-characters': `formula text (${n(FILE_LIMITS.maxFormulaCharacters)} characters)`,
   'biff-continue-run': `BIFF CONTINUE run (${mib(BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet)} in a sheet, ${mib(BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesGlobals)} in the workbook globals)`,

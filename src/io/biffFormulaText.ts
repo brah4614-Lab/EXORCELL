@@ -56,6 +56,10 @@ export interface Rgce {
   readonly namex: readonly number[];      // PtgNameX (ixti, name index) pairs, flattened
   readonly refs3d: readonly number[];     // PtgRef3d / PtgArea3d (ixti, reference characters) pairs, flattened
   readonly exp: readonly [number, number] | null; // first-token PtgExp (row, column)
+  /** Extra-data structures parsed by SheetJS's parse_RgbExtra, in token order. */
+  readonly extras: readonly ('array' | 'mem-area')[];
+  /** Offset where parse_RgbExtra starts after the Rgce parser finishes. */
+  readonly extraStart: number;
 }
 
 interface NameEntry { readonly length: number | undefined; readonly xlfn: boolean }
@@ -261,6 +265,7 @@ function tokenSize(p: Uint8Array, at: number, biff8: boolean): number | null {
 export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boolean, cellFormula: boolean, record: string): Rgce {
   const end = start + cce;
   const names: number[] = []; const namex: number[] = []; const refs3d: number[] = [];
+  const extras: Array<'array' | 'mem-area'> = [];
   let exp: [number, number] | null = null;
   let pos = start; let index = 0;
   while (pos !== end) {
@@ -268,7 +273,11 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
     const size = tokenSize(p, pos, biff8);
     if (size === null) break;
     const base = p[pos] === 0x18 || p[pos] === 0x19 ? undefined : baseToken(p[pos]);
-    if (base === 0x01) {
+    if (base === 0x20) {
+      extras.push('array');
+    } else if (base === 0x26) {
+      extras.push('mem-area');
+    } else if (base === 0x01) {
       if (!cellFormula || index > 0) fail(`${record}: shared or array formula reference (PtgExp) outside the first token of a cell formula`);
       exp = [u16(p, pos + 1), u16(p, pos + 3)];
     } else if (base === 0x23) {
@@ -285,7 +294,7 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
     pos += size;
     index++;
   }
-  return { bytes: Math.max(0, cce), names, namex, refs3d, exp };
+  return { bytes: Math.max(0, cce), names, namex, refs3d, exp, extras, extraStart: Math.max(pos, end) };
 }
 
 const RID = {
@@ -312,6 +321,8 @@ export class BiffFormulaText {
   private readonly xti3d: Array<Xti | SheetText> = [];              // supbooks.XTI (BIFF8 triples, BIFF5 strings)
   private lastSupBookKind = -1;
   private readonly shared = new Map<string, Rgce>(); // sharedf (workbook-wide)
+  private arrayConstantElements = 0;
+  private extraMemoryRanges = 0;
   private arrays: ArrayFormula[] = [];               // arrayf (per top-level substream)
   private lastFormula: { r: number; c: number; rgce: Rgce } | null = null;
 
@@ -351,6 +362,7 @@ export class BiffFormulaText {
   private formula(p: Uint8Array): void {
     const r = u16(p, 0); const c = u16(p, 2);
     const rgce = walkRgce(p, 22, u16(p, 20), this.biff8, true, 'FORMULA');
+    this.formulaExtras(p, rgce, 'FORMULA');
     // FormulaValue with fExprO 0xFFFF and type 0: a string result, stringified at its STRING record.
     if (u16(p, 12) === 0xffff && byte(p, 6) === 0) { this.lastFormula = { r, c, rgce }; return; }
     let stringified = true;
@@ -368,6 +380,7 @@ export class BiffFormulaText {
 
   private sharedFormula(p: Uint8Array): void {
     const rgce = walkRgce(p, 10, u16(p, 8), this.biff8, false, 'SHRFMLA');
+    this.formulaExtras(p, rgce, 'SHRFMLA');
     if (this.lastFormula === null) return;
     this.shared.set(key(this.lastFormula.r, this.lastFormula.c), rgce);
     this.stringify(rgce); // the master cell's text
@@ -375,6 +388,7 @@ export class BiffFormulaText {
 
   private array(p: Uint8Array): void {
     const rgce = walkRgce(p, 14, u16(p, 12), this.biff8, false, 'ARRAY');
+    this.formulaExtras(p, rgce, 'ARRAY');
     this.arrays.push({ r1: u16(p, 0), r2: u16(p, 2), c1: byte(p, 4), c2: byte(p, 5), rgce });
     if (this.lastFormula !== null) this.stringify(rgce); // the top-left cell's text
   }
@@ -399,7 +413,11 @@ export class BiffFormulaText {
       rgceStart = 14 + (cch > 0 ? cch : 0);
       entry = { length: flags & 0x20 ? LONGEST_BUILT_IN : cch, xlfn: false };
     }
-    if (cce > 0 && p.length > rgceStart) this.stringify(walkRgce(p, rgceStart, cce, this.biff8, false, 'NAME')); // its Ref
+    if (cce > 0 && p.length > rgceStart) {
+      const rgce = walkRgce(p, rgceStart, cce, this.biff8, false, 'NAME');
+      this.formulaExtras(p, rgce, 'NAME');
+      this.stringify(rgce); // its Ref
+    }
     this.names.push(entry);
     if (this.groups.length === 0) this.groups.push({ kind: null, entries: [] });
     this.groups[this.groups.length - 1].entries.push(entry);
@@ -425,6 +443,76 @@ export class BiffFormulaText {
     if (!this.biff8) this.xti3d.push(biff5ExternSheet(p));
     else if (p.length === byte(p, 0) + (byte(p, 1) === 0x03 ? 1 : 0) + 1) this.xti3d.push('string');
     else for (let i = 0; 2 + 6 * i + 6 <= p.length; i++) this.xti3d.push([u16(p, 2 + 6 * i), i16(p, 4 + 6 * i), i16(p, 6 + 6 * i)]);
+  }
+
+  // ---- RgbExtra (PtgExtraArray / PtgExtraMem) -------------------------------------------------
+
+  /**
+   * SheetJS 0.20.3 parse_RgbExtra walks PtgArray and PtgMemArea tokens and materializes data from
+   * the tail of the same formula record. The dimensions / range count are file-controlled, so
+   * Stage A validates both the work budget and the exact bytes the pinned parser will consume.
+   */
+  private formulaExtras(p: Uint8Array, rgce: Rgce, record: string): void {
+    if (!this.biff8 || rgce.extras.length === 0 || rgce.extraStart >= p.length) return;
+    let at = rgce.extraStart;
+    for (const extra of rgce.extras) {
+      if (extra === 'array') {
+        if (at + 3 > p.length) fail(`${record}: truncated PtgExtraArray dimensions`);
+        const columns = byte(p, at) + 1;
+        const rows = u16(p, at + 1) + 1;
+        at += 3;
+        const elements = rows * columns;
+        this.arrayConstantElements += elements;
+        if (this.arrayConstantElements > BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements) {
+          throw new LimitExceeded('A', 'biff-array-constant-elements', this.arrayConstantElements, BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements);
+        }
+        for (let i = 0; i < elements; i++) at = this.skipSerAr(p, at, record);
+      } else {
+        if (at + 2 > p.length) fail(`${record}: truncated PtgExtraMem count`);
+        const count = u16(p, at);
+        at += 2;
+        this.extraMemoryRanges += count;
+        if (this.extraMemoryRanges > BIFF_PREFLIGHT_LIMITS.maxExtraMemoryRanges) {
+          throw new LimitExceeded('A', 'biff-extra-memory-ranges', this.extraMemoryRanges, BIFF_PREFLIGHT_LIMITS.maxExtraMemoryRanges);
+        }
+        const bytes = count * 8; // parse_Ref8U consumes eight bytes and allocates one range object per entry
+        if (at + bytes > p.length) fail(`${record}: truncated PtgExtraMem ranges`);
+        at += bytes;
+      }
+    }
+  }
+
+  /** Advance over one BIFF8 SerAr value using SheetJS 0.20.3's parse_SerAr / XLUnicodeString rules. */
+  private skipSerAr(p: Uint8Array, at: number, record: string): number {
+    if (at >= p.length) fail(`${record}: truncated PtgExtraArray value`);
+    const type = byte(p, at++);
+    switch (type) {
+      case 0x00: // SerNil
+      case 0x01: // SerNum (Xnum)
+      case 0x04: // SerBool (one value byte + seven reserved bytes)
+      case 0x10: // SerErr
+      case 0x25: // SheetJS alias for SerErr
+        at += 8;
+        break;
+      case 0x02: { // SerStr (XLUnicodeString)
+        if (at + 2 > p.length) fail(`${record}: truncated PtgExtraArray string length`);
+        const characters = u16(p, at);
+        at += 2;
+        if (characters === 0) {
+          // SheetJS increments one byte even for an empty XLUnicodeString.
+          at += 1;
+        } else {
+          if (at >= p.length) fail(`${record}: truncated PtgExtraArray string flags`);
+          const wide = byte(p, at++) !== 0;
+          at += characters * (wide ? 2 : 1);
+        }
+        break;
+      }
+      default:
+        fail(`${record}: invalid SerAr type 0x${type.toString(16)}`);
+    }
+    if (at > p.length) fail(`${record}: truncated PtgExtraArray value`);
+    return at;
   }
 
   // ---- stringify_formula() -------------------------------------------------------------------
