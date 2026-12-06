@@ -74,7 +74,7 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
   });
 
   it('rejects truncated array headers, string payloads and unsupported SerAr types before SheetJS', async () => {
-    for (const extra of [[0, 0], [0, 0, 0, 0x02, 2, 0, 1, 65], [0, 0, 0, 0xff]]) {
+    for (const extra of [[], [0, 0], [0, 0, 0, 0x02, 2, 0, 1, 65], [0, 0, 0, 0xff]]) {
       const { err, calls } = await run(xls([formula(0, ptgArray, extra)]));
       expect(err).toBeInstanceOf(InvalidArchive);
       expect(calls).toBe(0);
@@ -83,16 +83,16 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
 
   it('rejects PtgArray string expansion before SheetJS, independent of the element-count budget', async () => {
     const count = 15_446; // 15,446 x (braces + quoted 255-character string) = 4,000,514 characters.
-    const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
+    const value = [0x02, 255, 0, 0, 0x22, ...new Array(254).fill(0x78)];
     const records = Array.from({ length: count }, (_, row) => formula(row, ptgArray, arrayExtra(1, 1, value)));
-    await limited(xls(records), 'formula-characters', 4_000_514, 4_000_000);
+    await limited(xls(records), 'formula-characters', 4_015_960, 4_000_000);
   }, 60_000);
 
   it('bounds PtgStr literals and concatenation output before SheetJS', async () => {
-    const literal = [0x17, 255, 0, ...new Array(255).fill(0x78)];
+    const literal = [0x17, 255, 0, 0x22, ...new Array(254).fill(0x78)];
     const expression = [...literal, ...Array.from({ length: 14 }, () => [...literal, 0x08]).flat()];
     const records = Array.from({ length: 1_034 }, (_, row) => formula(row, expression));
-    await limited(xls(records), 'formula-characters', 4_000_546, 4_000_000);
+    await limited(xls(records), 'formula-characters', 4_016_056, 4_000_000);
   }, 60_000);
 
   it('counts fixed and variable function names and argument separators before SheetJS', async () => {
@@ -118,6 +118,9 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     expect(await run(xls(atCeiling))).toEqual({ err: null, calls: 1 });
     const over = [...atCeiling, formula(100, ptgMemArea, refs(1_000))];
     await limited(xls(over), 'biff-extra-memory-ranges', 101_000, BIFF_PREFLIGHT_LIMITS.maxExtraMemoryRanges);
+    const missing = await run(xls([formula(0, ptgMemArea)]));
+    expect(missing.err).toBeInstanceOf(InvalidArchive);
+    expect(missing.calls).toBe(0);
     const truncated = await run(xls([formula(0, ptgMemArea, [...le16(2), ...new Array(8).fill(0)])]));
     expect(truncated.err).toBeInstanceOf(InvalidArchive);
     expect(truncated.calls).toBe(0);

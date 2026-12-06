@@ -1,5 +1,5 @@
-// Formula text that SheetJS 0.20.3 builds from defined-name and external-name tokens in legacy
-// XLS (BIFF8 / BIFF5), modeled before SheetJS runs.
+// Formula text that SheetJS 0.20.3 builds while parsing legacy XLS (BIFF8 / BIFF5),
+// modeled before SheetJS runs. This includes ordinary tokens, names, 3-D references and array data.
 //
 // stringify_formula() turns a 5-byte PtgName (15 in BIFF5) into the defined name's full text
 // (supbooks.names[idx - 1].Name, up to 255 characters) and a 7-byte PtgNameX into an external
@@ -376,7 +376,7 @@ export const FORMULA_TEXT_UNCONTINUED = new Set<number>([...RID.LBL, ...RID.EXTE
 
 export class BiffFormulaText {
   private readonly biff8: boolean;
-  /** Name characters SheetJS will emit (charged against FILE_LIMITS.maxFormulaCharacters). */
+  /** Rendered formula characters SheetJS will emit (charged against FILE_LIMITS.maxFormulaCharacters). */
   chars = 0;
   /** Token bytes SheetJS walks again for PtgExp expansions. */
   expansionBytes = 0;
