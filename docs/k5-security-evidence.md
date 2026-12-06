@@ -452,15 +452,43 @@ Path: `decodeCsvBytes() → parseCsv() → compareSource()`, measured stage by s
 It records **operating-system process memory of the Chromium renderer that hosts the page and its dedicated worker**. That is not a JavaScript-heap figure and not directly comparable with Node RSS. It is evidence only, with no pass/fail threshold. Firefox and WebKit are **not** measured. Results are in §13.9.
 
 ### 13.9 Exact implementation-head CI evidence
-_Recorded after the CI run on the implementation head; see the follow-up commit._
+Implementation head `a394cbd4554066af57c2d3e8677140de4f370214`. Both GitHub Actions runs succeeded on it: push [47639504611](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47639504611) and pull-request [47639508265](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47639508265).
+- Steps: typecheck, benchmark, generated replica validation, production build, network/CSP guard, both Node memory-probe scripts, Playwright and npm audit.
+- Unit/property suite: **32/32 test files; 652/652 tests** (628 before this pass).
+- Browser suite: **17/17 Playwright tests** (the 16 existing tests plus the Chromium memory measurement).
+- Dependency audit: **0 vulnerabilities**.
+- Environment: GitHub-hosted runner image `ubuntu-26.04` (20261111.635), Node **v24.22.3**.
+- Node parse-memory probes (push / PR, peak over baseline):
+
+  | Workload | Push | PR |
+  |---|---|---|
+  | XLSX 99,960 cells | +72 MiB | +66 MiB |
+  | XLS 262,144 cells | +296 MiB | +292 MiB |
+  | XLS dense 335,360 slots | +194 MiB | +191 MiB |
+  | XLS row metadata 335,536 slots | +248 MiB | +246 MiB |
+  | 350,000-record flood | +141 MiB | +139 MiB |
+
+  All are below the 384 MiB CI threshold.
+
+**Browser memory (Chromium 159.0.8154.6, headless, Linux x64; method in §13.8).** Renderer process memory in MiB, 3 runs per workload in each CI run:
+
+| Workload | Baseline RSS | Peak (VmHWM) | Peak over baseline (push runs / PR runs) | RSS after import | Import time |
+|---|---|---|---|---|---|
+| XLSX 99,960 cells / 983,100 dense slots | 171–173 | 254–258 | **+85, +84, +84 / +84, +83, +84** | 247–255 | 518–826 ms |
+| XLS 262,144 cells (cell ceiling) | 183–185 | 377–379 | **+194 ×3 / +194 ×3** | 377–379 | 542–773 ms |
+| XLS 99,841 cells / 335,360 dense slots | 175–176 | 280–298 | **+105, +122, +106 / +106, +106, +107** | 280–298 | 209–308 ms |
+
+- `VmHWM` was reset successfully before every import (`hwmResetBeforeImport: true`).
+- These figures are operating-system memory of the renderer that hosts the page and the probe worker. They include the parsed SheetJS workbook and the EXORCELL model, which the probe keeps alive until it posts its result. The RSS after import stays near the peak because the renderer had not returned that memory to the OS when it was read; this says nothing about retention by the app.
+- Single browser, single OS, CI hardware. **Firefox, WebKit, other operating systems and mobile devices were not measured.**
 
 ### 13.10 Status after this pass
-- **Implemented and tested locally:** §13.2–§13.5 guards. Unit suite 32 files, 651 passed, 1 skipped. Typecheck, production build and the network/CSP guard pass.
+- **Implemented, tested locally and CI-verified:** §13.2–§13.5 guards. Locally: 32 files, 651 passed, 1 skipped (a permission test of the CSP guard that cannot run as root; it runs in CI). In CI on `a394cbd`: 652/652 tests and 17/17 Playwright tests. Typecheck, production build and the network/CSP guard pass in both.
 - **Compatibility:** the 771-file Apache POI corpus (used locally, not committed) gives **326/418 XLS and 297/353 XLSX accepted, unchanged, with no newly rejected file**. Accepted XLSX files include 25 with comments, 3 with threaded comments, 28 with VML, 13 with hyperlinks and 5 with array formulas. The built-in RR (XLSX) and PHE (XLS) replicas import with exactly one SheetJS call.
 - **Reviewed by the implementing agent only.** This is not an independent security review or acceptance.
 - **Still unverified:**
   - independent re-review of §12 and §13;
-  - browser memory on Firefox and WebKit;
+  - browser memory on Firefox and WebKit (Chromium on Linux was measured, §13.9);
   - any browser or OS other than the Linux CI runner;
   - mobile devices;
   - the "Bounded" inventory rows under stress;
