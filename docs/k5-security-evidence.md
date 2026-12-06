@@ -674,7 +674,45 @@ The +23 MiB / 0.42 s figure in §14.3 described that one fixture only; no genera
 - Result: **324/418 XLS and 297/353 XLSX accepted.**
 
 ### 15.5 Remaining risks
-- **3-D references.** `PtgRef3d` and `PtgArea3d` also print `get_ixti_raw()` sheet names, which can be up to 65,535 characters for an external SupBook. They were **not investigated** (out of scope); Stage B still bounds the final cell text.
+- **3-D references.** `PtgRef3d` and `PtgArea3d` also print `get_ixti_raw()` sheet names, which can be up to 65,535 characters for an external SupBook. Investigated and addressed in §16.
 - **Name text is a lower bound.** Stage A counts name text, not all formula text, so other token text remains bounded only by Stage B.
 - **Independent review.** §12–§15 have not been independently reviewed.
+- **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
+
+## 16. XLS 3-D reference (`PtgRef3d` / `PtgArea3d`) formula-text accounting — 2026-12-06 (branch-only; not merged)
+
+Scope: the §15.5 open item only. This section is an implementation record by the implementing agent, **not** independent security acceptance.
+
+### 16.1 Source trace (SheetJS 0.20.3)
+- `PtgRef3d`: `get_ixti(supbooks, ixti, opts) + "!" + encode_cell_xls(shift_cell_xls(loc, {s:{r:0,c:0}}))`; `PtgArea3d`: `get_ixti(...) + "!" + encode_range_xls(area)`. `stringify_formula()` always shifts by row 0 / column 0, so the reference text depends only on the token bytes.
+- `get_ixti()`: `"#REF"` unchanged, otherwise `formula_quote_sheet_name(get_ixti_raw())`: names with a character outside `[\w一-鿿぀-ヿ]` become `"'" + apostrophes doubled + "'"` (up to 2 × length + 2).
+- `get_ixti_raw()` (BIFF8): no XTI → `SH33TJSERR1`; internal SupBook → `SheetNames[a]` (or `SH33TJSERR3`) and `":" + SheetNames[b]` when a ≠ b; add-in SupBook → every name joined with `;;`; external SupBook → `rgst[a]` (or `SH33TJSERR4`) and `":" + rgst[b]`; itab −1 → `#REF`. BIFF5: `""` for ixti 0, else the ExternSheet string `XTI[|ixti| − 1]`.
+- `parse_SupBook()` reads each `rgst` string's declared count (≤ 65,535) even past the end of the merged record (U+0000 there). `slurp()` merges every `CONTINUE_RT` record, including **ContinueBigName (0x043C)**, which the preflight did not treat as a CONTINUE.
+- `PtgRefErr3d` / `PtgAreaErr3d` push the fixed `"#REF!"` (5 characters); not charged, like other fixed-size tokens.
+
+### 16.2 Reproduction at `5ff3866` — **expansion confirmed**
+One FORMULA of 40 tokens (PtgRef3d / PtgArea3d alternating, joined by PtgAdd) against an external SupBook whose one sheet name is 65,535 apostrophes (68,608-byte file):
+
+| | Stage A estimate for 3-D text | Stage A | SheetJS calls | SheetJS text | Stage B |
+|---|---:|---|---:|---:|---|
+| `5ff3866` | 0 | accepted | 1 | 5,243,119 characters (486 ms, +97 MiB) | rejected (`formula-characters`) |
+| this change | 5,243,080 (+ 39 `+` = SheetJS text) | **rejected** | **0** | — | — |
+| short-name control (`SSSSSSSS`, same 40 tokens) | 520 (+ 39 = 559) | accepted | 1 | 559 characters | accepted |
+
+A SupBook that only declares the 65,535 characters (3 KB file, record ends; or the string carried in a 0x043C record) gave 2,621,719 characters for 40 tokens; with 0x043C not treated as CONTINUE, 80 tokens reached SheetJS (5,243,439 characters) before Stage B. With this change the Stage A estimate equals SheetJS's 3-D text exactly in every measured case.
+
+### 16.3 Implementation (`src/io/biffFormulaText.ts`, hooks in `src/io/biff.ts`)
+- `walkRgce()` records each `PtgRef3d` / `PtgArea3d` (incl. 0x5A/0x7A/0x5B/0x7B) with its ixti (unsigned / signed as SheetJS reads them; BIFF5 folded to |ixti|) and its exact reference text (`$` per absolute part, BIFF8 PtgRef3d column wrap below 0x100, the whole-row range form).
+- The sheet part is computed exactly: BoundSheet names (`sheetName()` now receives the name), `rgst` strings re-parsed from the SupBook record and its CONTINUE data as `slurp()` merges them (width byte at each boundary, declared count past the end), BIFF5 ExternSheet strings, `"#REF"`, `SH33TJSERR*` and `"undefined"`. An add-in SupBook and an issue-2907 string XTI are charged an upper bound.
+- `CONTINUE_RECORDS` now includes 0x043C, so the existing no-CONTINUE-after-length-checked-record rule and CONTINUE-run budgets apply to it.
+- PtgName, PtgNameX and PtgExp charging, the 4,000,000-character and 8,000,000-byte limits and the exact Stage B check are unchanged.
+
+### 16.4 Verification
+- Focused tests `tests/io/biff3dRefs.test.ts` (7): reproduced workbook rejected at Stage A with value 5,243,080 and zero SheetJS calls; per-token-type boundaries (30 accepted / 31 rejected); declared-but-absent and 0x043C-carried names; internal quoted names (266 × 15,000 accepted / 267 rejected); BIFF5 ExternSheet strings; real SheetJS emits `Sheet1!A1+'It''s Q1'!$B$2+'Sheet1:It''s Q1'!A1:B2+#REF!C3+Data!$1:$3` for the accepted control.
+- Local corpus (POI spreadsheet test data): XLS 324/418 and XLSX 297/353 accepted, **no per-file change**; 46 accepted XLS files hold 32,967 formula cells with sheet references.
+
+### 16.5 Remaining risks
+- **PtgNameX residual (new, reproduced, not changed).** The §15 PtgNameX bound for an external SupBook uses the SupBook's byte length, but SheetJS emits the declared `rgst` count: a 3 KB file of 80 PtgNameX tokens was estimated at 1,840 characters and produced 5,242,879 in SheetJS before Stage B rejected it. PtgNameX was out of scope for this pass.
+- **Formula text other than name / 3-D text** is still bounded only by Stage B.
+- **Independent review.** §12–§16 have not been independently reviewed.
 - **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**

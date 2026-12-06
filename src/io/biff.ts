@@ -33,8 +33,11 @@ const REC_CLRTCLIENT = 0x105c;
 const REC_HLINK = 0x01b8;
 const REC_HLINKTOOLTIP = 0x0800;
 const REC_SHRFMLA = 0x04bc;
-/** Record ids that SheetJS's slurp() appends to the preceding record's payload (CONTINUE_RT). */
-const CONTINUE_RECORDS = new Set([0x003c, 0x0812, 0x0875, 0x087f]);
+/**
+ * Record ids that SheetJS's slurp() appends to the preceding record's payload (CONTINUE_RT),
+ * including ContinueBigName (0x043C), which it appends after any record.
+ */
+const CONTINUE_RECORDS = new Set([0x003c, 0x043c, 0x0812, 0x0875, 0x087f]);
 /**
  * Records whose size, counts or cells this preflight derives from the record's own length.
  * SheetJS merges any following CONTINUE records into the payload it parses, so a continued
@@ -473,7 +476,7 @@ function walkSubstream(
       }
     } else if (CONTINUE_RECORDS.has(rid)) {
       if (LENGTH_CHECKED_RECORDS.has(owner)) fail(`sheet substream at ${start}: CONTINUE record after record 0x${owner.toString(16)}`);
-      text.continued(owner, len);
+      text.continued(owner, rid, () => read(pos + 4, len));
       continueRun += len;
       if (continueRun > BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet) {
         throw new LimitExceeded('A', 'biff-continue-run', continueRun, BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet);
@@ -563,13 +566,13 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (CELL_RECORDS.has(rid) || rid === 0x00bd || rid === 0x00be || rid === 0x001c) bad(`cell record 0x${rid.toString(16)} in the workbook globals`);
     inspectAnyRecord(read, pos + 4, len, rid, biff8 ? BIFF_LIMITS.maxRows : 16_384, budget, globalsWork);
     if (FORMULA_TEXT_RECORDS.has(rid)) text.record(rid, read(pos + 4, len));
-    if (CONTINUE_RECORDS.has(rid) && previousGlobalRecord !== null) text.continued(previousGlobalRecord, len);
+    if (CONTINUE_RECORDS.has(rid) && previousGlobalRecord !== null) text.continued(previousGlobalRecord, rid, () => read(pos + 4, len));
     if (rid === REC_BOUNDSHEET) {
       if (sheets.length >= BIFF_LIMITS.maxSheets) {
         throw new LimitExceeded('A', 'sheets', sheets.length + 1, BIFF_LIMITS.maxSheets);
       }
       const sheet = readBoundSheet(read, pos + 4, len, biff8, names);
-      text.sheetName(sheet.name.length);
+      text.sheetName(sheet.name);
       sheets.push(sheet);
     }
     if (rid === REC_SST) {
