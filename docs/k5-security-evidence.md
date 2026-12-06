@@ -583,3 +583,98 @@ The cost is linear, reaching minutes near row 4,294,967,294. This is the same cl
 - **Reported only:** X3.
 - **Still unverified:** independent review of §12–§14; Firefox/WebKit, other operating systems and device memory; the "Bounded" inventory rows; X3's Stage A accounting.
 - **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
+
+## 15. XLS `PtgName` / `PtgNameX` formula-text accounting — 2026-12-06 (branch-only; not merged)
+
+**Scope.** This pass started from `137a98b9e898464b44266e04dea3c8bcba7968dd`, with `main` at `c883fcb`, PR #22 an open Draft, and both CI runs on `137a98b` green. It covers the `PtgName` gap reported in §14.3 and a source-level check of `PtgNameX`. The XLSX code from §14 is unchanged. All results come from the real `importWorkbook()` gate and the pinned SheetJS 0.20.3 on Node v22.23.5, run in separate processes. The implementing agent did the work and reviewed it alone; it is **not** independently verified.
+
+### 15.1 Source trace (SheetJS 0.20.3)
+
+**Defined names (`NAME`, records 0x0018 / 0x0218)**
+- `parse_Lbl` reads `cch`, then the name as 1-byte or UTF-16 characters (BIFF8) or a code-page string (BIFF5).
+- Built-in names (`flags & 0x20`) map to `XLSLblBuiltIn[name.charCodeAt(0)]`.
+- Each Lbl record is appended to `supbooks.names` and to the last supbook group, in stream order and in any substream. Its `Ref` is stringified at that moment, before it is appended.
+
+**`PtgName` tokens**
+- Token size: 5 bytes in BIFF8 (`nameindex` is 4 bytes), 15 in BIFF5.
+- `stringify_formula` looks the name up in this order:
+  1. `supbooks.names[idx − 1]`;
+  2. `supbooks[0][idx]`;
+  3. otherwise the literal `SH33TJSNAME` followed by the index.
+
+  A missing `Name` is emitted as the text `undefined`, and a leading `_xlfn.` is stripped. The index is 1-based into `supbooks.names`, which matched the reproduced fixture.
+
+**Shared and array formulas (`PtgExp`, `SHRFMLA`)**
+- `sharedf` is workbook-wide and keyed by the previous FORMULA cell. `arrayf` is reset only at top-level BOFs.
+- `PtgExp` is expanded **recursively** wherever it appears, in any `rgce`. A chain of SHRFMLA records that each reference the previous one twice doubled the work per level:
+
+  | Levels | File size | SheetJS time |
+  |---|---|---|
+  | 12 | 3 KB | 19 ms |
+  | 16 | 3 KB | 101 ms |
+  | 19 | 3 KB | 586 ms |
+
+  At about 30 levels this would take tens of minutes. A variant without `PtgAdd` keeps the output text tiny, so Stage B could not catch it.
+
+**When SheetJS stringifies a formula**
+- A FORMULA record. If its result is a string, the formula is stringified at the following STRING record instead. If its first token is a `PtgExp` with no master, only `.F` is set and nothing is stringified.
+- A STRING record.
+- A SHRFMLA record (the master cell).
+- An ARRAY record.
+- `addcell`, which re-stringifies a top-left array cell.
+- A NAME record (its `Ref`).
+
+**Unreferenced stream regions.** SheetJS reads the whole Workbook stream front to back, so it also parses records in gaps between substreams and after the last one. Stage A never examined those bytes. Reproduced: a 20-level chain hidden in a gap took 1.0 s, and in the tail 0.9 s.
+
+### 15.2 `PtgNameX` conclusion — **expansion confirmed; guarded**
+- **BIFF8 stringification.** `PtgNameX` emits a prefix (`<sheet>!`) plus `supbooks[ixti][idx].Name` or `supbooks[0][idx].Name`. When neither exists, it emits a piece of `get_ixti_raw(supbooks, ixti)`. For an **external SupBook**, that piece is `rgst[XTI[1]]` (optionally joined with `:` and a second name), an `XLUnicodeString` of up to 65,535 characters. `ExternName` has a `Name` only for add-in SupBooks (`parse_AddinUdf`, at most 255 characters).
+- **BIFF5** emits `externbook.Name`, or `SH33TJSERRY`, or `undefined`: never more than 255 characters.
+- **Reproduction** (a valid fixture: an external SupBook whose single sheet name is 65,535 characters, CONTINUE records with the option byte, and one ExternSheet XTI):
+
+  | Case | File size | SheetJS characters | Outcome |
+  |---|---|---|---|
+  | One 7-byte token | 68 KB | 65,535 | accepted |
+  | 2 formulas × 1,025 tokens | 84 KB | **134,348,798** | Stage A accepted; Stage B rejected only after the parse (+67 MiB) |
+
+### 15.3 Implementation (`src/io/biffFormulaText.ts`, hooks in `src/io/biff.ts`)
+- **Token walk.** `walkRgce` reproduces `parse_Rgce` for BIFF8 and BIFF5: the `PtgTypes`, `PtgDupes`, `Ptg18` and `Ptg19` sizes, the variable sizes of `PtgStr` and `PtgAttrChoose`, `parsenoop` on unknown tokens, and the tokens SheetJS keeps reading past `cce`.
+- **Charging `PtgName`.** At every point SheetJS stringifies a formula (§15.1), each `PtgName` is charged the exact length SheetJS emits, given the current name table: built-in names, `_xlfn.`, unresolved indexes (`SH33TJSNAME`), missing names (`undefined`) and duplicates.
+- **Charging `PtgNameX`.** Each `PtgNameX` is charged from a model of the SupBook, ExternName and XTI state. The `get_ixti_raw` path is bounded by twice the SupBook's run bytes plus one; each sheet name has no more characters than the SupBook has bytes.
+- **Budgets.**
+  - Name text is checked against `maxFormulaCharacters` (**4,000,000**). It is part of the text Stage B counts, so for well-formed formulas this never rejects a workbook Stage B would accept.
+  - The token bytes SheetJS re-walks for each `PtgExp` expansion (workbook-wide, exact) are checked against `maxFormulaBytes` (**8,000,000**), as a separate accumulator. The existing per-record budget is unchanged.
+  - Stage B is unchanged.
+- **`PtgExp` placement.** It is accepted only as the first token of a cell formula, as MS-XLS 2.5.198.58 specifies. Elsewhere (SHRFMLA, ARRAY, NAME, or a later token) the file is rejected, which rules out nested expansion.
+- **CONTINUE.** A CONTINUE after NAME, EXTERNNAME or EXTERNSHEET is rejected, because SheetJS would merge it into fields the model reads.
+- **Stream tiling.** Substreams are walked in stream order and must tile the stream: no gap after the globals or between substreams. Only zero padding may follow the last substream; SheetJS reads it as empty 0x0000 records.
+
+### 15.4 Results (Stage A estimate vs SheetJS)
+| Fixture | Stage A | SheetJS calls | SheetJS characters | Stage B | Time / memory |
+|---|---|---|---|---|---|
+| 500 × 1,300 `PtgName` (3.9 MB) — reproduction | **rejected at 4,309,500** (13 × 331,500) | **0** | (166,399,500 before the fix) | — | 16 ms total |
+| 13 × 1,300 `PtgName` (104 KB) | rejected at 4,309,500 | 0 | (4,326,387 before the fix) | — | — |
+| 12 × 1,300 `PtgName` (97 KB) — legitimate near-boundary | accepted, 3,978,000 name characters | 1 | **3,993,588** | accepted | SheetJS 33 ms; +5 MiB in the SheetJS phase, +10 MiB in total (single run) |
+| 2 × 1,025 `PtgNameX` external (84 KB) — reproduction | rejected | 0 | (134,348,798 before the fix) | — | 12 ms total |
+| 19-level `PtgExp` chain (3.5 KB) | rejected (`PtgExp` in SHRFMLA) | 0 | — | — | — |
+| Chain hidden in a gap or tail | rejected (stream tiling) | 0 | — | — | — |
+
+The +23 MiB / 0.42 s figure in §14.3 described that one fixture only; no general memory claim is made here.
+
+**Tests.** `tests/io/biffNames.test.ts` (12 tests) covers:
+- the reproductions, each with zero calls;
+- exact boundaries: 16 × 1,000 × 250 = 4,000,000 accepted, and the 17th formula rejected at 4,250,000;
+- index semantics: 1-based, `_xlfn.`, built-ins, unresolved (`SH33TJSNAME999999`, 17 characters) and duplicates;
+- shared-formula dependents, including a dependent in a later sheet;
+- `PtgExp` placement, NAME + CONTINUE, gaps and tails, zero padding and add-in names;
+- two checks with the real SheetJS.
+
+**Compatibility.**
+- 124 accepted corpus XLS files have 7,644 defined names. 26 files have 32,087 formulas that reference names, and 49 files contain SHRFMLA. All are still accepted.
+- The full corpus changes in exactly **2 files, both fuzz artefacts**: `poi-fuzz.xls` (one stray byte) and the SHA-1-named `cf9f845e….xls` (scattered garbage). Both are now rejected for non-zero data after the last substream.
+- Result: **324/418 XLS and 297/353 XLSX accepted.**
+
+### 15.5 Remaining risks
+- **3-D references.** `PtgRef3d` and `PtgArea3d` also print `get_ixti_raw()` sheet names, which can be up to 65,535 characters for an external SupBook. They were **not investigated** (out of scope); Stage B still bounds the final cell text.
+- **Name text is a lower bound.** Stage A counts name text, not all formula text, so other token text remains bounded only by Stage B.
+- **Independent review.** §12–§15 have not been independently reviewed.
+- **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**

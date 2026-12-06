@@ -1,6 +1,7 @@
 // BIFF record-level preflight for legacy XLS. The validator checks the globals and every
 // worksheet substream before SheetJS sees the CFB bytes. It counts every BIFF record, cell,
 // row extent and declared range; the parser never allocates a workbook-sized grid itself.
+import { BiffFormulaText, FORMULA_TEXT_RECORDS, FORMULA_TEXT_UNCONTINUED } from './biffFormulaText.ts';
 import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 
 export const BIFF_MAX_RECORDS = BIFF_PREFLIGHT_LIMITS.maxRecords;
@@ -44,6 +45,7 @@ const CONTINUE_RECORDS = new Set([0x003c, 0x0812, 0x0875, 0x087f]);
 const LENGTH_CHECKED_RECORDS = new Set([
   ...CELL_RECORDS, 0x00bd, 0x00be, 0x0208, 0x0200, ...ARRAY_RECORDS, REC_SHRFMLA, 0x001c,
   REC_MERGECELLS, REC_PALETTE, REC_CLRTCLIENT, REC_HLINK, REC_HLINKTOOLTIP,
+  ...FORMULA_TEXT_UNCONTINUED, // NAME, EXTERNNAME, EXTERNSHEET: read by the formula-text model
 ]);
 
 const BIFF_LIMITS = Object.freeze({
@@ -437,8 +439,10 @@ function walkSubstream(
   bofLen: number,
   biff8: boolean,
   budget: WorkbookBudget,
+  text: BiffFormulaText,
 ): number {
   if (start + 4 > size || u16(read, start) !== REC_BOF) fail(`sheet offset ${start} does not point at a BOF record`);
+  text.substream(); // SheetJS starts a new arrayf at each top-level BOF
   let depth = 0;
   let pos = start;
   const maxRows = biff8 ? BIFF_LIMITS.maxRows : 16_384;
@@ -469,12 +473,14 @@ function walkSubstream(
       }
     } else if (CONTINUE_RECORDS.has(rid)) {
       if (LENGTH_CHECKED_RECORDS.has(owner)) fail(`sheet substream at ${start}: CONTINUE record after record 0x${owner.toString(16)}`);
+      text.continued(owner, len);
       continueRun += len;
       if (continueRun > BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet) {
         throw new LimitExceeded('A', 'biff-continue-run', continueRun, BIFF_PREFLIGHT_LIMITS.maxContinueRunBytesSheet);
       }
     } else {
       inspectAnyRecord(read, pos + 4, len, rid, maxRows, budget, work);
+      if (FORMULA_TEXT_RECORDS.has(rid)) text.record(rid, read(pos + 4, len));
       if (depth === 1 && sheetBudget) inspectWorksheetRecord(read, pos + 4, len, rid, biff8, sheetBudget, budget);
       if (depth === 1 && chartBudget) inspectChartCell(read, pos + 4, len, rid, chartBudget);
     }
@@ -493,18 +499,32 @@ function checkSheets(
   bofLen: number,
   biff8: boolean,
   budget: WorkbookBudget,
+  text: BiffFormulaText,
 ): void {
   if (sheets.length === 0) fail('workbook has no BoundSheet record');
   const seen = new Set<number>();
   const ranges: Array<[number, number]> = [];
-  for (const sheet of sheets) {
+  // SheetJS reads the stream front to back: walk the substreams in stream order (shared formulas
+  // and names are workbook-wide and order-dependent).
+  for (const sheet of [...sheets].sort((a, b) => a.pos - b.pos)) {
     if (seen.has(sheet.pos)) fail(`two sheets share the offset ${sheet.pos}`);
     seen.add(sheet.pos);
     if (sheet.pos < globalsEnd || sheet.pos >= size) fail(`sheet offset ${sheet.pos} is outside the sheet area of the stream`);
-    ranges.push([sheet.pos, walkSubstream(read, size, sheet.pos, sheet, version, bofLen, biff8, budget)]);
+    ranges.push([sheet.pos, walkSubstream(read, size, sheet.pos, sheet, version, bofLen, biff8, budget, text)]);
   }
   ranges.sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < ranges.length; i++) if (ranges[i][0] < ranges[i - 1][1]) fail('sheet substreams overlap');
+  // SheetJS also parses every record no BoundSheet points at (a gap, or data after the last
+  // substream): records there were invisible to every budget here (reproduced: a 20-level shared
+  // formula chain hidden in a gap took 1.0 s). The substreams must tile the stream; only zero
+  // padding (SheetJS reads it as empty 0x0000 records) may follow the last one.
+  if (ranges[0][0] !== globalsEnd) fail('bytes between the workbook globals and the first sheet substream');
+  for (let i = 1; i < ranges.length; i++) if (ranges[i][0] !== ranges[i - 1][1]) fail('bytes between sheet substreams');
+  const tail = ranges[ranges.length - 1][1];
+  for (let at = tail; at < size; at += 65536) {
+    const chunk = read(at, Math.min(65536, size - at));
+    if (chunk.some((b) => b !== 0)) fail('non-zero data after the last sheet substream');
+  }
 }
 
 export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion {
@@ -528,6 +548,7 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
   const sheets: Sheet[] = [];
   const names = new Set<string>();
   const globalsWork = new SubstreamWork(budget);
+  const text = new BiffFormulaText(biff8);
   let globalsContinueRun = 0;
   let previousGlobalRecord: number | null = null;
   let pos = 4 + bofLen;
@@ -541,11 +562,15 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (rid === REC_BOF) bad('nested BOF before the globals EOF');
     if (CELL_RECORDS.has(rid) || rid === 0x00bd || rid === 0x00be || rid === 0x001c) bad(`cell record 0x${rid.toString(16)} in the workbook globals`);
     inspectAnyRecord(read, pos + 4, len, rid, biff8 ? BIFF_LIMITS.maxRows : 16_384, budget, globalsWork);
+    if (FORMULA_TEXT_RECORDS.has(rid)) text.record(rid, read(pos + 4, len));
+    if (CONTINUE_RECORDS.has(rid) && previousGlobalRecord !== null) text.continued(previousGlobalRecord, len);
     if (rid === REC_BOUNDSHEET) {
       if (sheets.length >= BIFF_LIMITS.maxSheets) {
         throw new LimitExceeded('A', 'sheets', sheets.length + 1, BIFF_LIMITS.maxSheets);
       }
-      sheets.push(readBoundSheet(read, pos + 4, len, biff8, names));
+      const sheet = readBoundSheet(read, pos + 4, len, biff8, names);
+      text.sheetName(sheet.name.length);
+      sheets.push(sheet);
     }
     if (rid === REC_SST) {
       if (!biff8 || len < 8) bad('invalid SST record');
@@ -569,7 +594,7 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
     if (rid === REC_EOF) {
       if (len !== 0) bad('EOF record with a body');
       if (budget.hasLabelSst && !budget.hasSst) bad('LABELSST records exist without SST');
-      checkSheets(read, size, sheets, pos + 4, version, bofLen, biff8, budget);
+      checkSheets(read, size, sheets, pos + 4, version, bofLen, biff8, budget, text);
       return biff8 ? 'BIFF8' : 'BIFF5';
     }
     pos += 4 + len;
