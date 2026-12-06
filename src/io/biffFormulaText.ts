@@ -33,6 +33,7 @@
 //    the SupBook rgst strings and the token bytes, so a workbook Stage B accepts is not rejected);
 //  - the token bytes SheetJS walks again for each PtgExp expansion against
 //    BIFF_PREFLIGHT_LIMITS.maxFormulaBytes (independently of the existing per-record budget).
+import { fixedFunctionFormulaChars, variableFunctionFormulaChars } from './biffFunctionText.ts';
 import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS, InvalidArchive, LimitExceeded } from './limits.ts';
 
 const fail = (d: string): never => { throw new InvalidArchive('malformed legacy XLS container', d); };
@@ -49,6 +50,57 @@ const UNDEFINED_TEXT = 9;
 /** "SH33TJSERR1", "SH33TJSERR2", "SH33TJSERR3", "SH33TJSERRX", "SH33TJSERRY". */
 const ERROR_TEXT = 11;
 
+const MAX_CELL_TEXT = 12;
+const MAX_RANGE_TEXT = 2 * MAX_CELL_TEXT + 1;
+const MAX_NUMBER_TEXT = 24;
+const ERROR_LENGTHS: readonly number[] = (() => {
+  const lengths = Array(256).fill(9); // Unknown BErr codes stringify as undefined.
+  lengths[0x00] = 6; lengths[0x07] = 7; lengths[0x0f] = 8; lengths[0x17] = 5;
+  lengths[0x1d] = 6; lengths[0x24] = 6; lengths[0x2a] = 4; lengths[0x2b] = 13;
+  return lengths;
+})();
+
+/** Conservative formula-text length for one SheetJS 0.20.3 token. */
+function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, biff8: boolean): number {
+  const id = byte(p, at);
+  if (id === 0x18 && byte(p, at + 1) === 0x19) return 30; // Table<10 digits>[#<RT>]
+  if (id === 0x19) return byte(p, at + 1) === 0x10 ? 5 : 0; // PtgAttrSum; spacing is handled in walkRgce.
+  switch (base) {
+    case 0x03: case 0x04: case 0x05: case 0x06: case 0x07: case 0x08: case 0x09: case 0x0b: case 0x0d:
+    case 0x0f: case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: return 1;
+    case 0x0a: case 0x0c: case 0x0e: return 2;
+    case 0x15: return 2; // parentheses
+    case 0x17: { // PtgStr: quoted text, doubling embedded quotes
+      const count = byte(p, at + 1);
+      if (!Number.isFinite(count)) return 512;
+      const wide = biff8 && byte(p, at + 2) !== 0;
+      const start = biff8 ? at + 3 : at + 2;
+      let quotes = 0;
+      for (let i = 0; i < count; i++) if ((wide ? u16(p, start + 2 * i) : byte(p, start + i)) === 0x22) quotes++;
+      return 2 + count + quotes;
+    }
+    case 0x1c: return ERROR_LENGTHS[byte(p, at + 1)] ?? 9;
+    case 0x1d: return byte(p, at + 1) !== 0 ? 4 : 5;
+    case 0x1e: return String(u16(p, at + 1)).length;
+    case 0x1f: {
+      if (at + 9 > p.length) return MAX_NUMBER_TEXT;
+      return String(new DataView(p.buffer, p.byteOffset + at + 1, 8).getFloat64(0, true)).length;
+    }
+    case 0x20: return 0; // PtgArray text is charged with its RgbExtra values, separators and braces.
+    case 0x21: return fixedFunctionFormulaChars(u16(p, at + 1));
+    case 0x22: {
+      const args = byte(p, at + 1) & 0x7f;
+      const flags = byte(p, at + 3);
+      const id = u16(p, at + 3) & 0x7fff;
+      return variableFunctionFormulaChars(id, (flags & 0x80) !== 0, args);
+    }
+    case 0x24: case 0x2c: return MAX_CELL_TEXT; // PtgRef / PtgRefN
+    case 0x25: case 0x2d: return MAX_RANGE_TEXT; // PtgArea / PtgAreaN
+    case 0x2a: case 0x2b: case 0x3c: case 0x3d: return 5; // RefErr / AreaErr, including 3-D variants
+    default: return 0;
+  }
+}
+
 /** A parsed rgce: what stringify_formula() reads from it. */
 export interface Rgce {
   readonly bytes: number;
@@ -56,6 +108,8 @@ export interface Rgce {
   readonly namex: readonly number[];      // PtgNameX (ixti, name index) pairs, flattened
   readonly refs3d: readonly number[];     // PtgRef3d / PtgArea3d (ixti, reference characters) pairs, flattened
   readonly exp: readonly [number, number] | null; // first-token PtgExp (row, column)
+  /** Upper-bound characters emitted by the ordinary BIFF formula tokens. */
+  readonly textChars: number;
   /** Extra-data structures parsed by SheetJS's parse_RgbExtra, in token order. */
   readonly extras: readonly ('array' | 'mem-area')[];
   /** Offset where parse_RgbExtra starts after the Rgce parser finishes. */
@@ -267,12 +321,27 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
   const names: number[] = []; const namex: number[] = []; const refs3d: number[] = [];
   const extras: Array<'array' | 'mem-area'> = [];
   let exp: [number, number] | null = null;
+  let textChars = 0;
+  let pendingSpace: { type: number; chars: number } | null = null;
   let pos = start; let index = 0;
   while (pos !== end) {
     if (pos < 0 || pos >= p.length) break; // parsenoop(blob, negative or past the record) -> end
     const size = tokenSize(p, pos, biff8);
     if (size === null) break;
-    const base = p[pos] === 0x18 || p[pos] === 0x19 ? undefined : baseToken(p[pos]);
+    const id = p[pos];
+    const subtype = id === 0x19 ? byte(p, pos + 1) : -1;
+    const base = id === 0x18 || id === 0x19 ? undefined : baseToken(id);
+    const nonDisplaySpaceToken = id === 0x19 && (subtype === 0x40 || subtype === 0x41 || subtype === 0x08);
+    if (pendingSpace !== null && !nonDisplaySpaceToken) {
+      const binary = id >= 0x03 && id <= 0x0e;
+      const paren = id === 0x15;
+      const type = pendingSpace.type;
+      if ((binary && (type === 0 || type === 1)) || (paren && type >= 2 && type <= 5)
+        || (!binary && !paren && (type === 0 || type === 1 || type === 4 || type === 5))) textChars += pendingSpace.chars;
+      pendingSpace = null;
+    }
+    if (id === 0x19 && (subtype === 0x40 || subtype === 0x41)) pendingSpace = { type: byte(p, pos + 2), chars: byte(p, pos + 3) };
+    else textChars += tokenFormulaChars(p, pos, base, biff8);
     if (base === 0x20) {
       extras.push('array');
     } else if (base === 0x26) {
@@ -294,7 +363,7 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
     pos += size;
     index++;
   }
-  return { bytes: Math.max(0, cce), names, namex, refs3d, exp, extras, extraStart: Math.max(pos, end) };
+  return { bytes: Math.max(0, cce), names, namex, refs3d, exp, textChars, extras, extraStart: Math.max(pos, end) };
 }
 
 const RID = {
@@ -321,6 +390,7 @@ export class BiffFormulaText {
   private readonly xti3d: Array<Xti | SheetText> = [];              // supbooks.XTI (BIFF8 triples, BIFF5 strings)
   private lastSupBookKind = -1;
   private readonly shared = new Map<string, Rgce>(); // sharedf (workbook-wide)
+  private readonly arrayFormulaChars = new WeakMap<Rgce, number>();
   private arrayConstantElements = 0;
   private extraMemoryRanges = 0;
   private arrays: ArrayFormula[] = [];               // arrayf (per top-level substream)
@@ -453,8 +523,10 @@ export class BiffFormulaText {
    * Stage A validates both the work budget and the exact bytes the pinned parser will consume.
    */
   private formulaExtras(p: Uint8Array, rgce: Rgce, record: string): void {
-    if (!this.biff8 || rgce.extras.length === 0 || rgce.extraStart >= p.length) return;
+    if (!this.biff8 || rgce.extras.length === 0) return;
     let at = rgce.extraStart;
+    let formulaChars = 0;
+    if (at >= p.length) fail(`${record}: missing formula extra-data payload`);
     for (const extra of rgce.extras) {
       if (extra === 'array') {
         if (at + 3 > p.length) fail(`${record}: truncated PtgExtraArray dimensions`);
@@ -462,11 +534,16 @@ export class BiffFormulaText {
         const rows = u16(p, at + 1) + 1;
         at += 3;
         const elements = rows * columns;
+        formulaChars += 2 + rows * Math.max(0, columns - 1) + Math.max(0, rows - 1); // array braces, commas, and semicolons
         this.arrayConstantElements += elements;
         if (this.arrayConstantElements > BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements) {
           throw new LimitExceeded('A', 'biff-array-constant-elements', this.arrayConstantElements, BIFF_PREFLIGHT_LIMITS.maxArrayConstantElements);
         }
-        for (let i = 0; i < elements; i++) at = this.skipSerAr(p, at, record);
+        for (let i = 0; i < elements; i++) {
+          const value = this.skipSerAr(p, at, record);
+          at = value.next;
+          formulaChars += value.chars;
+        }
       } else {
         if (at + 2 > p.length) fail(`${record}: truncated PtgExtraMem count`);
         const count = u16(p, at);
@@ -480,39 +557,53 @@ export class BiffFormulaText {
         at += bytes;
       }
     }
+    this.arrayFormulaChars.set(rgce, (this.arrayFormulaChars.get(rgce) ?? 0) + formulaChars);
   }
 
-  /** Advance over one BIFF8 SerAr value using SheetJS 0.20.3's parse_SerAr / XLUnicodeString rules. */
-  private skipSerAr(p: Uint8Array, at: number, record: string): number {
+  /** Advance over one BIFF8 SerAr value and count its stringify_array() output. */
+  private skipSerAr(p: Uint8Array, at: number, record: string): { next: number; chars: number } {
     if (at >= p.length) fail(`${record}: truncated PtgExtraArray value`);
     const type = byte(p, at++);
+    let chars = 0;
     switch (type) {
-      case 0x00: // SerNil
-      case 0x01: // SerNum (Xnum)
-      case 0x04: // SerBool (one value byte + seven reserved bytes)
-      case 0x10: // SerErr
-      case 0x25: // SheetJS alias for SerErr
+      case 0x00: at += 8; break; // SerNil
+      case 0x01: { // SerNum (Xnum)
+        if (at + 8 > p.length) fail(`${record}: truncated PtgExtraArray number`);
+        chars = String(new DataView(p.buffer, p.byteOffset + at, 8).getFloat64(0, true)).length;
+        at += 8;
+        break;
+      }
+      case 0x04: // SerBool
+        if (at + 8 > p.length) fail(`${record}: truncated PtgExtraArray boolean`);
+        chars = byte(p, at) !== 0 ? 4 : 5;
+        at += 8;
+        break;
+      case 0x10: case 0x25: // SerErr / SheetJS alias
+        if (at + 8 > p.length) fail(`${record}: truncated PtgExtraArray error`);
+        chars = ERROR_LENGTHS[byte(p, at)] ?? 0;
         at += 8;
         break;
       case 0x02: { // SerStr (XLUnicodeString)
         if (at + 2 > p.length) fail(`${record}: truncated PtgExtraArray string length`);
         const characters = u16(p, at);
         at += 2;
-        if (characters === 0) {
-          // SheetJS increments one byte even for an empty XLUnicodeString.
-          at += 1;
-        } else {
+        if (characters === 0) { at += 1; chars = 2; }
+        else {
           if (at >= p.length) fail(`${record}: truncated PtgExtraArray string flags`);
           const wide = byte(p, at++) !== 0;
-          at += characters * (wide ? 2 : 1);
+          const width = wide ? 2 : 1;
+          if (at + characters * width > p.length) fail(`${record}: truncated PtgExtraArray string characters`);
+          let quotes = 0;
+          for (let i = 0; i < characters; i++) if ((wide ? u16(p, at + 2 * i) : byte(p, at + i)) === 0x22) quotes++;
+          chars = 2 + characters + quotes;
+          at += characters * width;
         }
         break;
       }
-      default:
-        fail(`${record}: invalid SerAr type 0x${type.toString(16)}`);
+      default: fail(`${record}: invalid SerAr type 0x${type.toString(16)}`);
     }
     if (at > p.length) fail(`${record}: truncated PtgExtraArray value`);
-    return at;
+    return { next: at, chars };
   }
 
   // ---- stringify_formula() -------------------------------------------------------------------
@@ -527,12 +618,12 @@ export class BiffFormulaText {
   }
 
   private stringify(rgce: Rgce): void {
-    let chars = this.nameChars(rgce);
+    let chars = this.nameChars(rgce) + rgce.textChars + (this.arrayFormulaChars.get(rgce) ?? 0);
     if (rgce.exp !== null) {
       const [r, c] = rgce.exp;
       const target = this.shared.get(key(r, c)) ?? this.arrays.find((a) => !(c < a.c1 || c > a.c2 || r < a.r1 || r > a.r2))?.rgce;
       if (target !== undefined) {
-        chars += this.nameChars(target);
+        chars += this.nameChars(target) + target.textChars + (this.arrayFormulaChars.get(target) ?? 0);
         this.expansionBytes += target.bytes;
         if (this.expansionBytes > BIFF_PREFLIGHT_LIMITS.maxFormulaBytes) {
           throw new LimitExceeded('A', 'biff-formula-bytes', this.expansionBytes, BIFF_PREFLIGHT_LIMITS.maxFormulaBytes);

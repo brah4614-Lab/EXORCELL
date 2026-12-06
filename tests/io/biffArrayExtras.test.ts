@@ -81,6 +81,37 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     }
   });
 
+  it('rejects PtgArray string expansion before SheetJS, independent of the element-count budget', async () => {
+    const count = 15_446; // 15,446 x (braces + quoted 255-character string) = 4,000,514 characters.
+    const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
+    const records = Array.from({ length: count }, (_, row) => formula(row, ptgArray, arrayExtra(1, 1, value)));
+    await limited(xls(records), 'formula-characters', 4_000_514, 4_000_000);
+  }, 60_000);
+
+  it('bounds PtgStr literals and concatenation output before SheetJS', async () => {
+    const literal = [0x17, 255, 0, ...new Array(255).fill(0x78)];
+    const expression = [...literal, ...Array.from({ length: 14 }, () => [...literal, 0x08]).flat()];
+    const records = Array.from({ length: 1_034 }, (_, row) => formula(row, expression));
+    await limited(xls(records), 'formula-characters', 4_000_546, 4_000_000);
+  }, 60_000);
+
+  it('counts fixed and variable function names and argument separators before SheetJS', async () => {
+    const fixed = [0x21, 0x0a, 0];
+    const variable = [0x22, 0, 0x0a, 0];
+    const expression = [
+      ...Array.from({ length: 1_000 }, () => fixed).flat(),
+      ...Array.from({ length: 1_000 }, () => variable).flat(),
+    ];
+    const records = Array.from({ length: 501 }, (_, row) => formula(row, expression));
+    await limited(xls(records), 'formula-characters', 4_008_000, 4_000_000);
+  }, 60_000);
+
+  it('counts PtgAttrSpace only when SheetJS emits the pending spacing token', async () => {
+    const expression = [0x19, 0x40, 0, 255, 0x1e, 1, 0];
+    const records = Array.from({ length: 15_626 }, (_, row) => formula(row, expression));
+    await limited(xls(records), 'formula-characters', 4_000_256, 4_000_000);
+  }, 60_000);
+
   it('bounds PtgExtraMem range objects and verifies their complete eight-byte payloads', async () => {
     const refs = (count: number) => [...le16(count), ...new Array(count * 8).fill(0)];
     const atCeiling = Array.from({ length: 100 }, (_, row) => formula(row, ptgMemArea, refs(1_000)));
