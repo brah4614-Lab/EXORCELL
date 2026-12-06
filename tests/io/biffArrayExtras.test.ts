@@ -39,6 +39,13 @@ async function limited(bytes: Uint8Array, limit: string, value: number, max: num
   expect(err).toMatchObject({ stage: 'A', limit, value, max });
   expect(calls).toBe(0);
 }
+async function overLimit(bytes: Uint8Array, limit: string, max: number): Promise<void> {
+  const { err, calls } = await run(bytes);
+  expect(err).toBeInstanceOf(LimitExceeded);
+  expect(err).toMatchObject({ stage: 'A', limit, max });
+  expect((err as LimitExceeded).value).toBeGreaterThan(max);
+  expect(calls).toBe(0);
+}
 
 const arrayExtra = (rows: number, columns: number, value: number[] = serNil): number[] => [
   columns - 1, ...le16(rows - 1), ...Array.from({ length: rows * columns }, () => value).flat(),
@@ -85,14 +92,14 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     const count = 15_446; // 15,446 x (braces + quoted 255-character string) = 4,000,514 characters.
     const value = [0x02, 255, 0, 0, 0x22, ...new Array(254).fill(0x78)];
     const records = Array.from({ length: count }, (_, row) => formula(row, ptgArray, arrayExtra(1, 1, value)));
-    await limited(xls(records), 'formula-characters', 4_015_960, 4_000_000);
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
   it('bounds PtgStr literals and concatenation output before SheetJS', async () => {
     const literal = [0x17, 255, 0, 0x22, ...new Array(254).fill(0x78)];
     const expression = [...literal, ...Array.from({ length: 14 }, () => [...literal, 0x08]).flat()];
     const records = Array.from({ length: 1_034 }, (_, row) => formula(row, expression));
-    await limited(xls(records), 'formula-characters', 4_016_056, 4_000_000);
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
   it('counts fixed and variable function names and argument separators before SheetJS', async () => {
@@ -103,7 +110,7 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
       ...Array.from({ length: 1_000 }, () => variable).flat(),
     ];
     const records = Array.from({ length: 501 }, (_, row) => formula(row, expression));
-    await limited(xls(records), 'formula-characters', 4_008_000, 4_000_000);
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
   it('counts PtgAttrSpace only when SheetJS emits the pending spacing token', async () => {

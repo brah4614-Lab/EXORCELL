@@ -50,24 +50,27 @@ const N250 = 'M'.repeat(250);
 describe('PtgName: defined-name text before SheetJS', () => {
   it('rejects the reproduced 500-formula workbook (SheetJS: 166,399,500 characters) with zero SheetJS calls', async () => {
     // 1,300 x 255 = 331,500 name characters per formula: the 13th formula crosses 4,000,000.
-    await rejectedAt(xls([many(500, (i) => formula(i, 0, names(1300)))], lbl(N255)), 13 * 331_500);
+    await rejectedAt(xls([many(500, (i) => formula(i, 0, names(1300)))], lbl(N255)), 13 * (331_500 + 1_299));
   });
 
-  it('counts every repeated token exactly: 16 x 1,000 x 250 = 4,000,000 passes, a 17th formula does not', async () => {
-    expect(await run(xls([many(16, (i) => formula(i, 0, names(1000)))], lbl(N250)))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(xls([many(17, (i) => formula(i, 0, names(1000)))], lbl(N250)), 17 * 250_000);
+  it('counts each name and the visible plus separators at the exact boundary', async () => {
+    const N249 = 'M'.repeat(249);
+    // 16 x (1,000 x 249 name characters + 999 PtgAdd characters) = 3,999,984.
+    expect(await run(xls([many(16, (i) => formula(i, 0, names(1000)))], lbl(N249)))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(17, (i) => formula(i, 0, names(1000)))], lbl(N249)), 17 * 249_999);
   });
 
   it('resolves indexes exactly as SheetJS does, including unresolved, duplicate, _xlfn. and built-in names', async () => {
     const globals = [...lbl('short'), ...lbl(N250), ...lbl('_xlfn.' + 'X'.repeat(200)), ...lbl(String.fromCharCode(6), 0x20)];
-    // idx 2 -> the 250-character name (1-based, not the 5-character first one): 16 x 1,000 x 250 is exact.
-    expect(await run(xls([many(16, (i) => formula(i, 0, names(1000, 2)))], globals))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(xls([many(17, (i) => formula(i, 0, names(1000, 2)))], globals), 4_250_000);
-    // idx 3 -> "_xlfn." is stripped (200); idx 4 -> built-in "_xlnm.Print_Area" (16).
-    await rejectedAt(xls([many(21, (i) => formula(i, 0, names(1000, 3)))], globals), 21 * 200_000);
+    // idx 2 -> 250-character name plus 999 visible plus characters per formula.
+    expect(await run(xls([many(15, (i) => formula(i, 0, names(1000, 2)))], globals))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(16, (i) => formula(i, 0, names(1000, 2)))], globals), 16 * 250_999);
+    // idx 3 -> "_xlfn." is stripped (200); 19 formulas pass, 20 include plus separators and exceed.
+    expect(await run(xls([many(19, (i) => formula(i, 0, names(1000, 3)))], globals))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(20, (i) => formula(i, 0, names(1000, 3)))], globals), 20 * 200_999);
     // An unresolved index is emitted as "SH33TJSNAME" + index: 999999 -> 17 characters.
-    await rejectedAt(xls([many(236, (i) => formula(i, 0, names(1000, 999_999)))], globals), 236 * 17_000);
-    expect(await run(xls([many(235, (i) => formula(i, 0, names(1000, 999_999)))], globals))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(223, (i) => formula(i, 0, names(1000, 999_999)))], globals), 223 * 17_999);
+    expect(await run(xls([many(222, (i) => formula(i, 0, names(1000, 999_999)))], globals))).toEqual({ err: null, calls: 1 });
     // The same name twice is two entries; each index resolves to its own position.
     expect(await run(xls([[...formula(0, 0, names(1000, 2)), ...formula(1, 0, names(10, 4))]], [...lbl(N255), ...lbl(N255), ...lbl('a'), ...lbl('b')])))
       .toEqual({ err: null, calls: 1 });
@@ -77,9 +80,9 @@ describe('PtgName: defined-name text before SheetJS', () => {
     // Master SHRFMLA of 1,000 x 250 characters; each dependent (PtgExp) is stringified with it.
     const master = [...formula(0, 0, [0x01, ...le16(0), ...le16(0)]), ...shrfmla(0, 20, names(1000))];
     expect(await run(xls([[...master, ...many(15, (i) => dependent(i + 1, 0, 0, 0))]], lbl(N250)))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(xls([[...master, ...many(16, (i) => dependent(i + 1, 0, 0, 0))]], lbl(N250)), 17 * 250_000);
+    await rejectedAt(xls([[...master, ...many(16, (i) => dependent(i + 1, 0, 0, 0))]], lbl(N250)), 16 * 250_999);
     // sharedf is workbook-wide: dependents in a later sheet still expand the first sheet's master.
-    await rejectedAt(xls([master, many(16, (i) => dependent(i + 1, 0, 0, 0))], lbl(N250)), 17 * 250_000);
+    await rejectedAt(xls([master, many(16, (i) => dependent(i + 1, 0, 0, 0))], lbl(N250)), 16 * 250_999);
     // A PtgExp whose master does not exist is not stringified (SheetJS sets only .F).
     expect(await run(xls([many(40, (i) => dependent(i, 0, 5000, 0))], lbl(N250)))).toEqual({ err: null, calls: 1 });
   });
@@ -132,15 +135,15 @@ describe('PtgNameX: external-name text before SheetJS', () => {
     const rgce = [...ptgNameX(0, 1), ...Array.from({ length: 79 }, () => [...ptgNameX(0, 1), 0x03]).flat()];
     const overrun = xls([formula(0, 0, rgce)], [...rec(0x01ae, [...header, ...le16(65_535), 0]), ...xti]);
     expect(overrun.length).toBe(3072);
-    await rejectedAt(overrun, 80 * 65_535);
-    await rejectedAt(xls([formula(0, 0, rgce)], [...rec(0x01ae, header), ...rec(0x043c, [...le16(65_535), 0]), ...xti]), 80 * 65_535);
+    await rejectedAt(overrun, 80 * 65_535 + 79);
+    await rejectedAt(xls([formula(0, 0, rgce)], [...rec(0x01ae, header), ...rec(0x043c, [...le16(65_535), 0]), ...xti]), 80 * 65_535 + 79);
   });
 
-  it('charges a short external name conservatively: 21 per token (actual 8), 190 x 1,000 tokens pass, 191 do not', async () => {
+  it('charges a short external name conservatively: 21 per token plus visible PtgAdd separators (actual 8), 181 x 1,000 pass, 182 do not', async () => {
     const rgce = [...ptgNameX(0, 1), ...Array.from({ length: 999 }, () => [...ptgNameX(0, 1), 0x03]).flat()];
     // max(rgst piece "SSSSSSSS", "Sheet1"-or-"undefined" prefix + "!" + "SH33TJSERRX") = 21.
-    expect(await run(xls([many(190, (i) => formula(i, 0, rgce))], externalBook(8)))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(xls([many(191, (i) => formula(i, 0, rgce))], externalBook(8)), 191 * 21_000);
+    expect(await run(xls([many(181, (i) => formula(i, 0, rgce))], externalBook(8)))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls([many(182, (i) => formula(i, 0, rgce))], externalBook(8)), 182 * 21_999);
   });
 
   it('accepts add-in function names (ExternName text, as Analysis ToolPak workbooks use)', async () => {

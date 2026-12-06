@@ -59,14 +59,14 @@ const external = [...externalBook(65_535), ...externSheet([[0, 0, 0]])];
 describe('PtgRef3d / PtgArea3d: 3-D reference text before SheetJS', () => {
   it('rejects the reproduced workbook (SheetJS: 5,243,119 characters) with zero SheetJS calls', async () => {
     const rgce = sum(40, (i) => (i % 2 ? area3d(0) : ref3d(0)));
-    await rejectedAt(one(formula(0, rgce), external), 20 * (QUOTED_MAX + 3) + 20 * (QUOTED_MAX + 7));
+    await rejectedAt(one(formula(0, rgce), external), 20 * (QUOTED_MAX + 3) + 20 * (QUOTED_MAX + 7) + 39);
   });
 
   it('charges each token type exactly, including quoting and the "!" separator', async () => {
     expect(await run(one(formula(0, sum(30, () => ref3d(0))), external))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(one(formula(0, sum(31, () => ref3d(0))), external), 31 * (QUOTED_MAX + 3));
+    await rejectedAt(one(formula(0, sum(31, () => ref3d(0))), external), 31 * (QUOTED_MAX + 3) + 30);
     expect(await run(one(formula(0, sum(30, () => area3d(0))), external))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(one(formula(0, sum(31, () => area3d(0))), external), 31 * (QUOTED_MAX + 7));
+    await rejectedAt(one(formula(0, sum(31, () => area3d(0))), external), 31 * (QUOTED_MAX + 7) + 30);
   });
 
   it('charges declared sheet-name characters a record does not hold, and rgst data in ContinueBigName (0x043C)', async () => {
@@ -74,15 +74,15 @@ describe('PtgRef3d / PtgArea3d: 3-D reference text before SheetJS', () => {
     const header = [...le16(1), ...le16(1), 0, 0x78];
     const overrun = [...rec(0x01ae, [...header, ...le16(65_535), 0]), ...externSheet([[0, 0, 0]])];
     const bigName = [...rec(0x01ae, header), ...rec(0x043c, [...le16(65_535), 0]), ...externSheet([[0, 0, 0]])];
-    for (const globals of [overrun, bigName]) await rejectedAt(one(formula(0, sum(62, () => ref3d(0))), globals), 62 * 65_540);
+    for (const globals of [overrun, bigName]) await rejectedAt(one(formula(0, sum(62, () => ref3d(0))), globals), 62 * 65_540 + 61);
   });
 
-  it('charges internal sheet names with their quoting exactly (266 x 15,000 passes, 267 does not)', async () => {
+  it('charges internal sheet names and formula operators exactly (250 x 15,999 passes, 251 does not)', async () => {
     const sheets = (n: number) => [{ name: 'Sheet1', records: many(n, (i) => formula(i, sum(1000, () => ref3d(0, 1, 1)))) }, { name: "It's Q1", records: [] }];
     const internal = [...rec(0x01ae, [...le16(2), ...le16(0x0401)]), ...externSheet([[0, 1, 1]])];
     // "'It''s Q1'!$B$2" = 15 characters per token, 1,000 tokens per formula.
-    expect(await run(xls(sheets(266), internal))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(xls(sheets(267), internal), 267 * 15_000);
+    expect(await run(xls(sheets(250), internal))).toEqual({ err: null, calls: 1 });
+    await rejectedAt(xls(sheets(251), internal), 251 * 15_999);
   });
 
   it('charges BIFF5 ExternSheet strings (255 apostrophes: 512 + "!A1" per token)', async () => {
@@ -90,7 +90,7 @@ describe('PtgRef3d / PtgArea3d: 3-D reference text before SheetJS', () => {
     const ref5 = [0x3a, ...le16(1), ...new Array(12).fill(0), ...le16(REL), 0];
     const sheet = (n: number) => many(n, (i) => formula(i, sum(100, () => ref5)));
     expect(await run(one(sheet(77), biff5, 0x0500))).toEqual({ err: null, calls: 1 });
-    await rejectedAt(one(sheet(80), biff5, 0x0500), 78 * 100 * 515);
+    await rejectedAt(one(sheet(78), biff5, 0x0500), 78 * (100 * 515 + 99));
   });
 });
 

@@ -130,21 +130,25 @@ describe('CONTINUE records merged by SheetJS slurp()', () => {
 });
 
 describe('formula token volume (SheetJS stringifies a shared formula for every dependent cell)', () => {
-  const refTerms = (terms: number) => { const r = [0x24, ...le16(0), ...le16(1)]; for (let i = 1; i < terms; i++) r.push(0x24, ...le16(i % 60), ...le16(1), 0x03); return r; };
   const ptgExp = (r: number, c: number) => rec(0x0006, [...le16(r), ...le16(c), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(5), 0x01, ...le16(0), ...le16(0)]);
   const shrfmla = (rgce: number[]) => rec(0x04bc, [...le16(0), ...le16(65535), 0, 3, 0, 0, ...le16(rgce.length), ...rgce]);
-  it('rejects shared-formula expansion beyond the budget (70 KB -> 726 MiB before the fix)', async () => {
-    await rejected(xls([...ptgExp(0, 0), ...shrfmla(refTerms(1000)), ...many(2000, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
+  const silent = (count: number) => many(count, () => [0x19, 0x08, 0, 0]); // PtgAttrGoto: four bytes, no formula text
+  it('rejects shared-formula expansion beyond the 8 MB byte budget without charging hidden tokens as text', async () => {
+    const master = silent(1_000); // 4,000 token bytes, zero rendered characters
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_000, (i) => ptgExp(1 + i, 0))]))).toEqual({ err: null, calls: 1 });
+    await rejected(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(2_001, (i) => ptgExp(1 + i, 0))]), limit('biff-formula-bytes'));
   });
-  it('rejects ordinary formula tokens beyond the budget', async () => {
-    const long = (r: number) => { const g = refTerms(1300); return rec(0x0006, [...le16(r), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(g.length), ...g]); };
-    await rejected(xls(many(1030, long)), limit('biff-formula-bytes'));
+  it('rejects ordinary formula-token bytes beyond 8 MB when the tokens render no formula text', async () => {
+    const body = silent(16_000); // 64,000 token bytes; each BIFF record stays below 65,535 bytes.
+    const long = (r: number) => rec(0x0006, [...le16(r), ...le16(0), ...le16(15), ...new Array(8).fill(0), 0, 0, ...le32(0), ...le16(body.length), ...body]);
+    await rejected(xls(many(126, long)), limit('biff-formula-bytes'));
   });
   it('accepts many short shared-formula dependents', async () => {
-    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(refTerms(3)), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
+    const master = [0x24, ...le16(0), ...le16(1), 0x03];
+    expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
     expect(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes).toBe(8_000_000);
   });
-});
+});;
 
 let XLSX: (SheetJsLike & { write: (wb: unknown, o: unknown) => ArrayBuffer; utils: any }) | null = null;
 try { XLSX = (await import('xlsx')) as never; } catch { XLSX = null; }
