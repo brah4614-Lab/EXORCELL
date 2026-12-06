@@ -375,6 +375,260 @@ class PackageXmlScanner implements PartScanner {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Cell addresses and shared formulas as SheetJS 0.20.3 sees them (parse_ws_xml_data).
+//
+// SheetJS splits <sheetData> on the raw text: rows on /<\/(?:\w+:)?row>/, cells on
+// /<(?:\w+:)?c[ \/>]/. It reads a cell's attributes with parsexmltag() from the raw start tag up
+// to its first '>' (entities NOT decoded; `x:r`, `R` and `r_x` are all read as `r`), places the
+// cell at decode_cell(tag.r) (every digit is the row, every A-Z letter the column), and gives an
+// r-less cell the column after the one /r=["']([^"']*)["']/ last found in a raw cell chunk.
+// Divergences reproduced at b34182d, each accepted by this gate: `x:r="A40000000"` beside r="A1"
+// (40,000,000 dense rows from 1.5 KB), r="A&#57;&#57;&#57;99" (57,575,799 rows), r-less cells
+// whose text holds r="XFD" (20,000 rows took 8.5 s). The checks below make the scanner's
+// coordinates SheetJS's coordinates; the shared-formula bound depends on them.
+// ---------------------------------------------------------------------------------------------
+
+/** decode_cell() from SheetJS 0.20.3 (0-based; digits anywhere = row, A-Z anywhere = column). */
+function sheetJsDecodeCell(ref: string): { r: number; c: number } {
+  let row = 0; let column = 0;
+  for (let i = 0; i < ref.length; i++) {
+    const cc = ref.charCodeAt(i);
+    if (cc >= 48 && cc <= 57) row = 10 * row + (cc - 48);
+    else if (cc >= 65 && cc <= 90) column = 26 * column + (cc - 64);
+  }
+  return { r: row - 1, c: column - 1 };
+}
+
+/** The column SheetJS's rregex path derives from a cell's r value (upper-case prefix only). */
+function sheetJsRregexColumn(value: string): number {
+  let idx = 0;
+  for (let i = 0; i < value.length; i++) {
+    const cc = value.charCodeAt(i) - 64;
+    if (cc < 1 || cc > 26) break;
+    idx = 26 * idx + cc;
+  }
+  return idx - 1;
+}
+
+/** Length of encode_col(column) for column >= 0. */
+function encodedColumnLength(column: number): number {
+  let length = 0;
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) length++;
+  return length;
+}
+
+/** parsexmltag() stores an attribute under key `r` when its normalized name is `r` or `R`. */
+function parsexmltagKeyIsR(name: string): boolean {
+  return parsexmltagKey(name).toLowerCase() === 'r';
+}
+
+/** Raw text that SheetJS's cell-column regex /r=["']…["']/ could match. */
+const RREGEX_RISK = /r=["']/;
+
+/**
+ * Raw start/end-tag check for worksheet <c> and <row> (SheetJS reads them from raw text): the
+ * tag name must be followed by what cellregex / parsexmltag / rowregex expect, the prefix must be
+ * \w+, and no attribute value may contain '&' (parsexmltag does not decode entities) or '>'
+ * (parsexmltag stops at the first '>'). In <c> start tags '=' must be written with no white
+ * space around it, as rregex requires. None of this occurs in the 297 accepted corpus XLSX files.
+ */
+class CellTagRawCheck {
+  private state = 0; // 0 text, 1 tag name, 2 inside a tag, 3 inside a quoted attribute value
+  private name = '';
+  private checked = false;
+  private cell = false;
+  private quote = 0;
+  private prev = 0;
+  private afterEquals = false;
+  private readonly part: string;
+  constructor(part: string) { this.part = part; }
+
+  push(text: string): void {
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charCodeAt(i);
+      if (this.state === 0) {
+        if (ch === 60) { this.state = 1; this.name = ''; }
+      } else if (this.state === 1) {
+        if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || (ch === 47 && this.name !== '') || ch === 62) {
+          this.endName(ch);
+          if (ch === 62) this.state = 0;
+          else { this.state = 2; this.prev = ch; this.afterEquals = false; }
+        } else this.name += text[i];
+      } else if (this.state === 2) {
+        if (this.cell && this.afterEquals && ch !== 34 && ch !== 39) fail(this.part, 'worksheet cell attribute is not written as name="value"');
+        this.afterEquals = false;
+        if (ch === 34 || ch === 39) { this.state = 3; this.quote = ch; }
+        else if (ch === 62) this.state = 0;
+        else if (ch === 61 && this.cell) {
+          if (this.prev === 32 || this.prev === 9 || this.prev === 10 || this.prev === 13) fail(this.part, 'worksheet cell attribute is not written as name="value"');
+          this.afterEquals = true;
+        }
+        this.prev = ch;
+      } else {
+        if (ch === this.quote) { this.state = 2; this.prev = ch; }
+        else if (this.checked && (ch === 38 || ch === 62)) fail(this.part, 'worksheet row/cell/formula attribute value contains "&" or ">"');
+      }
+    }
+  }
+
+  private endName(terminator: number): void {
+    const closing = this.name.startsWith('/');
+    const name = closing ? this.name.slice(1) : this.name;
+    const colon = name.lastIndexOf(':');
+    const local = name.slice(colon + 1);
+    this.checked = false; this.cell = false;
+    if (local === 'f' && !closing) { this.checked = true; return; } // parsexmltag reads the raw si
+    if (local !== 'c' && local !== 'row') return;
+    if (colon >= 0 && !/^\w+$/.test(name.slice(0, colon))) fail(this.part, 'worksheet row/cell tag prefix is not a simple name', name);
+    if (closing) {
+      if (local === 'row' && terminator !== 62) fail(this.part, 'worksheet row end tag must be written as </row>');
+      return;
+    }
+    if (local === 'c' && terminator !== 32 && terminator !== 47 && terminator !== 62) fail(this.part, 'worksheet cell tag name must be followed by a space');
+    if (local === 'row' && terminator === 9) fail(this.part, 'worksheet row tag name must be followed by a space');
+    this.checked = true;
+    this.cell = local === 'c';
+  }
+}
+
+/** Exact count of values v in sorted `a` with v < t. */
+function countBelow(a: readonly number[], t: number): number {
+  let lo = 0; let hi = a.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (a[mid] < t) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+/** A shared master's formula text, reduced to what shift_formula_xlsx() changes. */
+interface MasterShape {
+  readonly fixed: number;          // characters no shift changes (incl. absolute parts and $1)
+  readonly rows: readonly number[]; // relative row numbers as written (sorted)
+  readonly cols: readonly number[]; // relative 0-based columns as written (sorted)
+  readonly r0: number; readonly c0: number;
+}
+/** A sound over-approximation of one or more masters (used when one key holds several). */
+interface MasterAggregate {
+  readonly fixed: number; readonly rowRefs: number; readonly columnRefs: number;
+  readonly rowLo: number; readonly rowHi: number; readonly columnHi: number;
+}
+
+const ROW_DIGIT_STEPS = [10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000];
+const COLUMN_LETTER_STEPS = [26, 702, 18_278, 475_254];
+
+/** Exact length SheetJS gives this master's text in a dependent at 0-based (R, C). */
+function shiftedLength(m: MasterShape, r: number, c: number): number {
+  const dr = r - m.r0; const dc = c - m.c0;
+  let total = m.fixed;
+  const n = m.rows.length;
+  if (n > 0) {
+    // String(v + dr): 1 character, +1 for a minus sign, +1 per power of ten reached by |v + dr|.
+    total += n + countBelow(m.rows, -dr);
+    for (const p of ROW_DIGIT_STEPS) total += (n - countBelow(m.rows, p - dr)) + countBelow(m.rows, -p - dr + 1);
+  }
+  const k = m.cols.length;
+  if (k > 0) {
+    // encode_col(col + dc): 1 letter, +1 at 26, 702, 18,278 and 475,254.
+    total += k;
+    for (const t of COLUMN_LETTER_STEPS) total += k - countBelow(m.cols, t - dc);
+  }
+  return total;
+}
+
+function aggregateOf(m: MasterShape): MasterAggregate {
+  return {
+    fixed: m.fixed, rowRefs: m.rows.length, columnRefs: m.cols.length,
+    rowLo: m.rows.length ? m.rows[0] - m.r0 : Infinity, rowHi: m.rows.length ? m.rows[m.rows.length - 1] - m.r0 : -Infinity,
+    columnHi: m.cols.length ? m.cols[m.cols.length - 1] - m.c0 : -Infinity,
+  };
+}
+
+function mergeAggregates(a: MasterAggregate, b: MasterAggregate): MasterAggregate {
+  return {
+    fixed: Math.max(a.fixed, b.fixed), rowRefs: Math.max(a.rowRefs, b.rowRefs), columnRefs: Math.max(a.columnRefs, b.columnRefs),
+    rowLo: Math.min(a.rowLo, b.rowLo), rowHi: Math.max(a.rowHi, b.rowHi), columnHi: Math.max(a.columnHi, b.columnHi),
+  };
+}
+
+/** Upper bound for an aggregate: every relative reference at the longest any of them can become. */
+function aggregateLength(a: MasterAggregate, r: number, c: number): number {
+  let total = a.fixed;
+  if (a.rowRefs > 0) total += a.rowRefs * Math.max(String(r + a.rowLo).length, String(r + a.rowHi).length);
+  if (a.columnRefs > 0) total += a.columnRefs * encodedColumnLength(Math.max(0, c + a.columnHi));
+  return total;
+}
+
+/**
+ * Formula text SheetJS 0.20.3 writes into shared-formula dependents. parse_ws_xml_data() stores a
+ * master under sharedf[parseInt(si)] and gives every cell with an empty <f> the text
+ * shift_formula_xlsx(master, masterCell, cell): each relative A1 reference matched by crefregex
+ * becomes encode_col(col + Δc) / String(row + Δr), so a 2-character `A1` becomes `A99001` far down
+ * the sheet (reproduced at b34182d: a Stage A estimate of 3,762,038 characters became 8,765,712).
+ * The scanner guarantees that SheetJS derives the same `si` key and cell addresses as it does, so
+ * each dependent is charged the exact length of the master SheetJS will use; a key that receives
+ * more than one master is charged a sound aggregate of all of them.
+ */
+class SharedFormulaBound {
+  // crefregex from SheetJS 0.20.3 (the form its try-block installs), verbatim.
+  private static readonly CREF = /(^|[^._A-Z0-9])([$]?)([A-Z]{1,2}|[A-W][A-Z]{2}|X[A-E][A-Z]|XF[A-D])([$]?)(10[0-3]\d{4}|104[0-7]\d{3}|1048[0-4]\d{2}|10485[0-6]\d|104857[0-6]|[1-9]\d{0,5})(?![_.\(A-Za-z0-9])/g;
+  private readonly masters = new Map<string, MasterShape | MasterAggregate>();
+
+  /** Record formula text SheetJS may store as a shared master (si = the plain si value, if any). */
+  addMaster(text: string, si: string | undefined, r0: number, c0: number): void {
+    const key = si === undefined ? 'NaN' : String(parseInt(si, 10));
+    let lineFeeds = 0;
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lineFeeds++;
+    let entry: MasterShape | MasterAggregate;
+    if (/[\ud800-\udfff]/.test(text)) {
+      // A numeric reference above U+FFFF decodes in SheetJS to String.fromCharCode(code & 0xFFFF),
+      // which may be a letter or digit: charge every possible reference at the grid's extremes.
+      const length = text.length + lineFeeds;
+      const refs = Math.floor((length + 1) / 3);
+      entry = { fixed: length, rowRefs: refs, columnRefs: refs, rowLo: 1 - r0, rowHi: 1_048_576 - r0, columnHi: 16_383 - c0 };
+    } else {
+      // SheetJS: unescapexml() decodes entities, then _xHHHH_; _xlfn() strips "_xlfn."; raw CR LF
+      // pairs (normalized to LF by the XML parser) stay two characters: count one extra per LF.
+      const t = text.replace(/_x([\da-fA-F]{4})_/ig, (_m, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/_xlfn\./g, '');
+      let fixed = t.length + lineFeeds;
+      const rows: number[] = []; const cols: number[] = [];
+      for (const m of t.matchAll(SharedFormulaBound.CREF)) {
+        if (m[2] !== '$') {
+          fixed -= m[3].length;
+          let col = 0;
+          for (const ch of m[3]) col = 26 * col + ch.charCodeAt(0) - 64;
+          cols.push(col - 1);
+        }
+        if (m[4] !== '$') { fixed -= m[5].length; rows.push(parseInt(m[5], 10)); }
+      }
+      rows.sort((a, b) => a - b); cols.sort((a, b) => a - b);
+      entry = { fixed, rows, cols, r0, c0 };
+    }
+    const previous = this.masters.get(key);
+    if (previous !== undefined) {
+      const a = 'rows' in previous ? aggregateOf(previous) : previous;
+      const b = 'rows' in entry ? aggregateOf(entry) : entry;
+      entry = mergeAggregates(a, b);
+    }
+    this.masters.set(key, entry);
+  }
+
+  /** Formula characters for an empty <f> with this si (SheetJS looks up sharedf[si]) at (R, C). */
+  dependent(si: string | undefined, r: number, c: number): number {
+    const m = this.masters.get(si === undefined ? 'undefined' : si);
+    if (m === undefined) return 0;
+    return 'rows' in m ? shiftedLength(m, r, c) : aggregateLength(m, r, c);
+  }
+}
+
+/** parsexmltag()'s key for an attribute name (before its lower-case alias). */
+function parsexmltagKey(name: string): string {
+  const colon = name.indexOf(':');
+  if (colon < 0) return name.indexOf('_') > 0 ? name.slice(0, name.indexOf('_')) : name;
+  return (colon === 5 && name.slice(0, 5) === 'xmlns' ? 'xmlns' : '') + name.slice(colon + 1);
+}
+
+/** Text parsexmltag() could read as an attribute (it scans the whole raw <f>…</f> of a master). */
+const ATTRIBUTE_LIKE = /\s([^"\s?>\/]+)\s*=/g;
+
 class WorksheetScanner {
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
   private readonly parser = new SaxesParser({ xmlns: true });
@@ -392,6 +646,18 @@ class WorksheetScanner {
   private dimensionSlots = 0;
   private readonly rowMax = new Map<number, number>();
   private readonly seen = new Set<string>();
+  // SheetJS's view of the current row/cell (see sheetJsDecodeCell above): tagr, tagc, cell address.
+  private readonly rawTags: CellTagRawCheck;
+  private sheetDataDepth: number | null = null;
+  private sjRow = 0;
+  private sjColumn = -1;
+  private cellDepth: number | null = null;
+  private cellR = 0;
+  private cellC = 0;
+  private cellFormulas = 0;
+  private rowHasAddresslessCell = false;
+  private rowRregexRisk = false;
+  private rowTextTail = '';
 
   private readonly part: string;
   private readonly onCell: () => void;
@@ -401,13 +667,15 @@ class WorksheetScanner {
   private readonly hyperlinks: HyperlinkRangeCollector;
   // Formula text accounting. SheetJS 0.20.3 copies a shared formula's master text, shifted, into
   // every dependent cell (shift_formula_xlsx), and the model then parses each copy. Superset: every
-  // <f> (any namespace) with text adds its length; every empty <f> counts as a dependent of the
-  // longest shared master in this sheet (SheetJS keeps shared masters per sheet).
+  // <f> (any namespace) with text adds its length; every empty <f> in a cell adds the bound
+  // SharedFormulaBound gives for its address (SheetJS keeps shared masters per sheet).
   private formulaDepth = 0;
   private formulaLength = 0;
   private formulaShared = false;
-  private sharedDependents = 0;
-  private longestSharedMaster = 0;
+  private formulaInCell = false;
+  private formulaText = '';
+  private formulaSi: string | undefined;
+  private readonly shared = new SharedFormulaBound();
   // SheetJS records every <f t="array" ref="X:Y"> and, for each later cell, scans all of them
   // (quadratic: 45,000 x 45,000 took 29.5 s). Superset: any f with an attribute value "array".
   private arrayFormulas = 0;
@@ -419,6 +687,7 @@ class WorksheetScanner {
     this.onMerge = onMerge;
     this.onFormulaCharacters = onFormulaCharacters;
     this.refs = new ReferenceIdCollector(part);
+    this.rawTags = new CellTagRawCheck(part);
     this.hyperlinks = new HyperlinkRangeCollector(part, (ref) => {
       const area = excelRangeArea(ref);
       if (area === null) fail(part, 'invalid worksheet hyperlink range', ref);
@@ -436,11 +705,16 @@ class WorksheetScanner {
     this.parser.on('cdata', () => fail(this.part, 'XML CDATA sections are not allowed before SheetJS'));
     this.parser.on('processinginstruction', () => fail(this.part, 'XML processing instructions are not allowed before SheetJS'));
     this.parser.on('opentag', (tag: SaxesTagNS) => this.open(tag));
-    this.parser.on('text', (text: string) => { if (this.formulaDepth > 0) this.formulaLength += text.length; });
+    this.parser.on('text', (text: string) => this.text(text));
     this.parser.on('closetag', (tag: SaxesTagNS) => {
       if (this.ignored) return;
       if (tag.local === 'f' && this.formulaDepth === this.depth) this.closeFormula();
+      if (this.cellDepth === this.depth) this.cellDepth = null;
+      if (this.sheetDataDepth === this.depth) this.sheetDataDepth = null;
       if (tag.local === 'row' && tag.uri === this.namespace) {
+        // An r-less cell takes its column from the last raw /r="…"/ match in its row: none may
+        // come from anything but a cell's own r attribute.
+        if (this.rowHasAddresslessCell && this.rowRregexRisk) fail(this.part, 'worksheet row with unaddressed cells contains text SheetJS could read as a cell address');
         this.row = null;
         this.rowDepth = null;
       }
@@ -455,6 +729,20 @@ class WorksheetScanner {
     this.writeText(value);
   }
 
+  private text(text: string): void {
+    if (this.formulaDepth > 0) {
+      this.formulaLength += text.length;
+      if (this.formulaInCell) this.formulaText += text;
+    }
+    if (this.row !== null) {
+      if (this.depth === this.rowDepth && /\S/.test(text)) fail(this.part, 'worksheet row contains text outside its cells');
+      if (RREGEX_RISK.test(this.rowTextTail + text)) this.rowRregexRisk = true;
+      this.rowTextTail = text.slice(-2);
+    } else if (this.sheetDataDepth !== null && this.depth === this.sheetDataDepth && /\S/.test(text)) {
+      fail(this.part, 'worksheet sheetData contains text outside its rows');
+    }
+  }
+
   finish(): WorksheetXmlBudget | null {
     let tail = '';
     try { tail = this.decoder.decode(); }
@@ -467,7 +755,6 @@ class WorksheetScanner {
       if (e instanceof InvalidArchive || e instanceof LimitExceeded) throw e;
       fail(this.part, 'malformed worksheet XML', e instanceof Error ? e.message.split('\n')[0] : String(e));
     }
-    this.onFormulaCharacters(this.sharedDependents * this.longestSharedMaster);
     let rowSlots = this.maxRow;
     for (const column of this.rowMax.values()) rowSlots += column;
     const denseSlots = Math.max(rowSlots, this.dimensionSlots);
@@ -478,6 +765,7 @@ class WorksheetScanner {
   }
 
   private writeText(value: string): void {
+    this.rawTags.push(value);
     this.refs.push(value);
     this.hyperlinks.push(value);
     for (let start = 0; start < value.length && !this.ignored;) {
@@ -503,11 +791,19 @@ class WorksheetScanner {
   private closeFormula(): void {
     this.formulaDepth = 0;
     if (this.formulaLength === 0) {
-      this.sharedDependents++;
+      // Any empty <f> in a cell (self-closing or not) may receive a shifted shared master.
+      if (this.formulaInCell) this.onFormulaCharacters(this.shared.dependent(this.formulaSi, this.cellR, this.cellC));
       return;
     }
     this.onFormulaCharacters(this.formulaLength);
-    if (this.formulaShared) this.longestSharedMaster = Math.max(this.longestSharedMaster, this.formulaLength);
+    // SheetJS stores a master when t="shared" appears anywhere in the raw <f>…</f> match.
+    if (this.formulaInCell) {
+      for (const m of this.formulaText.matchAll(ATTRIBUTE_LIKE)) {
+        if (parsexmltagKey(m[1]).toLowerCase() === 'si') fail(this.part, 'worksheet formula text could be read as a shared-formula index');
+      }
+      if (this.formulaShared || this.formulaText.includes('t="shared"')) this.shared.addMaster(this.formulaText, this.formulaSi, this.cellR, this.cellC);
+    }
+    this.formulaText = '';
   }
 
   private open(tag: SaxesTagNS): void {
@@ -538,10 +834,47 @@ class WorksheetScanner {
     }
     // SheetJS collects <(prefix:)mergeCell ref="..."> by regex whatever the namespace: count and
     // validate every mergeCell element (a superset of what the regex matches).
+    // CT_CellFormula is text-only: SheetJS would read child markup as formula text.
+    if (this.formulaDepth > 0 && this.row !== null) fail(this.part, 'worksheet cell formula contains an element');
+    // SheetJS splits rows and cells out of the raw sheetData text, so it may hold only rows, and
+    // an r-less cell's column depends on every raw /r="…"/ in its row.
+    if (this.sheetDataDepth !== null && this.depth === this.sheetDataDepth + 1 && !(tag.local === 'row' && tag.uri === this.namespace)) {
+      fail(this.part, 'worksheet sheetData may contain only rows', tag.name);
+    }
+    // SheetJS finds a cell's formula with /<(?:\w+:)?f\b…>/ and /<f[^<>]*\/>/: no other element
+    // in a cell may have a name those patterns match.
+    if (this.cellDepth !== null && tag.local !== 'f' && (tag.name.startsWith('f') || /^f[^A-Za-z0-9_]/.test(tag.local))) {
+      fail(this.part, 'worksheet cell contains an element SheetJS could read as a formula', tag.name);
+    }
+    if (this.row !== null) {
+      const isCell = tag.local === 'c' && tag.uri === this.namespace;
+      for (const a of Object.values(tag.attributes)) {
+        if (isCell && a.uri === '' && a.name === 'r') continue;
+        const risky = a.name.endsWith('r') || RREGEX_RISK.test(a.value);
+        if (isCell && (risky || parsexmltagKeyIsR(a.name))) fail(this.part, 'worksheet cell has an attribute SheetJS could read as its address', a.name);
+        if (risky) this.rowRregexRisk = true;
+      }
+    }
     if (tag.local === 'f' && this.formulaDepth === 0) {
       this.formulaDepth = this.depth;
       this.formulaLength = 0;
-      this.formulaShared = Object.values(tag.attributes).some((a) => a.value === 'shared');
+      this.formulaText = '';
+      this.formulaInCell = false;
+      if (this.row !== null) {
+        // SheetJS reads the first <f> of the raw cell chunk: allow exactly one, as the cell's child.
+        if (this.cellDepth === null || this.depth !== this.cellDepth + 1) fail(this.part, 'worksheet formula is not a direct child of a cell');
+        if (++this.cellFormulas > 1) fail(this.part, 'worksheet cell has more than one formula');
+        this.formulaInCell = true;
+        // SheetJS keys shared formulas by parsexmltag(...).si: one plain, canonical si only.
+        this.formulaSi = undefined;
+        for (const a of Object.values(tag.attributes)) {
+          if (a.uri === '' && a.name === 'si') {
+            if (!/^(0|[1-9][0-9]{0,8})$/.test(a.value)) fail(this.part, 'worksheet shared-formula index is not a plain number', a.value);
+            this.formulaSi = a.value;
+          } else if (parsexmltagKey(a.name).toLowerCase() === 'si') fail(this.part, 'worksheet formula has an attribute SheetJS could read as its shared-formula index', a.name);
+        }
+      }
+      this.formulaShared = Object.values(tag.attributes).some((a) => a.value === 'shared' || a.value.includes('t="shared"'));
       if (Object.values(tag.attributes).some((a) => a.value === 'array')) { this.arrayFormulas++; this.addArrayScan(1); }
     }
     if (tag.local === 'c') this.addArrayScan(this.arrayFormulas);
@@ -567,8 +900,15 @@ class WorksheetScanner {
       }
       return;
     }
+    if (tag.local === 'sheetData') {
+      this.sheetDataDepth = this.depth;
+      return;
+    }
     if (tag.local === 'row') {
       if (this.row !== null) fail(this.part, 'nested worksheet row element');
+      for (const a of Object.values(tag.attributes)) {
+        if (!(a.uri === '' && a.name === 'r') && parsexmltagKeyIsR(a.name)) fail(this.part, 'worksheet row has an attribute SheetJS could read as its number', a.name);
+      }
       const raw = attr(tag, 'r');
       const row = raw === undefined ? this.maxRow + 1 : Number(raw);
       if (!Number.isSafeInteger(row) || row < 1 || row > XLSX_PREFLIGHT_LIMITS.maxWorksheetRowIndex) {
@@ -577,6 +917,11 @@ class WorksheetScanner {
       this.row = row;
       this.rowDepth = this.depth;
       this.nextColumn = 1;
+      this.sjRow = raw === undefined ? this.sjRow + 1 : parseInt(raw, 10);
+      this.sjColumn = -1;
+      this.rowHasAddresslessCell = false;
+      this.rowRregexRisk = false;
+      this.rowTextTail = '';
       this.maxRow = Math.max(this.maxRow, row);
       return;
     }
@@ -586,6 +931,19 @@ class WorksheetScanner {
     const raw = attr(tag, 'r');
     const row = this.row as number;
     let column: number;
+    this.cellDepth = this.depth;
+    this.cellFormulas = 0;
+    if (raw === undefined) {
+      this.rowHasAddresslessCell = true;
+      this.sjColumn++;
+      this.cellR = this.sjRow - 1;
+      this.cellC = this.sjColumn;
+    } else {
+      this.sjColumn = sheetJsRregexColumn(raw);
+      const at = sheetJsDecodeCell(raw);
+      this.cellR = at.r;
+      this.cellC = at.c;
+    }
     if (raw === undefined) {
       column = this.nextColumn++;
     } else {

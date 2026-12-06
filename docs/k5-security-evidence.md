@@ -494,3 +494,92 @@ Implementation head `a394cbd4554066af57c2d3e8677140de4f370214`. Both GitHub Acti
   - the "Bounded" inventory rows under stress;
   - SheetJS record parsers outside the inventory.
 - **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
+
+## 14. Focused verification of the remaining formula-budget risks — 2026-12-06 (branch-only; not merged)
+
+**Scope:** a diagnostic pass starting from `b34182d39a39cb0ff8b15fea5029b287da4eec4d`. `main` was at `c883fcb`, and PR #22 was an open Draft. All runs used the real `importWorkbook()` gate and the pinned SheetJS 0.20.3 on Linux Node v22.23.5, in separate processes. Memory is the `VmHWM` peak over the RSS before the step. `USER_FILE_IMPORT_ENABLED=false` is unchanged. Everything here was implemented and reviewed by the implementing agent only and is **not** independently verified.
+
+### 14.1 X1 — XLSX shared-formula shifting (reproduced, fixed)
+- **Code path.** `parse_ws_xml_data` (xlsx.mjs, lines ~16254–16280):
+  - A master `<f t="shared" si>` is stored as `sharedf[parseInt(si)] = [ftag, text, masterCell]`.
+  - Every cell with an empty `<f …></f>` or `<f …/>` gets `shift_formula_xlsx(text, masterCell, cell)`. The self-closing branch does not check `t`.
+  - `shift_formula_str` rewrites each relative reference matched by `crefregex` to `encode_col(col+Δc)` / `encode_row(row+Δr)`, unclamped. A dependent can therefore be longer than its master (`A1` → `A99001`).
+- **Old Stage A estimate.** The sum of non-empty `<f>` text plus *dependents × longest shared master*. Calibration: the gate's reported values (4,000,022 and 4,000,321) equalled that formula exactly.
+- **Reproduction.** The fixture is valid and stays within every other limit: 99,001 cells, rows ≤ 99,001, 198,002 dense slots, a 6.8 MB worksheet in a 510 KB file. It has one master `A1+…+A1` (13 references, 38 characters) in A1 and 99,000 empty dependents below it. Two runs gave identical results:
+
+  | Measure | Result |
+  |---|---|
+  | Old Stage A estimate | **3,762,038**, accepted |
+  | `xlsx.read()` | called once |
+  | Dependents | 99,000 |
+  | SheetJS `cell.f` total | **8,765,712** (longest dependent 90 characters) |
+  | Stage B | rejected, stopping at 4,000,032 |
+  | SheetJS phase | 1.6–1.7 s |
+  | Peak memory | +81–83 MiB |
+
+  Defense in depth held, because the model was never built. The calibration case behaved the same way: 13,376 dependents of a 299-character master were estimated at 3,999,723 and produced 8,239,923 characters.
+- **Fix (`sheetBudget.ts`, `SharedFormulaBound`).** Each empty `<f>` in a cell is charged the **exact** length SheetJS will give it:
+  - It reproduces SheetJS's master text: entity decoding, `_xHHHH_`, removal of `_xlfn.`, and one extra character per line feed for raw CR LF pairs.
+  - It matches references with SheetJS's own `crefregex`, copied verbatim.
+  - It sums `String(v+Δr)` and `encode_col(c+Δc)` lengths with digit and letter thresholds over the master's sorted relative references. This is O(log n) per dependent.
+
+  The master is looked up by SheetJS's key: stored under `String(parseInt(si))`, looked up by `si`. A key that receives two masters is charged a sound aggregate of both. A text with a code point above U+FFFF is charged at the grid's extremes, because SheetJS's `fromCharCode` truncation could turn it into a letter or digit. The exact Stage B check is unchanged.
+- **Why it is conservative.** For each dependent, the charge is at least the length SheetJS produces for the master it will actually use. This holds because the scanner's cell coordinates and `si` keys are made identical to SheetJS's (§14.2): an unknown key gets 0 because SheetJS produces no formula for it, and repeated keys take the maximum over every candidate. **Not "proven impossible"**: this relies on the parity rules below and on the code reading recorded here.
+- **Results.**
+  - The reproduction is now rejected **in Stage A at 4,000,032 with zero SheetJS calls**, the exact value at which Stage B had crossed.
+  - The same shape is accepted up to **46,047 dependents (3,999,942 characters, confirmed with the real parser)** and rejected at 46,048 (4,000,032).
+  - A seeded differential check ran 56 random sheets (4 seeds). They mixed one to three masters, relative and absolute references, ranges, sheet references, strings, `_xlfn.`, `_xHHHH_` and CR LF, with dependents above, below and right of their master. Result: **0 unsound** and **0 wrongly rejected**. Stage A rejected exactly the 19 sheets whose real SheetJS total exceeded 4,000,000, and Stage B was never reached.
+  - An earlier aggregate bound (maxima across masters) was sound, but rejected 26 of those 56 sheets at 2.8–3.4M real characters, so it was replaced.
+- **Evidence:** `tests/io/sharedFormulaShift.test.ts` (6 tests, one with the real SheetJS).
+
+### 14.2 X2 — cell addresses SheetJS reads differently (reproduced while verifying X1, fixed)
+The X1 bound needs the dependent and master coordinates *as SheetJS derives them*, and they differed:
+- `parsexmltag` reads `x:r`, `R` and `r_x` as `r`, does not decode entities, and stops at the first `>`.
+- An `r`-less cell takes its column from the last raw `/r=["']…["']/` in its row.
+
+Reproduced at `b34182d` and accepted by the gate (SheetJS itself took ≤ 11 ms; the time is the gate's walk over the rows SheetJS created):
+
+| Divergence | Size | Rows created | Gate walk time |
+|---|---|---|---|
+| `x:r="A40000000"` beside `r="A1"` | 1.5 KB | 40,000,000 | 1.1 s |
+| `r="A&#57;&#57;&#57;99"` | 1.5 KB | 57,575,799 | 1.5 s |
+| 20,000 `r`-less cells whose text holds `r="XFD"` | 54 KB | rows widened to 16,384 | 8.5 s |
+
+The cost is linear, reaching minutes near row 4,294,967,294. This is the same class as §13.5.
+
+**Fix (`sheetBudget.ts`).**
+- A raw start/end-tag check, `CellTagRawCheck`, applies to `c`, `row` and `f` tags:
+  - no `&` or `>` inside attribute values;
+  - a `\w+` prefix;
+  - `<c` followed by a space, `/` or `>`;
+  - `name="value"` with no space around `=` in cells;
+  - `</row>` written exactly so.
+- No attribute other than the plain `r` may be read as `r` on `c`/`row`.
+- In a row that contains `r`-less cells, no other text or attribute may match `rregex`.
+- `<sheetData>` may contain only rows, and rows contain no text.
+- A cell has at most one `f`, as a direct child, with no child elements, and no other element whose name SheetJS's formula patterns match.
+- The plain `si` must be canonical and unique as SheetJS reads it, and formula text may not contain anything `parsexmltag` could read as `si=`.
+- The scanner tracks SheetJS's `tagr`/`tagc` and `decode_cell()` address for every cell.
+
+**Compatibility.** None of these patterns occurs in the 297 accepted corpus XLSX files (335,658 `<c>` tags; 3 files have 4,892 `r`-less cells and are still accepted). The full 771-file corpus is unchanged: **326/418 XLS and 297/353 XLSX accepted, no newly rejected file**.
+
+**Evidence:** `tests/io/cellAddressParity.test.ts` (4 tests, 20 rejected shapes with zero calls, plus `r`-less and ordinary acceptance).
+
+### 14.3 X3 — XLS `NAME` / `PtgName` (reproduced as an accounting gap; reported, not changed)
+- **Code path.** `stringify_formula` → `case 'PtgName'` pushes the defined name's full `Lbl.Name` (up to 255 characters, from `parse_Lbl`'s `cch`). The token itself is 5 bytes in BIFF8, so a formula of `PtgName`+`PtgAdd` pairs (6 bytes each) expands about 43× over the token bytes that `maxFormulaBytes` (8,000,000) counts.
+- **Reproduced** with a 255-character name and 7,799-byte formulas of 1,300 terms, each producing 332,799 characters:
+
+  | Formulas | File size | Stage A | SheetJS characters | Stage B | SheetJS phase memory and time |
+  |---|---|---|---|---|---|
+  | 13 | 104 KB | accepted | 4,326,387 | rejected | — |
+  | 100 | 791 KB | accepted | 33,279,900 | rejected | +22 MiB, 0.14 s |
+  | 500 | 3.9 MB | accepted | 166,399,500 | rejected | +23 MiB, 0.42 s |
+
+  SheetJS builds these as V8 rope strings sharing the name, and Stage B sums lengths without flattening them, so the measured cost stays small. The Stage A ceiling allows about 1,025 such formulas (≈341M characters); that size was not run.
+- **Status.** Stage A underestimates; Stage B holds. **No BIFF change was made in this pass.** A follow-up would charge `PtgName`/`PtgNameX` tokens at their name's length before SheetJS, which needs a token walk in `biff.ts`. Other name-like tokens (`PtgNameX`, 3-D references with sheet names) were not investigated.
+
+### 14.4 Status
+- **Implemented and tested locally:** X1 and X2. 34 files, 661 passed, 1 skipped (the CSP-guard permission test, which cannot run as root). Typecheck, build, the network/CSP guard and replica validation pass. CI results for the final implementation head are recorded in the PR.
+- **Reported only:** X3.
+- **Still unverified:** independent review of §12–§14; Firefox/WebKit, other operating systems and device memory; the "Bounded" inventory rows; X3's Stage A accounting.
+- **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
