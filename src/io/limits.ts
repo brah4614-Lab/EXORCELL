@@ -57,6 +57,10 @@ export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
   maxArrayConstantElements: 262_144,
   /** XTI entries stored from EXTERNSHEET records (one object per entry in SheetJS). */
   maxExternalSheetRefs: 100_000,
+  /** XFExt BIFF records; SheetJS creates one extension array for each parsed record. */
+  maxXfExtRecords: 50_000,
+  /** Extension-property entries materialized by XFExt records. */
+  maxXfExtProperties: 100_000,
   /** PtgExtraMem Ref8U range objects materialized across BIFF8 formula records. */
   maxExtraMemoryRanges: 100_000,
   /** FORMULA/ARRAY/SHRFMLA token bytes SheetJS stringifies, with each shared formula counted once per dependent cell. */
@@ -80,7 +84,7 @@ export type LimitName =
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
-  | 'xml-people-records' | 'biff-external-sheet-refs' | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
+  | 'xml-people-records' | 'biff-external-sheet-refs' | 'biff-xfext-records' | 'biff-xfext-properties' | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
   | 'biff-array-constant-elements' | 'biff-extra-memory-ranges'
   | 'formula-characters' | 'biff-continue-run' | 'worksheet-array-formula-scan';
 
@@ -100,6 +104,8 @@ const LABELS: Record<LimitName, string> = {
   'total-xml-elements': `total OOXML XML elements (${n(XLSX_PREFLIGHT_LIMITS.maxTotalXmlElements)})`,
   'xml-people-records': `OOXML threaded-comment people records (${n(XLSX_PREFLIGHT_LIMITS.maxPeopleRecords)})`,
   'biff-external-sheet-refs': `BIFF EXTERNSHEET references (${n(BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs)})`,
+  'biff-xfext-records': `BIFF XFExt records (${n(BIFF_PREFLIGHT_LIMITS.maxXfExtRecords)})`,
+  'biff-xfext-properties': `BIFF XFExt extension properties (${n(BIFF_PREFLIGHT_LIMITS.maxXfExtProperties)})`,
   'biff-records': `BIFF records (${n(BIFF_PREFLIGHT_LIMITS.maxRecords)})`,
   'biff-cell-records': `BIFF worksheet cell records (${n(BIFF_PREFLIGHT_LIMITS.maxCells)})`,
   'biff-dense-slots': `BIFF worksheet dense allocation footprint (${n(BIFF_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,

@@ -90,6 +90,8 @@ class WorkbookBudget {
   hyperlinkCells = 0;
   mergeRanges = 0;
   formulaBytes = 0;
+  xfExtRecords = 0;
+  xfExtProperties = 0;
 
   /** Formula token bytes SheetJS will stringify: own tokens plus every shared formula per dependent cell. */
   addFormulaBytes(delta: number): void {
@@ -110,6 +112,17 @@ class WorkbookBudget {
     this.mergeRanges += count;
     if (this.mergeRanges > BIFF_PREFLIGHT_LIMITS.maxMergeRanges) {
       throw new LimitExceeded('A', 'biff-merge-ranges', this.mergeRanges, BIFF_PREFLIGHT_LIMITS.maxMergeRanges);
+    }
+  }
+
+  addXfExt(properties: number): void {
+    this.xfExtRecords++;
+    if (this.xfExtRecords > BIFF_PREFLIGHT_LIMITS.maxXfExtRecords) {
+      throw new LimitExceeded('A', 'biff-xfext-records', this.xfExtRecords, BIFF_PREFLIGHT_LIMITS.maxXfExtRecords);
+    }
+    this.xfExtProperties += properties;
+    if (this.xfExtProperties > BIFF_PREFLIGHT_LIMITS.maxXfExtProperties) {
+      throw new LimitExceeded('A', 'biff-xfext-properties', this.xfExtProperties, BIFF_PREFLIGHT_LIMITS.maxXfExtProperties);
     }
   }
 
@@ -405,6 +418,31 @@ class SubstreamWork {
  */
 function inspectAnyRecord(read: StreamReader, at: number, len: number, rid: number, maxRows: number, budget: WorkbookBudget, work: SubstreamWork): void {
   work.add(rid, read, at, len);
+  if (rid === 0x087d) {
+    if (len < 8) fail('XFExt record is shorter than its fixed header');
+    const declared = u16(read, at + 6);
+    let p = at + 8;
+    const end = at + len;
+    for (let i = 0; i < declared; i++) {
+      if (p + 4 > end) fail(`XFExt declares ${declared} extension properties but the record ends before property ${i + 1}`);
+      const type = u16(read, p);
+      const cb = u16(read, p + 2);
+      if (cb < 4 || p + cb > end) fail(`XFExt property ${i + 1} has invalid size ${cb}`);
+      if (![0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f].includes(type)) {
+        fail(`XFExt has unsupported extension property type 0x${type.toString(16)}`);
+      }
+      const payload = cb - 4;
+      if ([0x04, 0x05, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0d].includes(type) && payload !== 16) {
+        fail(`XFExt colour property 0x${type.toString(16)} has invalid size ${payload}`);
+      }
+      if ((type === 0x0e || type === 0x0f) && payload !== 1 && payload !== 2) {
+        fail(`XFExt property 0x${type.toString(16)} has invalid scalar size ${payload}`);
+      }
+      p += cb;
+    }
+    if (p !== end) fail(`XFExt has ${end - p} trailing bytes after ${declared} extension properties`);
+    budget.addXfExt(declared);
+  }
   if (rid === REC_MERGECELLS) {
     if (len < 2) fail('invalid MERGEDCELLS record length');
     const count = u16(read, at);

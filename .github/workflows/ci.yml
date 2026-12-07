@@ -56,6 +56,8 @@ jobs:
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-xfext "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit
@@ -121,6 +123,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+      - name: Measure XLS XFExt parser memory at aggregate metadata limits
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-xfext "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
       - name: Install browser engines
         run: npx playwright install chromium firefox webkit
       - name: Browser smoke tests

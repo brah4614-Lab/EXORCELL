@@ -62,6 +62,26 @@ describe('EXTERNSHEET (0x0017)', () => {
   });
 });
 
+describe('XFExt (0x087D)', () => {
+  const property = () => [...le16(0x0e), ...le16(6), ...le16(0)];
+  const xfext = (count: number) => rec(0x087d, [...le16(0), ...le16(0), ...le16(0), ...le16(count), ...many(count, property)]);
+  it('accepts exactly 50,000 XFExt records and rejects the next before SheetJS', async () => {
+    expect(await run(xls(many(50_000, () => xfext(0))))).toEqual({ err: null, calls: 1 });
+    await rejected(xls(many(50_001, () => xfext(0))), limit('biff-xfext-records'));
+    expect(BIFF_PREFLIGHT_LIMITS.maxXfExtRecords).toBe(50_000);
+  });
+  it('accepts exactly 100,000 extension properties and rejects the next before SheetJS', async () => {
+    expect(await run(xls(many(1_000, () => xfext(100))))).toEqual({ err: null, calls: 1 });
+    await rejected(xls(many(1_001, () => xfext(100))), limit('biff-xfext-properties'));
+    expect(BIFF_PREFLIGHT_LIMITS.maxXfExtProperties).toBe(100_000);
+  });
+  it('rejects malformed property counts, sizes and types before SheetJS', async () => {
+    await rejected(xls(rec(0x087d, [...le16(0), ...le16(0), ...le16(0), ...le16(1)])), invalid(/XFExt declares 1 extension properties/));
+    await rejected(xls(rec(0x087d, [...le16(0), ...le16(0), ...le16(0), ...le16(1), ...le16(0x0e), ...le16(3)])), invalid(/XFExt property 1 has invalid size 3/));
+    await rejected(xls(rec(0x087d, [...le16(0), ...le16(0), ...le16(0), ...le16(1), ...le16(0xff), ...le16(4)])), invalid(/unsupported extension property type/));
+  });
+});
+
 describe('MERGEDCELLS (0x00E5)', () => {
   it('rejects a declared range count that the record does not hold (3 KB -> 1.5 GB in SheetJS)', async () => {
     await rejected(xls(many(10, () => rec(0x00e5, le16(65535)))), invalid(/MERGEDCELLS declares 65535 ranges but holds 0/));

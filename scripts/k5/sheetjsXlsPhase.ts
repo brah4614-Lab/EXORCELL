@@ -171,6 +171,17 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('PtgExtraArray XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, formulas: 1_024, rowsPerArray: 1, columnsPerArray: 256, arrayConstantElements: 262_144 }));
+} else if (process.argv[2] === 'gen-xfext') {
+  // 50,000 XFExt records x 2 extension properties = both accepted XFExt ceilings.
+  // Type 0x0E is a two-byte font-scheme scalar parsed into one nested extension tuple.
+  const property = [0x0e, 0x00, 0x06, 0x00, 0x00, 0x00];
+  const record = [0x7d, 0x08, 20, 0, 0, 0, 0, 0, 0, 0, 2, 0, ...property, ...property];
+  const records: number[] = [];
+  for (let i = 0; i < BIFF_PREFLIGHT_LIMITS.maxXfExtRecords; i++) records.push(...record);
+  const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, [{ name: 'XFExt', records }]).data }] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('XFExt stress fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, xfExtRecords: BIFF_PREFLIGHT_LIMITS.maxXfExtRecords, xfExtProperties: BIFF_PREFLIGHT_LIMITS.maxXfExtRecords * 2 }));
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
@@ -201,5 +212,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-xfext <file> | run <file>');
 }
