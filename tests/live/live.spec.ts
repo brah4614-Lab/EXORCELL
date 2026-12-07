@@ -18,7 +18,8 @@ function sampleWorkbook(bookType: 'xlsx' | 'biff8') {
     ['Gadget', 4, 5],
   ]);
   XLSX.utils.book_append_sheet(workbook, sheet, 'Data');
-  const buffer = XLSX.write(workbook, { type: 'buffer', bookType, compression: true }) as Buffer;
+  const writerType = bookType === 'biff8' ? 'xls' : 'xlsx';
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: writerType, compression: true }) as Buffer;
   return {
     name: bookType === 'xlsx' ? 'live-sample.xlsx' : 'live-sample.xls',
     mimeType: bookType === 'xlsx'
