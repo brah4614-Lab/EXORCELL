@@ -92,6 +92,11 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install GNU grep for the network/CSP guard (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install grep
+          echo "$(brew --prefix)/opt/grep/libexec/gnubin" >> "$GITHUB_PATH"
       - name: npm ci
         run: npm ci
       - name: Typecheck and unit/property tests
