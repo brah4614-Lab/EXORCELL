@@ -87,6 +87,8 @@ export function App({ client }: { client: WorkerClient }) {
   }, [client, handleFailure]);
 
   const runFile = useCallback(async (file: File) => {
+    // A new selection supersedes any previous retry target, even when this file is rejected locally.
+    setLastRequest(null);
     const extension = file.name.toLowerCase();
     if (!extension.endsWith('.xlsx') && !extension.endsWith('.xls')) {
       setError({ message: 'Choose an Excel workbook in .xlsx or .xls format.', retryable: false });
@@ -114,6 +116,8 @@ export function App({ client }: { client: WorkerClient }) {
       );
       if (res.kind !== 'result') throw new Error('Unexpected response.');
       setResult({ summary: res.summary, findings: res.findings });
+      // Do not retain the source File after a successful import; the parsed result is self-contained.
+      setLastRequest(null);
       setComparison(null);
       setPreview(null);
       setSelectedId(res.findings[0]?.id ?? null);
@@ -172,7 +176,7 @@ export function App({ client }: { client: WorkerClient }) {
         <p className={`worker-status ws-${cs.status}`} role="status" data-testid="worker-status">
           {cs.status === 'ready' ? 'Ready' : cs.status === 'busy' ? 'Analyzing…' : cs.status === 'failed' ? 'Worker failed' : 'Starting the local analysis worker…'}
         </p>
-        {result ? <button type="button" className="btn ghost" onClick={() => { setResult(null); setError(null); }}>New analysis</button> : null}
+        {result ? <button type="button" className="btn ghost" onClick={() => { setResult(null); setError(null); setLastRequest(null); setComparison(null); setPreview(null); }}>New analysis</button> : null}
       </header>
 
       {cs.status === 'failed' ? (

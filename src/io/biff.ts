@@ -336,7 +336,10 @@ function inspectWorksheetRecord(read: StreamReader, at: number, len: number, rid
   }
 
   if (rid === 0x0200) { // DIMENSIONS: BIFF5 uses 16-bit rows; BIFF8 uses 32-bit rows.
-    if ((biff8 && len !== 14) || (!biff8 && len !== 10)) fail('invalid DIMENSIONS record length');
+    // BIFF8's defined payload is 14 bytes and BIFF5's is 10. SheetJS reads those
+    // leading fields and skips the remainder; legacy POI/Excel samples append reserved
+    // bytes, so require the complete standard prefix rather than an exact record length.
+    if (len < (biff8 ? 14 : 10)) fail('invalid DIMENSIONS record length');
     const rowFirst = biff8 ? u32(read, at) : u16(read, at);
     const rowLast = biff8 ? u32(read, at + 4) : u16(read, at + 2);
     const colOffset = biff8 ? 8 : 4;
@@ -585,7 +588,13 @@ export function checkBiffGlobals(read: StreamReader, size: number): BiffVersion 
   if (u16(read, 6) !== DT_WORKBOOK_GLOBALS) bad('BOF is not a workbook-globals record');
   if (version !== 0x0600 && version !== 0x0500) bad(`unknown BIFF version 0x${version.toString(16)}`);
   const biff8 = version === 0x0600;
-  if (bofLen !== (biff8 ? 16 : 8)) bad(`BOF record length ${bofLen} does not match BIFF version`);
+  // Most BIFF8 files use a 16-byte BOF body. Older valid BIFF8 workbooks (including
+  // Apache POI's bug_42794.xls) use the 8-byte BIFF5-shaped BOF body; SheetJS reads
+  // the common version/type prefix in either form. Sheet substreams must match this
+  // workbook-level form exactly (walkSubstream receives bofLen).
+  if (biff8 ? (bofLen !== 8 && bofLen !== 16) : bofLen !== 8) {
+    bad(`BOF record length ${bofLen} does not match BIFF version`);
+  }
   if (4 + bofLen > size) bad('BOF record overruns the stream');
   const budget = new WorkbookBudget();
   budget.addRecord(); // workbook-globals BOF

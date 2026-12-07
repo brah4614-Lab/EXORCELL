@@ -346,13 +346,22 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(biffWorkbook(0x0500, [{ name: 'Old' }, { name: 'Two' }]).data)).biff).toBe('BIFF5');
   });
 
-  it('rejects BIFF BOF record lengths that do not match the declared version', () => {
+  it('accepts the legacy 8-byte BIFF8 BOF form and rejects mismatched or unsupported BOF lengths', () => {
+    const short = biffWorkbook(0x0600, [{ name: 'Data' }], [], 8);
+    expect(validateXls(xls(short.data)).biff).toBe('BIFF8');
+
     const biff8 = biffWorkbook(0x0600, [{ name: 'Data' }]);
     const biff5 = biffWorkbook(0x0500, [{ name: 'Old' }]);
-    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 8, true);
+    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 12, true);
     const mismatch5 = biff5.data.slice(); new DataView(mismatch5.buffer).setUint16(2, 16, true);
     bad(xls(mismatch8), /BOF record length/);
     bad(xls(mismatch5), /BOF record length/);
+
+    // The workbook BOF is 8 bytes, so a sheet BOF with a 16-byte body must not be accepted.
+    const mixed = short.data.slice();
+    const sheetAt = short.subs[0];
+    new DataView(mixed.buffer).setUint16(sheetAt + 2, 16, true);
+    bad(xls(mixed), /BOF record length/);
   });
 
   it('caps BoundSheet references before any per-sheet allocation', () => {
@@ -481,7 +490,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(validateXls(xls(biff8Cell, 0x0600)).biff).toBe('BIFF8');
   });
 
-  it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
+  it('accepts standard and extended BIFF8/BIFF5 DIMENSIONS payloads and normal cell records', () => {
     const biff8 = [
       ...dimensions8(0, 10, 0, 4),
       ...record(0x0208, [...le16(3), ...le16(0), ...le16(4), ...new Array(10).fill(0)]),
@@ -491,14 +500,20 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     ];
     const sst = record(0x00fc, [...le32(1), ...le32(1)]);
     expect(validateXls(xls(biff8, 0x0600, sst)).biff).toBe('BIFF8');
+    const extended8 = [...dimensions8(0, 10, 0, 4).slice(0, 4), ...dimensions8(0, 10, 0, 4).slice(4), 0, 0];
+    expect(validateXls(xls(extended8, 0x0600)).biff).toBe('BIFF8');
     const biff5 = [...dimensions5(0, 5, 0, 3), ...cell(0x0203, 1, 1, new Array(8).fill(0))];
     expect(validateXls(xls(biff5, 0x0500)).biff).toBe('BIFF5');
+    const extended5 = [...dimensions5(0, 5, 0, 3).slice(0, 4), ...dimensions5(0, 5, 0, 3).slice(4), 0, 0];
+    expect(validateXls(xls(extended5, 0x0500)).biff).toBe('BIFF5');
   });
 
   it('rejects invalid dimensions, BIFF row/column indices and malformed row records', () => {
     expect(() => validateXls(xls(dimensions8(4, 3, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 65_537, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 2, 0, 257)))).toThrow(/invalid DIMENSIONS bounds/);
+    const shortDimensions = [...dimensions8(0, 2, 0, 2).slice(0, 4), ...dimensions8(0, 2, 0, 2).slice(4, -2)];
+    expect(() => validateXls(xls(shortDimensions))).toThrow(/invalid DIMENSIONS record length/);
     expect(() => validateXls(xls(cell(0x0203, 0, 256, new Array(8).fill(0))))).toThrow(/cell range.*exceeds BIFF bounds/);
     expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257), ...new Array(10).fill(0)])))).toThrow(/invalid ROW column bounds/);
   });
