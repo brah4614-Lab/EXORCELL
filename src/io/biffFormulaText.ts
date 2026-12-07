@@ -75,8 +75,10 @@ function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, 
       return variableFunctionFormulaChars(functionId, (flags & 0x80) !== 0, args);
     }
     if (base === 0x2a || base === 0x2b || base === 0x3c || base === 0x3d) return 5;
-    if (base === 0x24 || base === 0x2c) return refFormulaChars(p, at, biff8); // PtgRef / PtgRefN
-    if (base === 0x25 || base === 0x2d) return areaFormulaChars(p, at, biff8); // PtgArea / PtgAreaN
+    if (base === 0x24) return refFormulaChars(p, at, biff8); // PtgRef is relative to the zero origin
+    if (base === 0x2c) return MAX_CELL_TEXT; // PtgRefN shifts against the current formula cell
+    if (base === 0x25) return areaFormulaChars(p, at, biff8); // PtgArea is relative to the zero origin
+    if (base === 0x2d) return MAX_RANGE_TEXT; // PtgAreaN shifts against the current formula cell
     return 0; // Name, NameX, Ref3d and Area3d are accounted for separately.
   }
 
@@ -197,7 +199,7 @@ function rangeText(r1: number, c1: number, cRel1: number, rRel1: number, r2: num
   return cellText(r1, c1, cRel1, rRel1) + 1 + cellText(r2, c2, cRel2, rRel2);
 }
 
-/** Formula text for PtgRef / PtgRefN using SheetJS's BIFF5 / BIFF8 coordinate layout. */
+/** Formula text for PtgRef using SheetJS's BIFF5 / BIFF8 coordinate layout (zero-origin shift). */
 function refFormulaChars(p: Uint8Array, at: number, biff8: boolean): number {
   if (biff8) {
     const r = u16(p, at + 1); const f = u16(p, at + 3);

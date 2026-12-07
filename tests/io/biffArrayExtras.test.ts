@@ -126,10 +126,24 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
+  it('preflights relative PtgRefN text after SheetJS shifts it by the formula cell', async () => {
+    const refN = [0x4c, 1, 0, 0, 0x80]; // row +1, absolute column A; cells near row 50,000 render $A50002
+    const expression = [...refN, ...Array.from({ length: 1_299 }, () => [...refN, 0x03]).flat()];
+    const records = Array.from({ length: 400 }, (_, i) => formula(50_000 + i, expression));
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
+  }, 60_000);
+
   it('preflights classed PtgArea output at the formula-character ceiling', async () => {
     const area = [0x45, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f, 0xff, 0x3f];
     const expression = [...area, ...Array.from({ length: 699 }, () => [...area, 0x03]).flat()];
     const records = Array.from({ length: 286 }, (_, row) => formula(row, expression));
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
+  }, 60_000);
+
+  it('preflights relative PtgAreaN text after SheetJS shifts both endpoints by the formula cell', async () => {
+    const areaN = [0x4d, 1, 0, 2, 0, 0, 0x80, 0, 0x80]; // rows +1:+2, absolute column A
+    const expression = [...areaN, ...Array.from({ length: 699 }, () => [...areaN, 0x03]).flat()];
+    const records = Array.from({ length: 360 }, (_, i) => formula(50_000 + i, expression));
     await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
