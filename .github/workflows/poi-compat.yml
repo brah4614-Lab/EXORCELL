@@ -1,0 +1,53 @@
+name: Apache POI workbook compatibility
+
+on:
+  pull_request:
+    paths:
+      - 'src/io/**'
+      - 'src/worker/**'
+      - 'scripts/k5/poiCorpus.ts'
+      - '.github/workflows/poi-compat.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  poi-corpus:
+    name: Pinned Apache POI XLS/XLSX corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install project dependencies
+        run: npm ci
+      - name: Fetch the pinned Apache POI spreadsheet corpus
+        env:
+          POI_REVISION: 2e87c6f045a251a5687016b3d1726ff55996195b
+        run: |
+          set -euo pipefail
+          POI_DIR="$RUNNER_TEMP/apache-poi"
+          git clone --filter=blob:none --no-checkout https://github.com/apache/poi.git "$POI_DIR"
+          git -C "$POI_DIR" sparse-checkout init --cone
+          git -C "$POI_DIR" sparse-checkout set test-data/spreadsheet
+          git -C "$POI_DIR" fetch --depth=1 origin "$POI_REVISION"
+          git -C "$POI_DIR" checkout --detach FETCH_HEAD
+          test -d "$POI_DIR/test-data/spreadsheet"
+      - name: Run all 771 XLS and XLSX compatibility cases
+        run: |
+          node --expose-gc scripts/k5/poiCorpus.ts \
+            "$RUNNER_TEMP/apache-poi/test-data/spreadsheet" \
+            "$RUNNER_TEMP/apache-poi-corpus-report.json"
+      - name: Upload compatibility report (metadata only)
+        if: always() && hashFiles('${{ runner.temp }}/apache-poi-corpus-report.json') != ''
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: apache-poi-xls-xlsx-compatibility
+          path: ${{ runner.temp }}/apache-poi-corpus-report.json
+          retention-days: 14
