@@ -377,10 +377,13 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
     else if (base === 0x21) pops = fixedFunctionArgCount(u16(p, pos + 1)); // PtgFunc
     else if (base === 0x22) pops = byte(p, pos + 1) & 0x7f; // PtgFuncVar
 
-    if (pops > 0) {
+    const isFunctionToken = base === 0x21 || base === 0x22;
+    if (isFunctionToken || pops > 0) {
       if (stackDepth < pops) {
         fail(`${record}: formula RPN stack underflow at token 0x${id.toString(16)} (needs ${pops}, has ${stackDepth})`);
       }
+      // A zero-argument function still pushes its rendered function call onto SheetJS's
+      // formula stack (e.g. NOW() followed by +1). Do not skip the push when pops === 0.
       stackDepth = stackDepth - pops + 1;
     } else if (
       (id === 0x18 && subtype === 0x19) // PtgList

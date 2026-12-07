@@ -62,10 +62,36 @@ describe('BIFF formula RPN stack preflight', () => {
     await rejected([0x22, 0x02, 0x01, 0x00]); // PtgFuncVar: argc=2
   });
 
+  it('accepts zero-argument fixed and variable functions as one RPN value', async () => {
+    // PtgFunc NOW (function id 74) and a zero-argument PtgFuncVar, each followed by + 1.
+    expect(await run([0x21, 0x4a, 0x00, 0x1e, 1, 0, 0x03])).toMatchObject({ err: null, calls: 1 });
+    expect(await run([0x22, 0x00, 0x4a, 0x00, 0x1e, 1, 0, 0x03])).toMatchObject({ err: null, calls: 1 });
+  });
+
   it('accepts balanced binary and function expressions', async () => {
     expect(await run([0x1e, 1, 0, 0x1e, 2, 0, 0x03])).toMatchObject({ err: null, calls: 1 });
     expect(await run([0x1e, 1, 0, 0x21, 0x02, 0x00])).toMatchObject({ err: null, calls: 1 });
     expect(await run([0x1e, 1, 0, 0x1e, 2, 0, 0x22, 0x02, 0x01, 0x00])).toMatchObject({ err: null, calls: 1 });
+  });
+
+  it('imports a SheetJS-written zero-argument NOW() formula inside a binary expression', async () => {
+    const x = XLSX as unknown as {
+      read(data: Uint8Array, opts: Record<string, unknown>): SheetJsWorkbook;
+      write(wb: unknown, opts: Record<string, unknown>): ArrayBuffer;
+      utils: { aoa_to_sheet(data: unknown[][]): Record<string, unknown>; book_new(): unknown; book_append_sheet(wb: unknown, ws: unknown, name: string): void };
+    };
+    const ws = x.utils.aoa_to_sheet([[45678]]) as Record<string, { f?: string; v?: number }>;
+    ws.A1.f = 'NOW()+1';
+    ws.A1.v = 45678;
+    const wb = x.utils.book_new();
+    x.utils.book_append_sheet(wb, ws, 'Data');
+    const bytes = new Uint8Array(x.write(wb, { type: 'array', bookType: 'xls' }));
+    let calls = 0;
+    const { model } = await importWorkbook('valid-now-formula.xls', bytes, {
+      read: (data, opts) => { calls++; return x.read(data, opts); },
+    }, { trustedInAppReplica: true });
+    expect(calls).toBe(1);
+    expect(model.sheet('Data')!.getCell(0, 0)).toMatchObject({ value: 45678 });
   });
 
   it('imports a SheetJS-written formula workbook as a valid compatibility control', async () => {
