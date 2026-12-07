@@ -1035,3 +1035,62 @@ Tested implementation head: `799b6688c9592a43ceb6913eff363a037e463a22`.
 - **Ready for the explicitly supported v1.0.0 browser-demo scope:** static Pages app, local worker, internal replicas, fix preview, exports and bounded CSV comparison.
 - **Not accepted for arbitrary user-supplied XLS/XLSX ingestion:** the 771-file Apache POI compatibility corpus was unavailable and was not executed; browser-process memory on mobile/low-memory devices and across the full Windows/macOS browser matrix remains unmeasured; the target deployment resource budget has not been validated against all combined worst cases; and no external penetration-test report or independent third-party security sign-off is recorded.
 - The local review cannot self-issue third-party approval. Do not turn on user XLS/XLSX import or market that capability as production-supported until the remaining gates are completed or explicitly accepted by the owner in a separate, documented risk-acceptance decision.
+
+
+## 23. User workbook import acceptance — 2026-12-07
+
+**Disposition:** the previously documented import-disabled 1.0.0 baseline remains unchanged on `main`. PR #23 adds a separately tested 1.1.0 candidate that enables direct user-file imports on its isolated branch. This section supersedes the earlier *current-state* statements in §§21.6 and 22.3; those sections remain as historical snapshots of the earlier release state.
+
+### 23.1 Delivered import path
+
+- Added a native file picker and drag-and-drop surface for `.xlsx` and `.xls`, with a 25 MiB file-size ceiling and zero-byte / extension checks before the worker request.
+- The browser reads the selected `File` into an `ArrayBuffer` and transfers the bytes to the same-origin Web Worker. No server endpoint, file upload, telemetry, or persistent browser storage is involved.
+- The actual file bytes are validated before the pinned SheetJS parser is called: ZIP/OOXML package structure and relationships for XLSX; CFB directory/FAT/mini-stream and BIFF5/BIFF8 framing, workbook/sheet references, metadata and formula/resource budgets for XLS.
+- File analysis results feed the existing workbook model, findings list, fix-preview overlay and JSON/Markdown export paths. The original file is not modified.
+- VBA/macros, encrypted/password-protected workbooks, XLSB, ODS, BIFF versions outside the implemented subset, and unsupported workbook structures remain outside the supported scope. Unimplemented formulas and workbook features are marked Unsupported; the engine does not invent results.
+
+### 23.2 Exact-head CI evidence for the import implementation
+
+Implementation head tested: `345855808e00351377e9942d280c82c186c95142` (the later 1.1.0 changes at the time this section was written are version/documentation updates; CI is rerun after those commits).
+
+- Linux verify, CI run [47829465600](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47829465600): **39/39 test files; 725/725 unit/property tests; 20/20 Playwright tests**. Production build, TypeScript checks, synthetic benchmark, replica generation/validation, CSP/network guard, parser stress fixtures, XLS and XLSX memory probes, and dependency audit all passed. The end-to-end flow imported both an XLSX and legacy XLS sample, reset the worker between the files, and separately rejected invalid bytes with an Excel extension.
+- Windows smoke, same CI run: **39/39 test files; 724 passed / 1 skipped** (one platform-specific test); **17 browser-smoke tests passed / 3 Linux-only memory probes skipped**. Parser resource probes, build and dependency audit passed.
+- The macOS job was queued after Linux and Windows completed; it was not yet complete when this section was first written. Do not treat this snapshot as macOS verification.
+- CodeQL workflow [47829465217](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47829465217) completed successfully. This records successful analysis execution; it is not proof that the code-scanning alert inventory is empty.
+- `npm audit --audit-level=moderate` reported **0 vulnerabilities** in the npm inventory on Linux and Windows. The separately pinned SheetJS tarball from the official CDN is outside that inventory; its exact version and integrity remain pinned in the lockfile.
+
+### 23.3 Pinned Apache POI XLS/XLSX corpus
+
+Workflow [47829465332](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47829465332) used Apache POI's `test-data/spreadsheet` directory at pinned revision `2e87c6f045a251a5687016b3d1726ff55996195b`. The runner verified the expected set of **771** `.xls` / `.xlsx` files and exercised the same Stage-A, pinned SheetJS, and workbook-model path used by direct imports (with only the release flag bypassed for this test harness).
+
+- **670 accepted; 101 rejected.**
+- Rejections: **82 invalid-archive**, **12 resource-limit**, **6 unsupported-file**, **1 parse-failure**.
+- The corpus deliberately contains fuzz/failure cases, damaged archives and containers, malformed XML/BIFF/CFB samples, nonstandard legacy workbooks, encrypted and macro-enabled files, and stress examples. Therefore 670/771 is a result for this pinned mixed test corpus, not a percentage estimate of ordinary Excel-file compatibility.
+- Some valid-looking edge cases are conservatively rejected when the XML includes constructs that could create a parser differential, or when older BIFF records are outside the implemented subset. These are compatibility limitations, not a reason to remove pre-parser protections without a source-backed fix.
+- Peak Node process RSS in this corpus run was approximately **384 MiB**; the largest individual input was about **4.53 MiB**. The corpus runner processed files sequentially and released each input before proceeding.
+
+### 23.4 Browser memory observations
+
+Linux browser-process measurements ran three repetitions at selected preflight ceilings. The figures below are the maximum observed increase above the corresponding browser-process baseline, not the total process footprint:
+
+| Workload | Chromium | Firefox | WebKit |
+|---|---:|---:|---:|
+| XLSX: 99,960 cells / 983,100 dense slots | +82 MiB | +109 MiB | +178 MiB |
+| XLS: 262,144 cells (cell ceiling) | +194 MiB | +202 MiB | +275 MiB |
+| XLS: 99,841 cells / 335,360 dense slots | +105 MiB | +105 MiB | +124 MiB |
+
+The first workload imported in about 0.9–1.0 seconds; the largest XLS workload in about 0.7–1.1 seconds on the Linux CI runner. These are synthetic stress fixtures, not user-facing performance guarantees. Windows/macOS browser smoke coverage does not provide equivalent process-memory measurements. No Android/iOS or low-memory-device memory run has been completed.
+
+### 23.5 SheetJS advisory scope
+
+The project pins SheetJS CE **0.20.3** from the official CDN with SHA-512 integrity. The official CDN currently lists 0.20.3 as its current release. The published CE advisories state that CVE-2023-30533 affects versions through 0.19.2 (fixed in 0.19.3) and CVE-2024-22363 affects versions through 0.20.1 (fixed in 0.20.2 or later). The pinned 0.20.3 version is beyond both affected ranges; this manual version check is separate from `npm audit`, which does not inventory the direct CDN tarball. See:
+- https://cdn.sheetjs.com/
+- https://cdn.sheetjs.com/advisories/CVE-2023-30533
+- https://cdn.sheetjs.com/advisories/CVE-2024-22363
+
+### 23.6 Residual acceptance and owner device smoke test
+
+- No independent third-party penetration test, external certification, or complete review of the repository's code-scanning alert inventory is claimed. The evidence here is an internal source review, targeted tests, CI, pinned-parser stress runs and CodeQL workflow execution.
+- **Owner device smoke test:** after the 1.1.0 build is deployed, open it on the target Android/desktop browser; import one ordinary XLSX and one ordinary XLS; verify sheets, values, findings, and a JSON or Markdown export; start a new analysis; then verify that a renamed non-Excel file and an oversized file are rejected with a visible error. Observe whether the browser tab remains responsive during import. Start with modest workbooks; do not begin by testing a workbook near the 25 MiB or cell-count ceiling.
+- This device check is the remaining practical confirmation for the target phone. It does not replace the automated parser/resource controls, and a successful smoke test on one device does not establish performance on all mobile devices.
+- PR #23 remains isolated from `main` while the exact-head cross-platform matrix and documentation/version commit are being completed. The Pages workflow deploys only from `main`; the draft branch is not a public preview.
