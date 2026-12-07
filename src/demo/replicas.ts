@@ -30,6 +30,7 @@ export const PHE_XLS_NAME = 'illustrative-phe-replica.xls';
 export const PHE_CSV_NAME = 'illustrative-phe-source.csv';
 export const RR_SEED = 2013;
 export const PHE_SEED = 2020;
+export const PHE_FIRST_TEST_ID = 20_200_001;
 export const PHE_SHEET_RECORDS = 65_535; // rows 2..65,536 under a header row
 export const PHE_EXTRA_RECORDS = 15_841; // illustrative count echoing the reported shortfall
 
@@ -91,7 +92,7 @@ export function buildPHEReplica(xlsx: SheetJsWriter): { xls: Uint8Array; csv: st
   for (let i = 0; i < total; i++) {
     const day = 25 + Math.floor((i / total) * 8);
     const date = day <= 30 ? `2020-09-${String(day).padStart(2, '0')}` : `2020-10-${String(day - 30).padStart(2, '0')}`;
-    const testId = 20_200_001 + i;
+    const testId = PHE_FIRST_TEST_ID + i;
     const region = regions[Math.floor(rand() * regions.length)];
     const row = [testId, date, region];
     if (i < PHE_SHEET_RECORDS) sheetRows.push(row);
