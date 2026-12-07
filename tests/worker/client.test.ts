@@ -82,6 +82,19 @@ describe('WorkerClient lifecycle (unit)', () => {
     expect(c.state.status).toBe('ready');
   });
 
+  it('routes a reset request and returns to ready after the worker releases its model', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const worker = FakeWorker.instances[0];
+    const pending = c.request({ kind: 'reset' });
+    expect(c.state.status).toBe('busy');
+    const requestId = worker.lastRequestId()!;
+    worker.emit({ kind: 'reset', requestId });
+    await expect(pending).resolves.toMatchObject({ kind: 'reset' });
+    expect(c.state.status).toBe('ready');
+  });
+
   it('transfers source CSV bytes to the worker instead of cloning the large input buffer', async () => {
     const c = newClient();
     c.start();

@@ -81,6 +81,13 @@ scope.onmessage = async (ev: MessageEvent<ToWorker>) => {
   const { requestId } = msg;
   try {
     switch (msg.kind) {
+      case 'reset': {
+        // Release the current workbook model and detector results when the user starts over.
+        model = null;
+        findings = [];
+        post({ kind: 'reset', requestId });
+        return;
+      }
       case 'analyze': {
         model = null;
         findings = [];

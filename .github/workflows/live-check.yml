@@ -7,11 +7,6 @@ on:
     workflows: [Deploy to GitHub Pages]
     types: [completed]
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/live-check.yml
-      - tests/live/**
-      - playwright.live.config.ts
 
 permissions:
   contents: read

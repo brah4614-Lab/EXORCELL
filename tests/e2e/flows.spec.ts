@@ -1,5 +1,8 @@
 // Network-silence and acceptance flows (tasks 12.1, 12.2; Requirement 2.5 a–g).
 import { test, expect, type Page } from '@playwright/test';
+import * as XLSX from 'xlsx';
+import type { Buffer } from 'node:buffer';
+import { biffWorkbook, buildCfbEx } from '../io/cfbBuilder.ts';
 import { assertNoInlineStyles, cspViolations, finish, gotoReady, installCspRecorder, networkRequests, recordRequests } from './fixtures.ts';
 
 const CSP = "default-src 'self'; connect-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -30,17 +33,95 @@ async function expectOwnerAttribution(page: Page) {
   expect(layout.overflow, 'horizontal page overflow').toBe(false);
 }
 
-test('(a) direct user-file import stays paused while local replicas remain available', async ({ page }) => {
+function sampleWorkbook(bookType: 'xlsx' | 'biff8') {
+  if (bookType === 'biff8') {
+    const xls = buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, [{ name: 'Data' }]).data }] }).bytes;
+    return {
+      name: 'sample.xls',
+      mimeType: 'application/vnd.ms-excel',
+      buffer: Buffer.from(xls),
+    };
+  }
+
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['Item', 'Quantity', 'Unit price'],
+    ['Widget', 2, 3],
+    ['Gadget', 4, 5],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Data');
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer;
+  return {
+    name: 'sample.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer,
+  };
+}
+
+test('(a) user can import XLSX and legacy XLS locally; replicas remain available', async ({ page }) => {
   const rec = await gotoReady(page);
   await expectOwnerAttribution(page);
-  const paused = page.getByTestId('file-import-paused');
-  await expect(paused).toBeVisible();
-  await expect(paused).toContainText(/temporarily disabled/i);
-  await expect(page.getByTestId('file-input')).toHaveCount(0);
+  await expect(page.getByTestId('file-input')).toHaveAttribute('accept', /\.xlsx/);
   await expect(page.getByTestId('replica-rr')).toBeVisible();
-  await page.getByTestId('replica-rr').click();
-  await expect(page.getByTestId('finding-card')).toContainText('L30:L49');
+
+  for (const kind of ['xlsx', 'biff8'] as const) {
+    const sample = sampleWorkbook(kind);
+    await page.getByTestId('file-input').setInputFiles(sample);
+    await expect(page.locator('.file-meta')).toContainText(sample.name, { timeout: 60_000 });
+    await expect(page.locator('.file-meta')).toContainText(kind === 'xlsx' ? 'XLSX' : 'XLS');
+    await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
+    if (kind === 'xlsx') await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
+    if (kind === 'xlsx') {
+      await page.getByRole('button', { name: 'New analysis' }).click();
+      // Reset is a worker request. Wait for its completion before selecting the next file.
+      await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+      await expect(page.getByTestId('file-input')).toBeEnabled();
+    }
+  }
+
   await expectOwnerAttribution(page);
+  await finish(page, rec);
+});
+
+test('(a) file selection locks competing actions until the browser finishes reading', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeArrayBuffer = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      const selectedFile = this;
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        (window as Window & { __releaseWorkbookRead?: () => Promise<void> }).__releaseWorkbookRead = async () => {
+          try { resolve(await nativeArrayBuffer.call(selectedFile)); }
+          catch (error) { reject(error); }
+        };
+      });
+    };
+  });
+  const rec = await gotoReady(page);
+  await page.getByTestId('file-input').setInputFiles(sampleWorkbook('xlsx'));
+  await expect(page.getByTestId('progress')).toContainText('Reading the workbook locally');
+  await expect(page.getByTestId('file-input')).toBeDisabled();
+  await expect(page.getByTestId('replica-rr')).toBeDisabled();
+  await expect(page.getByTestId('replica-phe')).toBeDisabled();
+
+  await page.evaluate(async () => {
+    const release = (window as Window & { __releaseWorkbookRead?: () => Promise<void> }).__releaseWorkbookRead;
+    if (!release) throw new Error('The deferred file read was not installed.');
+    await release();
+  });
+  await expect(page.locator('.file-meta')).toContainText('sample.xlsx', { timeout: 60_000 });
+  await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+  await finish(page, rec);
+});
+
+test('(a) invalid bytes with an Excel extension are rejected before workbook analysis', async ({ page }) => {
+  const rec = await gotoReady(page);
+  await page.getByTestId('file-input').setInputFiles({
+    name: 'not-a-workbook.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from('this is not a ZIP or Excel workbook'),
+  });
+  await expect(page.getByTestId('error')).toContainText(/not an Excel workbook/i);
+  await expect(page.getByTestId('workbook-dropzone')).toBeVisible();
   await finish(page, rec);
 });
 
@@ -160,5 +241,5 @@ test('keyboard: every primary action is reachable by keyboard', async ({ page })
     return els.filter((e) => !e.hasAttribute('disabled') && e.tabIndex >= 0 && !(e as HTMLInputElement).type?.includes('file')).map((e) => e.textContent?.trim() ?? e.tagName);
   });
   expect(focusable.filter((t) => /Generate/.test(t))).toHaveLength(2);
-  expect(focusable.join('|')).not.toContain('Choose a workbook');
+  await expect(page.getByText('Choose an Excel workbook')).toBeVisible();
 });

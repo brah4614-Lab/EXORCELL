@@ -5,13 +5,14 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -30,6 +31,10 @@ jobs:
         run: npm test
       - name: Production build (typecheck + CSP injection)
         run: npm run build
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: End-to-end acceptance tests against the production build
+        run: npm run test:e2e
       - name: Network/CSP guard on the build that will be published
         run: bash scripts/kiro-hooks/check-network-csp.sh
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -37,6 +42,7 @@ jobs:
           path: dist
 
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -41,6 +41,7 @@ export type ToWorker =
     | { kind: 'replica'; which: ReplicaId }
     | { kind: 'compareSource'; sheet: string; csvBytes: ArrayBuffer; hasHeader: boolean; sourceKeyColumn?: number; sheetKeyColumn?: number; sameScopeConfirmed: boolean }
     | { kind: 'previewFix'; findingId: string }
+    | { kind: 'reset' }
   ));
 
 export interface ComparisonResult {
@@ -63,6 +64,7 @@ export type FromWorker =
     | { kind: 'result'; summary: ModelSummary; findings: Finding[]; files?: DownloadFile[]; csvText?: string }
     | { kind: 'preview'; findingId: string; changes: readonly CellChange[]; result: FixPreviewResult }
     | { kind: 'comparison'; comparison: ComparisonResult }
+    | { kind: 'reset' }
     | { kind: 'error'; message: string; errorKind?: string }
   ));
 

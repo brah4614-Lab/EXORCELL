@@ -17,21 +17,33 @@ export function bofBiff8(): Uint8Array {
 export interface SheetSpec { name: string; dt?: number; bofDt?: number; records?: number[] }
 export interface BiffWorkbook { data: Uint8Array; bound: number[]; subs: number[]; globalsEnd: number }
 const rec = (id: number, body: number[]) => [id & 255, id >> 8, body.length & 255, body.length >> 8, ...body];
-const bofRec = (version: number, dt: number) => rec(0x0809, version === 0x0600
-  ? [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
-  : [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0]);
+const bofRec = (version: number, dt: number, bodyLength = version === 0x0600 ? 16 : 8) => {
+  const body = version === 0x0600
+    ? [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
+    : [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0];
+  if (bodyLength < 0 || bodyLength > body.length) throw new Error('Invalid test BOF length');
+  return rec(0x0809, body.slice(0, bodyLength));
+};
 
 /** Globals (BOF, BoundSheet per sheet, one filler record, EOF) followed by one BOF..EOF substream per sheet. */
-export function biffWorkbook(version = 0x0600, sheets: SheetSpec[] = [{ name: 'Sheet1' }], globalRecords: number[] = []): BiffWorkbook {
+export function biffWorkbook(
+  version = 0x0600,
+  sheets: SheetSpec[] = [{ name: 'Sheet1' }],
+  globalRecords: number[] = [],
+  bofBodyLength = version === 0x0600 ? 16 : 8,
+): BiffWorkbook {
   const biff8 = version === 0x0600;
+  if (biff8 ? (bofBodyLength !== 8 && bofBodyLength !== 16) : bofBodyLength !== 8) {
+    throw new Error('Invalid test BOF body length for BIFF version');
+  }
   const boundLen = (n: string) => 4 + 4 + (biff8 ? 4 : 3) + n.length;
-  const bofRecordLength = biff8 ? 20 : 12;
+  const bofRecordLength = 4 + bofBodyLength;
   const subLengths = sheets.map((sh) => bofRecordLength + (sh.records?.length ?? 0) + 4);
   const subStarts: number[] = [];
   let subOffset = 0;
   for (const length of subLengths) { subStarts.push(subOffset); subOffset += length; }
   const globalsLen = bofRecordLength + sheets.reduce((a, sh) => a + boundLen(sh.name), 0) + globalRecords.length + 6 + 4;
-  const out: number[] = [...bofRec(version, 5)];
+  const out: number[] = [...bofRec(version, 5, bofBodyLength)];
   const bound: number[] = []; const subs: number[] = [];
   sheets.forEach((sh, i) => {
     const pos = globalsLen + subStarts[i];
@@ -42,7 +54,7 @@ export function biffWorkbook(version = 0x0600, sheets: SheetSpec[] = [{ name: 'S
   for (const byte of globalRecords) out.push(byte);
   out.push(...rec(0x0042, [0xb0, 0x04]), ...rec(0x000a, []));
   sheets.forEach((sh) => {
-    out.push(...bofRec(version, sh.bofDt ?? ((sh.dt ?? 0) === 2 ? 0x20 : 0x10)));
+    out.push(...bofRec(version, sh.bofDt ?? ((sh.dt ?? 0) === 2 ? 0x20 : 0x10), bofBodyLength));
     for (const byte of sh.records ?? []) out.push(byte);
     out.push(...rec(0x000a, []));
   });

@@ -1,12 +1,10 @@
 // Bounds-checked Compound File Binary validator for legacy XLS. Before SheetJS may see the
-// bytes it proves: header fields, FAT/DIFAT structure (every FAT/DIFAT sector self-identifies
-// and is claimed once), a directory tree reachable from the root without cycles or shared
-// nodes, exactly one Workbook/Book stream (no case-variant or nested duplicate that SheetJS's
-// lenient name lookup could pick instead), chains for EVERY stream, mini stream, mini FAT and
-// directory that are in bounds, acyclic, exactly as long as their declared size, and never
-// overlapping each other; sibling trees that obey the MS-CFB colour and name-order rules with every
-// unclaimed FAT slot free; finally a BIFF BOF + framed globals substream whose BoundSheet references
-// are validated (biff.ts).
+// bytes it proves: header fields, FAT/DIFAT structure (header-listed FAT/DIFAT sectors are claimed
+// once), a directory tree reachable from the root without cycles or shared nodes, the exact direct-root
+// Workbook stream SheetJS selects (Workbook first, then Book), chains for EVERY stream, mini stream,
+// mini FAT and directory that are in bounds, acyclic, exactly as long as their declared size, and never
+// overlapping each other; sibling trees retain strict name ordering with every unclaimed FAT slot free;
+// finally a BIFF BOF + framed globals substream whose BoundSheet references are validated (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
 import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
@@ -96,7 +94,12 @@ function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: num
     const base = c.off(s);
     for (let i = 0; i < per; i++) fat[k * per + i] = c.dv.getUint32(base + i * 4, true);
   });
-  for (const s of list) if (fat[s] !== FATSECT) bad(`FAT sector ${s} is not marked as a FAT sector`);
+  // Some widely-used legacy CFB writers (including Apache POI's date-windowing fixtures) list a
+  // FAT sector in the header DIFAT but leave its own FAT entry as ENDOFCHAIN instead of FATSECT.
+  // The header list is authoritative for locating FAT sectors; we still claim every such sector
+  // before any chain walk, so no stream/directory/miniFAT chain can overlap it. FREESECT or an
+  // ordinary sector link remains invalid here.
+  for (const s of list) if (fat[s] !== FATSECT && fat[s] !== ENDOFCHAIN) bad(`FAT sector ${s} is neither marked FAT nor ENDOFCHAIN`);
   for (const s of difat) if (fat[s] !== DIFSECT) bad(`DIFAT sector ${s} is not marked as a DIFAT sector`);
   c.fat = fat;
 }
@@ -107,29 +110,34 @@ function readDirectory(c: Container, sectors: number[], major: number): DirEntry
     for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
       const p = c.off(s) + e * DIR_ENTRY;
       const nameLen = c.dv.getUint16(p + 64, true);
+      const type = c.bytes[p + 66];
+      if ((type !== 0 || nameLen !== 0) && (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0)) {
+        bad(`directory entry ${out.length}: name length ${nameLen}`);
+      }
       let name = '';
       if (nameLen >= 2 && nameLen <= 64 && nameLen % 2 === 0) {
+        // Match SheetJS's UTF-16 decoder: it excludes the final two bytes even when a
+        // legacy writer did not store a NUL terminator in an otherwise bounded name field.
         for (let i = 0; i < nameLen / 2 - 1; i++) name += String.fromCharCode(c.dv.getUint16(p + i * 2, true));
       }
       out.push({
-        idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
+        idx: out.length, name, type, color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
         child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
         // MS-CFB 2.6.3: old 512-byte-sector writers may leave the high DWORD
         // uninitialized; for v3, readers MUST ignore it and use the low DWORD.
         size: c.dv.getUint32(p + 120, true) + (major === 3 ? 0 : c.dv.getUint32(p + 124, true) * 0x100000000),
       });
       const d = out[out.length - 1];
-      if (d.type !== 0) checkEntryName(c, p, d, nameLen);
-      else if (nameLen !== 0 && (nameLen > 64 || nameLen % 2)) bad(`directory entry ${d.idx}: bad name length`);
+      if (d.type !== 0) checkEntryName(c, p, d, nameLen, !(d.idx === 0 && d.type === 5));
     }
   }
   return out;
 }
 
-function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number): void {
+function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number, requireTerminator = true): void {
   if (d.type !== 1 && d.type !== 2 && d.type !== 5) bad(`directory entry ${d.idx}: unknown object type ${d.type}`);
   if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) bad(`directory entry ${d.idx}: name length ${nameLen}`);
-  if (c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
+  if (requireTerminator && c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
   if (d.size > 0xffffffff) bad(`directory entry ${d.idx}: stream size above 4 GB`);
   if (d.color !== 0 && d.color !== 1) bad(`directory entry ${d.idx}: color flag ${d.color} is neither red nor black`);
 }
@@ -168,7 +176,6 @@ function checkTree(entries: DirEntry[]): Set<number> {
   return level;
 }
 
-const RED = 0;
 /** Simple (single code unit) uppercase mapping; characters whose full mapping expands are left unchanged. */
 const upper = (ch: string): string => { const u = ch.toUpperCase(); return u.length === 1 ? u : ch; };
 /** MS-CFB 2.6.4 name order: shorter stored name length first, then uppercased UTF-16 code units. */
@@ -182,33 +189,48 @@ function compareNames(a: string, b: string): number {
   return 0;
 }
 
-/** MS-CFB 2.6.4 sibling-tree rules: black root, no red node with a red child, strict ordering (so unique names). */
+/** MS-CFB sibling-tree topology and strict name order. Colour balance is advisory for this reader:
+ * SheetJS traverses the validated links without using the red/black colours, and real POI/Excel
+ * compatibility fixtures contain red roots/red parent-child pairs. Keep colour-byte range validation,
+ * cycle/shared-node checks and strict ordering; those are the safety-relevant invariants here. */
 function checkSiblingTrees(entries: DirEntry[]): void {
   for (const owner of entries) {
     if ((owner.type !== 1 && owner.type !== 5) || owner.child === NOSTREAM) continue;
-    if (entries[owner.child].color === RED) bad(`directory entry ${owner.child}: the root of a sibling tree must be black`);
-    const stack = [{ i: owner.child, lo: -1, hi: -1, parentRed: false }];
+    const stack = [{ i: owner.child, lo: -1, hi: -1 }];
     while (stack.length) {
-      const { i, lo, hi, parentRed } = stack.pop() as { i: number; lo: number; hi: number; parentRed: boolean };
+      const { i, lo, hi } = stack.pop() as { i: number; lo: number; hi: number };
       const e = entries[i];
-      const red = e.color === RED;
-      if (red && parentRed) bad(`directory entry ${i}: a red node has a red parent`);
       if (lo >= 0 && compareNames(e.name, entries[lo].name) <= 0) bad(`directory entry ${i}: sibling name is not greater than entry ${lo} (order or duplicate)`);
       if (hi >= 0 && compareNames(e.name, entries[hi].name) >= 0) bad(`directory entry ${i}: sibling name is not less than entry ${hi} (order or duplicate)`);
-      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i, parentRed: red });
-      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi, parentRed: red });
+      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i });
+      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi });
     }
   }
 }
 
 function selectWorkbook(entries: DirEntry[], rootLevel: Set<number>): DirEntry {
-  const hits = entries.filter((e) => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
-  if (hits.length === 0) throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
-  if (hits.length > 1) bad('more than one Workbook/Book entry (ambiguous stream selection)');
-  const w = hits[0];
-  if (w.type !== 2) bad('Workbook/Book entry is not a stream');
-  if (!rootLevel.has(w.idx)) bad('Workbook/Book stream is not a direct child of the root');
-  return w;
+  // SheetJS 0.20.3 calls CFB.find('/Workbook') first and only falls back to CFB.find('/Book').
+  // Some legitimate legacy files contain both streams. Match that deterministic parser behavior
+  // instead of rejecting a file that SheetJS itself will parse unambiguously.
+  const isWorkbookName = (e: DirEntry): boolean => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase());
+  // SheetJS keeps type-0 directory slots in FileIndex and its fallback filename lookup can
+  // still match their retained names. Reject only a stale slot that could impersonate Workbook/Book;
+  // other stale names are common in old Excel files and do not affect file selection.
+  if (entries.some((e) => e.type === 0 && isWorkbookName(e))) {
+    bad('unallocated Workbook/Book directory entry could shadow SheetJS stream selection');
+  }
+  const hits = entries.filter((e) => e.type !== 0 && isWorkbookName(e));
+  const direct = hits.filter((e) => rootLevel.has(e.idx));
+  const workbooks = direct.filter((e) => e.name.toUpperCase() === 'WORKBOOK');
+  const books = direct.filter((e) => e.name.toUpperCase() === 'BOOK');
+  if (workbooks.length > 1 || books.length > 1) bad('duplicate direct-root Workbook/Book stream');
+  const selected = workbooks[0] ?? books[0];
+  if (!selected) {
+    if (hits.length > 0) bad('Workbook/Book stream is not a direct child of the root');
+    throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
+  }
+  if (selected.type !== 2) bad('Workbook/Book entry is not a stream');
+  return selected;
 }
 
 export function validateXls(bytes: Uint8Array): XlsInfo {
@@ -231,6 +253,12 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   const entries = readDirectory(c, dirChain, major);
   const root = entries[0];
   const rootLevel = checkTree(entries);
+  // Legacy XLS VBA projects are stored under the reserved _VBA_PROJECT_CUR storage.
+  // SheetJS only reads the project when bookVBA is requested, but workbook macros are
+  // outside EXORCELL's supported subset: reject the project before any parser sees it.
+  if (entries.some((e) => e.type === 1 && e.name.toUpperCase() === '_VBA_PROJECT_CUR')) {
+    throw new UnsupportedFile('VBA macro projects are not supported.');
+  }
   const selected = selectWorkbook(entries, rootLevel);
   checkSiblingTrees(entries);
 

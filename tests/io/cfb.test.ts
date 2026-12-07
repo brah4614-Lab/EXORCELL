@@ -106,11 +106,13 @@ describe('CFB: header', () => {
 });
 
 describe('CFB: FAT and DIFAT', () => {
-  it('FAT list entry out of bounds, duplicated, or not marked as FAT', () => {
+  it('FAT list entry out of bounds, duplicated, or marked free', () => {
     bad(mut(regular(), (d) => d.setUint32(76, 99999, true)), /out of bounds/);
     bad(mut(regular(), (d) => d.setUint32(76, ENDOFCHAIN, true)), /FAT sector list entry/);
     const b = regular();
-    bad(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), FREESECT, true)), /not marked as a FAT sector/);
+    // Legacy but real Excel/POI files can leave the header-listed FAT sector as ENDOFCHAIN.
+    expect(validateXls(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), ENDOFCHAIN, true))).biff).toBe('BIFF8');
+    bad(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), FREESECT, true)), /neither marked FAT nor ENDOFCHAIN/);
     const wide = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }], fatPad: 200 });
     expect(wide.layout.fatSectors.length).toBe(2);
     bad(mut(wide, (d) => d.setUint32(80, wide.layout.fatSectors[0], true)), /used twice/);
@@ -167,18 +169,34 @@ describe('CFB: stream selection (validator and SheetJS must see the same stream)
     for (let i = 0; i < name.length; i++) d.setUint16(p + i * 2, name.charCodeAt(i), true);
     d.setUint16(p + 64, (name.length + 1) * 2, true);
   });
-  it('Workbook plus Book, or a case-variant duplicate, is ambiguous', () => {
-    bad(rename(two(), 2, 'Book'), /more than one Workbook\/Book/);
-    bad(rename(two(), 2, 'workbook'), /more than one Workbook\/Book/);
+  it('matches SheetJS selection when Workbook and Book coexist; rejects same-role duplicates', () => {
+    // SheetJS selects the direct-root Workbook stream first and falls back to Book only if absent.
+    const both = buildCfbEx({ streams: [
+      { name: 'Workbook', data: workbookStream(9000) },
+      { name: 'Book', data: workbookStream(9000) },
+    ] });
+    expect(validateXls(both.bytes).stream).toBe('Workbook');
+
+    const duplicate = buildCfbEx({ streams: [
+      { name: 'Workbook', data: workbookStream(9000) },
+      { name: 'workbook', data: workbookStream(9000) },
+    ] });
+    bad(duplicate.bytes, /duplicate direct-root Workbook\/Book stream/);
   });
-  it('a duplicate hidden in an unallocated slot is still ambiguous', () => {
+  it('ignores stale unallocated names but rejects an unallocated Workbook/Book shadow', () => {
     const b = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }] });
+    expect(validateXls(mut(b, (d, l, by) => {
+      const p = l.dirEntryOffset(3);
+      'OldName'.split('').forEach((ch, i) => d.setUint16(p + i * 2, ch.charCodeAt(0), true));
+      d.setUint16(p + 64, 16, true);
+      by[p + 66] = 0;
+    })).biff).toBe('BIFF8');
     bad(mut(b, (d, l, by) => {
       const p = l.dirEntryOffset(3);
       'Book'.split('').forEach((ch, i) => d.setUint16(p + i * 2, ch.charCodeAt(0), true));
       d.setUint16(p + 64, 10, true);
       by[p + 66] = 0;
-    }), /more than one Workbook\/Book/);
+    }), /unallocated Workbook\/Book directory entry/);
   });
   it('Workbook that is a storage, or nested under another storage, is rejected', () => {
     bad(mut(regular(), (_d, l, by) => { by[l.dirEntryOffset(1) + 66] = 1; }), /not a stream/);
@@ -277,13 +295,13 @@ describe('CFB: MS-CFB 2.6.4 sibling trees and 2.3 free-sector bookkeeping', () =
     const short = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }, { name: 'Zzz', data: new Uint8Array(100) }] });
     expect(validateXls(short.bytes).biff).toBe('BIFF8'); // 'Zzz' sorts before 'Workbook' because it is shorter
   });
-  it('rejects an invalid color flag and a red sibling-tree root', () => {
+  it('rejects an invalid colour byte but accepts a red sibling-tree root', () => {
     const b = two();
     bad(mut(b, (_d, l, by) => { by[color(l, 2)] = 2; }), /color flag/);
-    bad(mut(b, (_d, l, by) => { by[color(l, 1)] = 0; }), /root of a sibling tree must be black/);
+    expect(validateXls(mut(b, (_d, l, by) => { by[color(l, 1)] = 0; })).biff).toBe('BIFF8');
   });
-  it('rejects a red node with a red child', () => {
-    bad(mut(three(), (_d, l, by) => { by[color(l, 2)] = 0; by[color(l, 3)] = 0; }), /red parent/);
+  it('accepts red/black colour imbalance when topology and name ordering remain valid', () => {
+    expect(validateXls(mut(three(), (_d, l, by) => { by[color(l, 1)] = 0; by[color(l, 2)] = 0; by[color(l, 3)] = 0; })).biff).toBe('BIFF8');
   });
   it('rejects wrong order: a longer name on the left, a shorter name on the right (length first)', () => {
     const b = two(); // Workbook(1) with Other(2) as its left child
@@ -328,13 +346,22 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(biffWorkbook(0x0500, [{ name: 'Old' }, { name: 'Two' }]).data)).biff).toBe('BIFF5');
   });
 
-  it('rejects BIFF BOF record lengths that do not match the declared version', () => {
+  it('accepts the legacy 8-byte BIFF8 BOF form and rejects mismatched or unsupported BOF lengths', () => {
+    const short = biffWorkbook(0x0600, [{ name: 'Data' }], [], 8);
+    expect(validateXls(xls(short.data)).biff).toBe('BIFF8');
+
     const biff8 = biffWorkbook(0x0600, [{ name: 'Data' }]);
     const biff5 = biffWorkbook(0x0500, [{ name: 'Old' }]);
-    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 8, true);
+    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 12, true);
     const mismatch5 = biff5.data.slice(); new DataView(mismatch5.buffer).setUint16(2, 16, true);
     bad(xls(mismatch8), /BOF record length/);
     bad(xls(mismatch5), /BOF record length/);
+
+    // The workbook BOF is 8 bytes, so a sheet BOF with a 16-byte body must not be accepted.
+    const mixed = short.data.slice();
+    const sheetAt = short.subs[0];
+    new DataView(mixed.buffer).setUint16(sheetAt + 2, 4, true);
+    bad(xls(mixed), /BOF record length/);
   });
 
   it('caps BoundSheet references before any per-sheet allocation', () => {
@@ -463,7 +490,7 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(validateXls(xls(biff8Cell, 0x0600)).biff).toBe('BIFF8');
   });
 
-  it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
+  it('accepts standard and extended BIFF8/BIFF5 DIMENSIONS payloads and normal cell records', () => {
     const biff8 = [
       ...dimensions8(0, 10, 0, 4),
       ...record(0x0208, [...le16(3), ...le16(0), ...le16(4), ...new Array(10).fill(0)]),
@@ -473,14 +500,25 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     ];
     const sst = record(0x00fc, [...le32(1), ...le32(1)]);
     expect(validateXls(xls(biff8, 0x0600, sst)).biff).toBe('BIFF8');
+    const extended8 = dimensions8(0, 10, 0, 4);
+    extended8[2] = 16;
+    extended8.push(0, 0);
+    expect(validateXls(xls(extended8, 0x0600)).biff).toBe('BIFF8');
     const biff5 = [...dimensions5(0, 5, 0, 3), ...cell(0x0203, 1, 1, new Array(8).fill(0))];
     expect(validateXls(xls(biff5, 0x0500)).biff).toBe('BIFF5');
+    const extended5 = dimensions5(0, 5, 0, 3);
+    extended5[2] = 12;
+    extended5.push(0, 0);
+    expect(validateXls(xls(extended5, 0x0500)).biff).toBe('BIFF5');
   });
 
   it('rejects invalid dimensions, BIFF row/column indices and malformed row records', () => {
     expect(() => validateXls(xls(dimensions8(4, 3, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 65_537, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 2, 0, 257)))).toThrow(/invalid DIMENSIONS bounds/);
+    const shortDimensions = dimensions8(0, 2, 0, 2).slice(0, -2);
+    shortDimensions[2] = 12;
+    expect(() => validateXls(xls(shortDimensions))).toThrow(/invalid DIMENSIONS record length/);
     expect(() => validateXls(xls(cell(0x0203, 0, 256, new Array(8).fill(0))))).toThrow(/cell range.*exceeds BIFF bounds/);
     expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257), ...new Array(10).fill(0)])))).toThrow(/invalid ROW column bounds/);
   });
@@ -620,10 +658,11 @@ describe('XLS gate: SheetJS handoff', () => {
       expect(xl.calls).toBe(0);
     }
   });
-  it('with the user-import policy disabled even a valid XLS is blocked before any CFB parsing', async () => {
+  it('valid user XLS passes the same CFB/BIFF gates before reaching SheetJS', async () => {
     const xl = spy();
-    await expect(importWorkbook('a.xls', regular().bytes, xl)).rejects.toThrow(/temporarily disabled/);
-    expect(xl.calls).toBe(0);
+    const { model } = await importWorkbook('a.xls', regular().bytes, xl);
+    expect(model.container).toBe('xls');
+    expect(xl.calls).toBe(1);
   });
 });
 
