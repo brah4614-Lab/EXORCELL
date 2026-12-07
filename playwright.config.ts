@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// Full acceptance suite on Chromium; a focused production-worker smoke also runs on Firefox and WebKit.
-// This is browser-engine coverage on the Linux CI image, not cross-OS or mobile-device certification.
+// Full acceptance suite on Chromium; compatibility smoke and Linux process-memory probes
+// run on Firefox and WebKit too. Browser-process memory on Linux is not cross-OS/mobile certification.
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 180_000,
@@ -15,8 +15,8 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox-smoke', testMatch: /browser-compat\.spec\.ts/, use: { browserName: 'firefox' } },
-    { name: 'webkit-smoke', testMatch: /browser-compat\.spec\.ts/, use: { browserName: 'webkit' } },
+    { name: 'firefox-smoke', testMatch: /(?:browser-compat|browser-memory)\\.spec\\.ts/, use: { browserName: 'firefox' } },
+    { name: 'webkit-smoke', testMatch: /(?:browser-compat|browser-memory)\\.spec\\.ts/, use: { browserName: 'webkit' } },
   ],
   webServer: {
     command: 'npx vite preview --port 4173 --strictPort --host 127.0.0.1',
