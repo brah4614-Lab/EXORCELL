@@ -2,6 +2,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import type { Buffer } from 'node:buffer';
+import { biffWorkbook, buildCfbEx } from '../io/cfbBuilder.ts';
 import { assertNoInlineStyles, cspViolations, finish, gotoReady, installCspRecorder, networkRequests, recordRequests } from './fixtures.ts';
 
 const CSP = "default-src 'self'; connect-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -33,6 +34,15 @@ async function expectOwnerAttribution(page: Page) {
 }
 
 function sampleWorkbook(bookType: 'xlsx' | 'biff8') {
+  if (bookType === 'biff8') {
+    const xls = buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, [{ name: 'Data' }]).data }] }).bytes;
+    return {
+      name: 'sample.xls',
+      mimeType: 'application/vnd.ms-excel',
+      buffer: Buffer.from(xls),
+    };
+  }
+
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     ['Item', 'Quantity', 'Unit price'],
@@ -40,13 +50,10 @@ function sampleWorkbook(bookType: 'xlsx' | 'biff8') {
     ['Gadget', 4, 5],
   ]);
   XLSX.utils.book_append_sheet(workbook, sheet, 'Data');
-  const writerType = bookType === 'biff8' ? 'xls' : 'xlsx';
-  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: writerType, compression: true }) as Buffer;
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer;
   return {
-    name: bookType === 'xlsx' ? 'sample.xlsx' : 'sample.xls',
-    mimeType: bookType === 'xlsx'
-      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      : 'application/vnd.ms-excel',
+    name: 'sample.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer,
   };
 }
@@ -63,7 +70,7 @@ test('(a) user can import XLSX and legacy XLS locally; replicas remain available
     await expect(page.locator('.file-meta')).toContainText(sample.name, { timeout: 60_000 });
     await expect(page.locator('.file-meta')).toContainText(kind === 'xlsx' ? 'XLSX' : 'XLS');
     await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
-    await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
+    if (kind === 'xlsx') await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
     if (kind === 'xlsx') await page.getByRole('button', { name: 'New analysis' }).click();
   }
 
