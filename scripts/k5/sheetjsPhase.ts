@@ -30,10 +30,11 @@ if (!isMainThread) {
       throw new Error(`preflight allowed an over-budget workbook: cells=${preflightCells}, denseSlots=${denseSlots}`);
     }
     const sheetJsBytes = bytes.slice();
-    const wb = XLSX.read(sheetJsBytes, {
+    const parseOptions: XLSX.ParsingOptions & { people?: unknown[] } = {
       type: 'array', dense: true, cellFormula: true, cellHTML: false, cellText: false,
       cellDates: false, cellStyles: false, cellNF: false, sheetStubs: false, bookVBA: false,
-    });
+    };
+    const wb = XLSX.read(sheetJsBytes, parseOptions);
     const firstSheet = wb.Sheets[wb.SheetNames[0]] as { '!data'?: ({ v?: unknown } | undefined)[][]; A1?: { v?: unknown } };
     const rows = firstSheet['!data']?.length;
     const firstCellValue = firstSheet['!data']?.[0]?.[0]?.v ?? firstSheet.A1?.v;
@@ -43,12 +44,12 @@ if (!isMainThread) {
     if (workerData.people) {
       const preflightPeople = a.packageScan.peopleRecords.get('xl/persons/person.xml') ?? 0;
       if (preflightPeople !== 10_000) throw new Error(`Stage A counted ${preflightPeople} person records, expected 10,000`);
-      const book = wb as unknown as { People?: unknown[]; people?: unknown[]; Workbook?: { People?: unknown[]; people?: unknown[] } };
-      const people = [book.People, book.people, book.Workbook?.People, book.Workbook?.people].find(Array.isArray);
-      if (!Array.isArray(people) || people.length !== 10_000) {
-        throw new Error(`SheetJS materialized ${Array.isArray(people) ? people.length : 'no'} people entries; workbook keys: ${Object.keys(wb).join(',')}`);
+      // SheetJS 0.20.3 stores parse_people_xml() output on the caller's options object (opts.people),
+      // not on the returned workbook. Observe that exact parser output without changing its behavior.
+      if (!Array.isArray(parseOptions.people) || parseOptions.people.length !== 10_000) {
+        throw new Error(`SheetJS materialized ${Array.isArray(parseOptions.people) ? parseOptions.people.length : 'no'} people entries on parse options`);
       }
-      parsedPeople = people.length;
+      parsedPeople = parseOptions.people.length;
     }
     if (workerData.metadata) {
       const expectedLastSharedString = 's' + (299_998).toString(36).padStart(6, '0');
