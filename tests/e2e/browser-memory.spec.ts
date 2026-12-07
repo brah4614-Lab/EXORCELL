@@ -1,10 +1,13 @@
-// Chromium memory measurement for representative XLSX/XLS imports (evidence, not a pass/fail budget).
+// Browser-process memory measurements for representative XLSX/XLS imports (evidence, not a pass/fail budget).
 //
-// What is measured: the operating-system resident set (VmRSS) and its high-water mark (VmHWM) of the
-// Chromium renderer process that hosts the page and its dedicated worker, read from /proc on the
-// Linux runner. The worker runs the production import gate plus SheetJS 0.20.3 (bundled here with
-// Vite, like the app worker) on the same ceiling fixtures the Node probes use (scripts/k5). This is
-// browser-process memory: it is neither a JavaScript-heap figure nor comparable 1:1 with Node RSS.
+// Linux only: samples the renderer/content-process RSS and high-water mark (VmHWM) of the
+// browser process(es) hosting the page and its dedicated probe worker. Firefox and WebKit may
+// split those contexts across processes, so the measurement sums all matching content processes.
+// This is process RSS, not JavaScript heap, total browser/system memory, other OSes, or mobile.
+//
+// The worker runs the production import gate plus pinned SheetJS 0.20.3 on the same ceiling
+// fixtures as the Node probes. The goal is to expose engine-specific memory behavior, not to
+// claim that a successful CI sample establishes a universal resource ceiling.
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -12,26 +15,29 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium-only measurement');
-test.skip(process.platform !== 'linux', 'reads /proc on the Linux runner');
-
+test.skip(process.platform !== 'linux', 'browser process sampling uses Linux /proc');
 const RUNS = 3;
 
-function rendererPids(): Set<number> {
+function rendererPids(browserName: string): Set<number> {
   const pids = new Set<number>();
   for (const d of readdirSync('/proc')) {
-    if (!/^\d+$/.test(d)) continue;
+    if (!/^\\d+$/.test(d)) continue;
     try {
       const cmd = readFileSync(`/proc/${d}/cmdline`, 'utf8');
-      if (cmd.includes('--type=renderer')) pids.add(Number(d));
+      const matches = browserName === 'chromium'
+        ? cmd.includes('--type=renderer')
+        : browserName === 'firefox'
+          ? cmd.includes('-contentproc')
+          : cmd.includes('WebKitWebProcess');
+      if (matches) pids.add(Number(d));
     } catch { /* process exited */ }
   }
   return pids;
 }
 
 function memMiB(pid: number): { rss: number; hwm: number } {
-  const s = readFileSync(`/proc/${pid}/status`, 'utf8');
-  const kib = (k: string) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(s)?.[1] ?? NaN);
+  const status = readFileSync(`/proc/${pid}/status`, 'utf8');
+  const kib = (key: string) => Number(new RegExp(`${key}:\\\\s+(\\\\d+)`).exec(status)?.[1] ?? NaN);
   return { rss: kib('VmRSS') / 1024, hwm: kib('VmHWM') / 1024 };
 }
 
@@ -50,7 +56,7 @@ async function probeBundle(): Promise<string> {
     },
   });
   const outputs = (Array.isArray(out) ? out : [out]) as { output: { type: string; code?: string }[] }[];
-  const chunk = outputs.flatMap((o) => o.output).find((c) => c.type === 'chunk');
+  const chunk = outputs.flatMap((item) => item.output).find((candidate) => candidate.type === 'chunk');
   if (!chunk?.code) throw new Error('probe bundle not produced');
   return chunk.code;
 }
@@ -70,50 +76,68 @@ function fixtures(dir: string): { label: string; name: string; path: string }[] 
   ];
 }
 
-test('browser memory: Chromium renderer RSS for XLSX/XLS imports at the preflight ceilings', async ({ browser, browserName }, testInfo) => {
+test('browser memory: renderer/content-process RSS for XLSX/XLS imports at preflight ceilings', async ({ browser, browserName }, testInfo) => {
   test.setTimeout(900_000);
   const code = await probeBundle();
   const dir = mkdtempSync(join(tmpdir(), 'exorcell-browser-mem-'));
   const baseURL = testInfo.project.use.baseURL as string;
-  for (const fx of fixtures(dir)) {
-    const b64 = readFileSync(fx.path).toString('base64');
+  for (const fixture of fixtures(dir)) {
+    const b64 = readFileSync(fixture.path).toString('base64');
     for (let run = 1; run <= RUNS; run++) {
-      const before = rendererPids();
       const context = await browser.newContext({ baseURL });
       const page = await context.newPage();
       await page.goto('/');
       await expect(page.getByTestId('worker-status')).toHaveText('Ready', { timeout: 60_000 });
-      // Bytes and the probe worker are in place before the baseline is read.
+      // Place the bytes and create the probe worker before measuring the baseline.
       await page.evaluate(async ({ code, b64 }) => {
-        const w = window as unknown as { __probe: Worker; __bytes: ArrayBuffer };
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        w.__bytes = bytes.buffer;
-        w.__probe = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-        await new Promise<void>((ok) => { w.__probe.onmessage = (e) => { if ((e.data as { ready?: boolean }).ready) ok(); }; });
-      }, { code, b64 });
-      const pids = [...rendererPids()].filter((p) => !before.has(p));
-      expect(pids.length, 'a new renderer process for the page').toBeGreaterThan(0);
-      await page.waitForTimeout(500);
-      const baseline = new Map(pids.map((p) => [p, memMiB(p)]));
-      const reset = pids.map(resetHwm).every(Boolean);
-      const result = await page.evaluate(({ name }) => {
-        const w = window as unknown as { __probe: Worker; __bytes: ArrayBuffer };
-        return new Promise<{ ok: boolean; ms: number; cells?: number; error?: string }>((ok) => {
-          w.__probe.onmessage = (e) => ok(e.data);
-          w.__probe.postMessage({ name, bytes: w.__bytes }, [w.__bytes]);
+        const workerState = window as unknown as { __probe: Worker; __bytes: ArrayBuffer };
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        workerState.__bytes = bytes.buffer;
+        workerState.__probe = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+        await new Promise<void>((resolveReady) => {
+          workerState.__probe.onmessage = (event) => { if ((event.data as { ready?: boolean }).ready) resolveReady(); };
         });
-      }, { name: fx.name });
+      }, { code, b64 });
+      await page.waitForTimeout(750);
+
+      const pids = [...rendererPids(browserName)];
+      expect(pids.length, `a live ${browserName} content process for the page/worker`).toBeGreaterThan(0);
+      const baseline = new Map(pids.map((pid) => [pid, memMiB(pid)]));
+      const reset = pids.map(resetHwm).every(Boolean);
+      expect(reset, 'reset each content process VmHWM before import').toBe(true);
+
+      const result = await page.evaluate(({ name }) => {
+        const workerState = window as unknown as { __probe: Worker; __bytes: ArrayBuffer };
+        return new Promise<{ ok: boolean; ms: number; cells?: number; error?: string }>((resolveResult) => {
+          workerState.__probe.onmessage = (event) => resolveResult(event.data);
+          workerState.__probe.postMessage({ name, bytes: workerState.__bytes }, [workerState.__bytes]);
+        });
+      }, { name: fixture.name });
       expect(result.ok, result.error).toBe(true);
-      const after = new Map(pids.map((p) => [p, memMiB(p)]));
-      const pid = pids.reduce((a, b) => (after.get(b)!.hwm - baseline.get(b)!.rss > after.get(a)!.hwm - baseline.get(a)!.rss ? b : a));
+
+      const after = new Map<number, { rss: number; hwm: number }>();
+      for (const pid of pids) {
+        try { after.set(pid, memMiB(pid)); } catch { /* a process exited; omitted from retained RSS */ }
+      }
+      const aggregatePeakOverBaselineMiB = pids.reduce((sum, pid) => {
+        const before = baseline.get(pid);
+        const now = after.get(pid);
+        return sum + (before && now ? Math.max(0, now.hwm - before.rss) : 0);
+      }, 0);
+      const aggregateBaselineRssMiB = [...baseline.values()].reduce((sum, value) => sum + value.rss, 0);
+      const aggregatePeakRssMiB = pids.reduce((sum, pid) => sum + (after.get(pid)?.hwm ?? 0), 0);
+      const aggregateRetainedRssMiB = [...after.values()].reduce((sum, value) => sum + value.rss, 0);
       const line = {
         browser: browserName, version: browser.version(), os: `${process.platform} ${process.arch}`,
-        workload: fx.label, run, importMs: result.ms, modelCells: result.cells, rendererPid: pid,
-        baselineRssMiB: Math.round(baseline.get(pid)!.rss), peakHwmMiB: Math.round(after.get(pid)!.hwm),
-        peakOverBaselineMiB: Math.round(after.get(pid)!.hwm - baseline.get(pid)!.rss),
-        retainedRssMiB: Math.round(after.get(pid)!.rss), hwmResetBeforeImport: reset,
+        workload: fixture.label, run, importMs: result.ms, modelCells: result.cells,
+        sampledContentProcesses: pids.length,
+        aggregateBaselineRssMiB: Math.round(aggregateBaselineRssMiB),
+        aggregatePeakHwmMiB: Math.round(aggregatePeakRssMiB),
+        aggregatePeakOverBaselineMiB: Math.round(aggregatePeakOverBaselineMiB),
+        aggregateRetainedRssMiB: Math.round(aggregateRetainedRssMiB),
+        hwmResetBeforeImport: reset,
       };
       console.log(`BROWSER-MEMORY ${JSON.stringify(line)}`);
       testInfo.annotations.push({ type: 'browser-memory', description: JSON.stringify(line) });
