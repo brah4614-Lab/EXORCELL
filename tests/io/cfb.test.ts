@@ -183,14 +183,20 @@ describe('CFB: stream selection (validator and SheetJS must see the same stream)
     ] });
     bad(duplicate.bytes, /duplicate direct-root Workbook\/Book stream/);
   });
-  it('rejects an unallocated directory entry carrying a fake Workbook name', () => {
+  it('ignores stale unallocated names but rejects an unallocated Workbook/Book shadow', () => {
     const b = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }] });
+    expect(validateXls(mut(b, (d, l, by) => {
+      const p = l.dirEntryOffset(3);
+      'OldName'.split('').forEach((ch, i) => d.setUint16(p + i * 2, ch.charCodeAt(0), true));
+      d.setUint16(p + 64, 16, true);
+      by[p + 66] = 0;
+    })).biff).toBe('BIFF8');
     bad(mut(b, (d, l, by) => {
       const p = l.dirEntryOffset(3);
       'Book'.split('').forEach((ch, i) => d.setUint16(p + i * 2, ch.charCodeAt(0), true));
       d.setUint16(p + 64, 10, true);
       by[p + 66] = 0;
-    }), /unallocated directory entry .* has a name/);
+    }), /unallocated Workbook\/Book directory entry/);
   });
   it('Workbook that is a storage, or nested under another storage, is rejected', () => {
     bad(mut(regular(), (_d, l, by) => { by[l.dirEntryOffset(1) + 66] = 1; }), /not a stream/);

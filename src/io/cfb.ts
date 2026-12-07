@@ -110,29 +110,34 @@ function readDirectory(c: Container, sectors: number[], major: number): DirEntry
     for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
       const p = c.off(s) + e * DIR_ENTRY;
       const nameLen = c.dv.getUint16(p + 64, true);
+      const type = c.bytes[p + 66];
+      if ((type !== 0 || nameLen !== 0) && (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0)) {
+        bad(`directory entry ${out.length}: name length ${nameLen}`);
+      }
       let name = '';
       if (nameLen >= 2 && nameLen <= 64 && nameLen % 2 === 0) {
+        // Match SheetJS's UTF-16 decoder: it excludes the final two bytes even when a
+        // legacy writer did not store a NUL terminator in an otherwise bounded name field.
         for (let i = 0; i < nameLen / 2 - 1; i++) name += String.fromCharCode(c.dv.getUint16(p + i * 2, true));
       }
       out.push({
-        idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
+        idx: out.length, name, type, color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
         child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
         // MS-CFB 2.6.3: old 512-byte-sector writers may leave the high DWORD
         // uninitialized; for v3, readers MUST ignore it and use the low DWORD.
         size: c.dv.getUint32(p + 120, true) + (major === 3 ? 0 : c.dv.getUint32(p + 124, true) * 0x100000000),
       });
       const d = out[out.length - 1];
-      if (d.type !== 0) checkEntryName(c, p, d, nameLen);
-      else if (nameLen !== 0) bad(`directory entry ${d.idx}: unallocated directory entry ${d.idx} has a name`);
+      if (d.type !== 0) checkEntryName(c, p, d, nameLen, !(d.idx === 0 && d.type === 5));
     }
   }
   return out;
 }
 
-function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number): void {
+function checkEntryName(c: Container, p: number, d: DirEntry, nameLen: number, requireTerminator = true): void {
   if (d.type !== 1 && d.type !== 2 && d.type !== 5) bad(`directory entry ${d.idx}: unknown object type ${d.type}`);
   if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) bad(`directory entry ${d.idx}: name length ${nameLen}`);
-  if (c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
+  if (requireTerminator && c.dv.getUint16(p + nameLen - 2, true) !== 0) bad(`directory entry ${d.idx}: name is not NUL-terminated`);
   if (d.size > 0xffffffff) bad(`directory entry ${d.idx}: stream size above 4 GB`);
   if (d.color !== 0 && d.color !== 1) bad(`directory entry ${d.idx}: color flag ${d.color} is neither red nor black`);
 }
@@ -207,7 +212,14 @@ function selectWorkbook(entries: DirEntry[], rootLevel: Set<number>): DirEntry {
   // SheetJS 0.20.3 calls CFB.find('/Workbook') first and only falls back to CFB.find('/Book').
   // Some legitimate legacy files contain both streams. Match that deterministic parser behavior
   // instead of rejecting a file that SheetJS itself will parse unambiguously.
-  const hits = entries.filter((e) => e.type !== 0 && e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
+  const isWorkbookName = (e: DirEntry): boolean => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase());
+  // SheetJS keeps type-0 directory slots in FileIndex and its fallback filename lookup can
+  // still match their retained names. Reject only a stale slot that could impersonate Workbook/Book;
+  // other stale names are common in old Excel files and do not affect file selection.
+  if (entries.some((e) => e.type === 0 && isWorkbookName(e))) {
+    bad('unallocated Workbook/Book directory entry could shadow SheetJS stream selection');
+  }
+  const hits = entries.filter((e) => e.type !== 0 && isWorkbookName(e));
   const direct = hits.filter((e) => rootLevel.has(e.idx));
   const workbooks = direct.filter((e) => e.name.toUpperCase() === 'WORKBOOK');
   const books = direct.filter((e) => e.name.toUpperCase() === 'BOOK');
