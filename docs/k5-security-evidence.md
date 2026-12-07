@@ -1,18 +1,18 @@
 # K5 — XLSX/XLS security acceptance evidence
 
 Date: 2026-12-04. Branch: `security/k5-ooxml-semantic-validation-20261204`, started from `main` at `a70dbce7160d30e09c7b214dbc1a3948a162604f` (main had not advanced).
-`USER_FILE_IMPORT_ENABLED` is `false` and was never changed. Replicas use the separate internal `trustedInAppReplica` path and still work.
+The opening baseline below records the original 1.0.0 state: `USER_FILE_IMPORT_ENABLED=false` on `main`. PR #23's isolated 1.1.0 candidate changes that flag to `true`; see §23. Built-in replicas continue to use the separate internal `trustedInAppReplica` path.
 
 ## Decision
 
-**Current-state note (2026-12-07):** Sections 1–11 preserve earlier review snapshots. Section 12 supersedes older package/CFB descriptions; Sections 18.1–18.2 supersede the older BIFF inventory and formula-text gaps recorded in §§13.6 and 17.5. Sections 20–21 record the latest memory, BIFF RPN and exact-head CI follow-ups. F-01 and F-02 are closed at implementation/test level on the PR branch, but this is not independent security acceptance. F-03 is partially closed by selected stress measurements; remaining inventory gaps are listed in §§18–20. F-04 remains open. The acceptance decision remains NOT ACCEPTED for both formats.
+**Current-state note (2026-12-07):** This opening decision table and §§1–22 describe the import-disabled 1.0.0 baseline and earlier internal K5 review snapshots. `main` remains 1.0.0 with `USER_FILE_IMPORT_ENABLED=false`. PR #23 carries a separate 1.1.0 candidate that enables local XLSX/XLS imports; its current scope, test evidence and remaining acceptance gates are documented in §23, which supersedes earlier release-state descriptions. The 1.1.0 candidate is not deployed.
 
 | Format | Decision | Deciding reasons |
 |---|---|---|
 | XLSX | **NOT ACCEPTED** | Pre-SheetJS XML/cell/dense-slot limits, a content-type/relationship package boundary (§12.1) and hyperlink/merge range budgets (§12.3) are implemented with empirical Linux/Node measurements. Memory is not a formal cross-runtime bound, no browser memory measurement was possible for this pass, and the remediation has not yet been independently re-reviewed. |
 | XLS | **NOT ACCEPTED** | CFB, property-set (§12.2) and BIFF preflight are implemented, including the loop-driving records found in §12.4; however, the BIFF scan is not a complete semantic parser of every SheetJS record parser, cross-runtime evidence is incomplete, and the remediation has not yet been independently re-reviewed. |
 
-Acceptance of one format does not enable the other, and neither is enabled.
+For the 1.0.0 baseline described in this table, acceptance of one format did not enable the other; neither was enabled.
 
 ## 1. OOXML semantic validation (`src/io/ooxml.ts`, `src/io/xml.ts`)
 
@@ -1063,11 +1063,12 @@ Implementation head tested: `345855808e00351377e9942d280c82c186c95142` (the late
 
 Workflow [47829465332](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47829465332) used Apache POI's `test-data/spreadsheet` directory at pinned revision `2e87c6f045a251a5687016b3d1726ff55996195b`. The runner verified the expected set of **771** `.xls` / `.xlsx` files and exercised the same Stage-A, pinned SheetJS, and workbook-model path used by direct imports (with only the release flag bypassed for this test harness).
 
-- **670 accepted; 101 rejected.**
-- Rejections: **82 invalid-archive**, **12 resource-limit**, **6 unsupported-file**, **1 parse-failure**.
-- The corpus deliberately contains fuzz/failure cases, damaged archives and containers, malformed XML/BIFF/CFB samples, nonstandard legacy workbooks, encrypted and macro-enabled files, and stress examples. Therefore 670/771 is a result for this pinned mixed test corpus, not a percentage estimate of ordinary Excel-file compatibility.
-- Some valid-looking edge cases are conservatively rejected when the XML includes constructs that could create a parser differential, or when older BIFF records are outside the implemented subset. These are compatibility limitations, not a reason to remove pre-parser protections without a source-backed fix.
-- Peak Node process RSS in this corpus run was approximately **384 MiB**; the largest individual input was about **4.53 MiB**. The corpus runner processed files sequentially and released each input before proceeding.
+- **623 accepted; 148 rejected** on implementation head `b90c80969abcf1dce2516f4c64eb7a6110caa0d4`, workflow [47848083060](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47848083060).
+- Rejections: **82 invalid-archive**, **10 resource-limit**, **55 unsupported-file**, **1 parse-failure**.
+- Of the unsupported cases, **49** are legacy XLS files containing the reserved `_VBA_PROJECT_CUR` CFB storage (VBA projects), **one** is a BIFF macro/VBA sheet, and **five** are other unsupported/non-Excel containers. The explicit regression controls `SimpleMacro.xls` and `SquareMacro.xls` must reject as `unsupported-file`; the workflow fails if either is accepted.
+- The corpus deliberately contains fuzz/failure cases, damaged archives and containers, malformed XML/BIFF/CFB samples, nonstandard legacy workbooks, encrypted and macro-enabled files, and stress examples. Therefore 623/771 is a result for this pinned mixed test corpus, not a percentage estimate of ordinary Excel-file compatibility.
+- Some valid-looking edge cases are conservatively rejected when the XML includes constructs that could create a parser differential, when legacy VBA/macro structures are present, or when older BIFF records are outside the implemented subset. These are compatibility limitations, not a reason to remove pre-parser protections without a source-backed fix.
+- Peak Node process RSS in this corpus run was **338,161,664 bytes (~322.5 MiB)**; the largest individual input was **4,746,305 bytes (~4.53 MB)**. The corpus runner processed files sequentially and released each input before proceeding.
 
 ### 23.4 Browser memory observations
 
