@@ -906,3 +906,16 @@ These are separate measurements, not a combined worst-case workbook test. They m
 - The repository has no recorded independent third-party penetration-test report or formal security sign-off. The PR has no independent review submission recorded at this checkpoint.
 - `USER_FILE_IMPORT_ENABLED=false` remains in force. Built-in illustrative replicas remain on their separate trusted in-app path. The application/repository build and the tested in-app flows are CI-green, but **untrusted user XLS/XLSX import is not accepted for production**.
 - PR #22 remains Draft and unmerged. Do not merge, deploy a public import-enabled release, or enable direct user workbook import until an independent security review and runtime-memory assessment have been completed or explicitly accepted by the owner with documented risk acceptance.
+
+
+### 20.4 Linux Chromium renderer-process memory — PR CI run `47742346227`
+
+The exact current PR-head workflow also ran `tests/e2e/browser-memory.spec.ts` in Chromium **159.0.8154.6** on **Linux x64**. The probe measures the renderer process hosting the page and its dedicated worker, using Linux `VmHWM` after resetting the high-water mark before import. Each workload was repeated three times; this is process RSS, not JavaScript heap, total browser memory, or a cross-platform guarantee.
+
+| Workload | Import time (three runs) | Peak above renderer baseline | Baseline → peak RSS |
+|---|---:|---:|---:|
+| XLSX: 99,960 cells / 983,100 dense slots | 564–574 ms | **82–84 MiB** | 174 MiB → 256–258 MiB |
+| XLS: 262,144 cells | 519–533 ms | **194 MiB** | 186 MiB → 380 MiB |
+| XLS: 99,841 cells / 335,360 dense slots | 207–220 ms | **105 MiB** | 177 MiB → 283 MiB |
+
+All nine samples reset the renderer high-water mark successfully. Windows and macOS skipped this Linux `/proc`-based browser-memory probe; their CI jobs still ran the configured browser compatibility smoke tests and Node parser-RSS fixtures. Firefox and WebKit parser-memory, Windows/macOS browser-process memory, mobile devices, combined all-maxima workbooks, and target-device memory budgets remain unmeasured. In particular, the **194 MiB** XLS renderer increase and **380 MiB** observed renderer peak are material and must not be treated as safe for low-memory/mobile devices.
