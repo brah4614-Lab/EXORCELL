@@ -200,14 +200,16 @@ if (!isMainThread) {
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, compObjStreamBytes: compObj.length }));
 } else if (process.argv[2] === 'gen-xfext') {
   // 50,000 XFExt records x 2 extension properties = both accepted XFExt ceilings.
-  // XFExt is an FRT record: SheetJS first consumes the leading 0x087D rt marker,
-  // then parse_XFExt consumes its 8-byte fixed header and the extension-property list.
+  // XFExt has R.r=12 in SheetJS 0.20.3: a 12-byte FRT header (rt plus 10 skipped bytes),
+  // followed by parse_XFExt's 8-byte fixed header and the extension-property list.
   // Type 0x0E is a two-byte font-scheme scalar parsed into one nested extension tuple.
   const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
   const property = [...le16(0x0e), ...le16(6), ...le16(0)];
-  const payload = [...le16(0x087d), ...le16(0), ...le16(0), ...le16(0), ...le16(2), ...property, ...property];
+  const frtHeader = [...le16(0x087d), ...new Array(10).fill(0)];
+  const xfExtHeader = [...le16(0), ...le16(0), ...le16(0), ...le16(2)];
+  const payload = [...frtHeader, ...xfExtHeader, ...property, ...property];
   const record = [0x7d, 0x08, payload.length & 255, payload.length >>> 8, ...payload];
-  if (payload.length !== 22 || record.length !== 26) throw new Error('XFExt fixture framing is inconsistent with the SheetJS parser');
+  if (payload.length !== 32 || record.length !== 36) throw new Error('XFExt fixture framing is inconsistent with the SheetJS parser');
   const records: number[] = [];
   for (let i = 0; i < BIFF_PREFLIGHT_LIMITS.maxXfExtRecords; i++) records.push(...record);
   const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, [{ name: 'XFExt', records }]).data }] }).bytes;
