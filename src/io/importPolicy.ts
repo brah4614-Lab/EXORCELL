@@ -1,12 +1,9 @@
 /**
  * Release policy for untrusted user-supplied workbook files.
  *
- * This remains false until the XLSX Stage-A and XLS CFB/BIFF security-acceptance
- * gates are independently completed and the owner approves re-enabling imports.
- * Built-in replicas are generated in memory by EXORCELL and use a separate
- * internal-only import option; they do not expose a user-file ingestion path.
+ * User uploads are enabled only after the owner-authorized K5 parser review, the
+ * pinned Apache POI compatibility run, browser end-to-end coverage, and resource
+ * acceptance gates pass. Built-in replicas still use their separate internal-only
+ * option and do not rely on this flag.
  */
-export const USER_FILE_IMPORT_ENABLED = false;
-
-export const USER_FILE_IMPORT_PAUSE_REASON =
-  'Direct .xlsx/.xls file import is temporarily disabled while the ZIP/OOXML and CFB/BIFF security acceptance gates are completed. The in-browser illustrative replicas remain available.';
+export const USER_FILE_IMPORT_ENABLED = true;

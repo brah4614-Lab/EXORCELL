@@ -15,6 +15,7 @@ import { FindingCard } from './FindingCard.tsx';
 import { SourceCompare, type CompareInput } from './SourceCompare.tsx';
 import { downloadBytes } from './download.ts';
 import { setRule } from './dynamicStyles.ts';
+import { FILE_LIMITS } from '../io/limits.ts';
 
 export const APP_VERSION = '1.0.0';
 
@@ -35,7 +36,11 @@ export function App({ client }: { client: WorkerClient }) {
   const [sheetName, setSheetName] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<FixPreviewResult | null>(null);
-  const [lastRequest, setLastRequest] = useState<{ body: RequestBody; replica?: ReplicaId } | null>(null);
+  const [lastRequest, setLastRequest] = useState<
+    | { kind: 'worker'; body: RequestBody; replica?: ReplicaId }
+    | { kind: 'file'; file: File }
+    | null
+  >(null);
   const [showCompare, setShowCompare] = useState(false);
 
   useEffect(() => client.subscribe(setCs), [client]);
@@ -64,7 +69,7 @@ export function App({ client }: { client: WorkerClient }) {
   const run = useCallback(async (body: RequestBody, replica?: ReplicaId) => {
     setError(null);
     setProgress({ stage: 'Starting', pct: 1 });
-    setLastRequest({ body, replica });
+    setLastRequest({ kind: 'worker', body, replica });
     try {
       const res = await client.request(body, (stage, pct) => setProgress({ stage, pct }));
       if (res.kind !== 'result') throw new Error('Unexpected response.');
@@ -81,9 +86,50 @@ export function App({ client }: { client: WorkerClient }) {
     }
   }, [client, handleFailure]);
 
+  const runFile = useCallback(async (file: File) => {
+    const extension = file.name.toLowerCase();
+    if (!extension.endsWith('.xlsx') && !extension.endsWith('.xls')) {
+      setError({ message: 'Choose an Excel workbook in .xlsx or .xls format.', retryable: false });
+      return;
+    }
+    if (file.size === 0) {
+      setError({ message: 'The selected file is empty. Choose a non-empty Excel workbook.', retryable: false });
+      return;
+    }
+    if (file.size > FILE_LIMITS.maxFileBytes) {
+      const maxMiB = FILE_LIMITS.maxFileBytes / (1024 * 1024);
+      setError({ message: `This file is larger than the ${maxMiB} MiB limit. No part of it was analyzed.`, retryable: false });
+      return;
+    }
+
+    setError(null);
+    setProgress({ stage: 'Reading the workbook locally', pct: 2 });
+    setLastRequest({ kind: 'file', file });
+    try {
+      // Keep the File object for a possible retry; only its fresh ArrayBuffer is transferred to the worker.
+      const bytes = await file.arrayBuffer();
+      const res = await client.request(
+        { kind: 'analyze', fileName: file.name, bytes },
+        (stage, pct) => setProgress({ stage, pct }),
+      );
+      if (res.kind !== 'result') throw new Error('Unexpected response.');
+      setResult({ summary: res.summary, findings: res.findings });
+      setComparison(null);
+      setPreview(null);
+      setSelectedId(res.findings[0]?.id ?? null);
+      setSheetName(res.summary.sheets[0]?.name ?? null);
+      setShowCompare(false);
+    } catch (e) {
+      handleFailure(e);
+    } finally {
+      setProgress(null);
+    }
+  }, [client, handleFailure]);
+
   const retry = () => {
     if (cs.status === 'failed') { client.retry(); return; }
-    if (lastRequest) void run(lastRequest.body, lastRequest.replica);
+    if (lastRequest?.kind === 'file') void runFile(lastRequest.file);
+    else if (lastRequest?.kind === 'worker') void run(lastRequest.body, lastRequest.replica);
     else setError(null);
   };
 
@@ -146,16 +192,16 @@ export function App({ client }: { client: WorkerClient }) {
         </div>
       ) : null}
 
-      {busy && progress ? (
+      {progress ? (
         <div className="progress" role="status" aria-live="polite" data-testid="progress">
           <p>{progress.stage}… <span className="mono">{progress.pct}%</span></p>
           <div className="progress-track"><div className="progress-fill" /></div>
-          <button type="button" className="btn danger" onClick={() => client.cancel()} data-testid="cancel">Cancel</button>
+          <button type="button" className={busy ? 'btn danger' : 'btn ghost'} onClick={() => client.cancel()} disabled={!busy} data-testid="cancel">{busy ? 'Cancel' : 'Preparing…'}</button>
         </div>
       ) : null}
 
       {!result ? (
-        <DropZone disabled={!ready} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} />
+        <DropZone disabled={!ready} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} onFile={(file) => void runFile(file)} />
       ) : (
         <main className="workspace">
           <div className="sheet-tabs" role="tablist" aria-label="Sheets">
