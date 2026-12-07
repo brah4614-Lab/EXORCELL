@@ -17,7 +17,7 @@ import { downloadBytes } from './download.ts';
 import { setRule } from './dynamicStyles.ts';
 import { FILE_LIMITS } from '../io/limits.ts';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 interface Result {
   summary: ModelSummary;
