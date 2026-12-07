@@ -101,5 +101,5 @@ export function buildPHEReplica(xlsx: SheetJsWriter): { xls: Uint8Array; csv: st
   const wb = xlsx.utils.book_new();
   xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet(sheetRows), 'Cases');
   const xls = toBytes(xlsx.write(wb, { type: 'array', bookType: 'biff8' }));
-  return { xls, csv: csvLines.join('\\n') + '\\n' };
+  return { xls, csv: csvLines.join('\n') + '\n' };
 }
