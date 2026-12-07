@@ -10,7 +10,7 @@ const scope = self as unknown as { postMessage(m: unknown): void; onmessage: ((e
 // MessagePort message events do not carry a sender origin; e.origin is empty and cannot authenticate
 // this channel. The worker is created only by browser-memory.spec.ts and is not shared with other pages.
 
-// codeql[js/missing-origin-check]
+// codeql[js/missing-origin-check] DedicatedWorker MessagePort events carry no sender origin; this worker is private to its creator.
 scope.onmessage = async (e: MessageEvent) => {
   const data: unknown = e.data;
   if (!data || typeof data !== 'object') {
