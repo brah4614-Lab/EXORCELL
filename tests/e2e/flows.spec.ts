@@ -83,6 +83,36 @@ test('(a) user can import XLSX and legacy XLS locally; replicas remain available
   await finish(page, rec);
 });
 
+test('(a) file selection locks competing actions until the browser finishes reading', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeArrayBuffer = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      const selectedFile = this;
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        (window as Window & { __releaseWorkbookRead?: () => Promise<void> }).__releaseWorkbookRead = async () => {
+          try { resolve(await nativeArrayBuffer.call(selectedFile)); }
+          catch (error) { reject(error); }
+        };
+      });
+    };
+  });
+  const rec = await gotoReady(page);
+  await page.getByTestId('file-input').setInputFiles(sampleWorkbook('xlsx'));
+  await expect(page.getByTestId('progress')).toContainText('Reading the workbook locally');
+  await expect(page.getByTestId('file-input')).toBeDisabled();
+  await expect(page.getByTestId('replica-rr')).toBeDisabled();
+  await expect(page.getByTestId('replica-phe')).toBeDisabled();
+
+  await page.evaluate(async () => {
+    const release = (window as Window & { __releaseWorkbookRead?: () => Promise<void> }).__releaseWorkbookRead;
+    if (!release) throw new Error('The deferred file read was not installed.');
+    await release();
+  });
+  await expect(page.locator('.file-meta')).toContainText('sample.xlsx', { timeout: 60_000 });
+  await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+  await finish(page, rec);
+});
+
 test('(a) invalid bytes with an Excel extension are rejected before workbook analysis', async ({ page }) => {
   const rec = await gotoReady(page);
   await page.getByTestId('file-input').setInputFiles({
