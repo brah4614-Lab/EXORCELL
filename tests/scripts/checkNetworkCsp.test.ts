@@ -89,7 +89,8 @@ describe('guard: fail-closed inputs', () => {
   it('fails when index.html is missing', () => fail({ setup: (r) => rmSync(join(r, 'index.html')) }));
   it('fails when src/ contains a symlink', () =>
     fail({ setup: (r) => symlinkSync('/nonexistent/x.ts', join(r, 'src', 'link.ts')) }));
-  it.skipIf(process.getuid?.() === 0)('fails when find cannot read a subdirectory of src/', () =>
+  // chmod(000) exercises POSIX directory permissions; Windows chmod does not model Windows ACLs.
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('fails when find cannot read a subdirectory of src/', () =>
     fail({
       setup: (r) => {
         mkdirSync(join(r, 'src', 'locked'));
