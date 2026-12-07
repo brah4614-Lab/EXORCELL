@@ -61,6 +61,8 @@ test('live site: published build works locally with zero network after ready', a
 
   // Direct user-file import: one current XLSX and one legacy XLS, both generated in-memory by this test.
   await page.getByRole('button', { name: 'New analysis' }).click();
+  await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+  await expect(page.getByTestId('workbook-dropzone')).toBeVisible();
   for (const kind of ['xlsx', 'biff8'] as const) {
     const sample = sampleWorkbook(kind);
     await page.getByTestId('file-input').setInputFiles(sample);
@@ -68,10 +70,16 @@ test('live site: published build works locally with zero network after ready', a
     await expect(page.locator('.file-meta')).toContainText(kind === 'xlsx' ? 'XLSX' : 'XLS');
     await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
     await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
-    if (kind === 'xlsx') await page.getByRole('button', { name: 'New analysis' }).click();
+    if (kind === 'xlsx') {
+      await page.getByRole('button', { name: 'New analysis' }).click();
+      await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+      await expect(page.getByTestId('workbook-dropzone')).toBeVisible();
+    }
   }
 
   await page.getByRole('button', { name: 'New analysis' }).click();
+  await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+  await expect(page.getByTestId('workbook-dropzone')).toBeVisible();
   await page.getByTestId('file-input').setInputFiles({
     name: 'invalid-live-sample.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
