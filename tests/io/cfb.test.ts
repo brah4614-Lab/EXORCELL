@@ -2,8 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { validateXls } from '../../src/io/cfb.ts';
+import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
-import { InvalidArchive, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
+import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
 import { biff8Globals, biffWorkbook, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
 
 const NOSTREAM = 0xffffffff;
@@ -52,6 +53,29 @@ describe('CFB: valid containers', () => {
   });
   it('is case-insensitive about the stream name like SheetJS, and reports the canonical name', () => {
     expect(validateXls(buildCfbEx({ streams: [{ name: 'WORKBOOK', data: workbookStream(9000) }] }).bytes).stream).toBe('Workbook');
+  });
+});
+
+describe('CFB: CompObj parser metadata budget', () => {
+  const fixture = (size: number) => buildCfbEx({ streams: [
+    { name: 'Workbook', data: workbookStream(9000) },
+    { name: 'CompObj', data: new Uint8Array(size) },
+  ] }).bytes;
+  it('accepts the exact 1 MiB CompObj boundary and rejects a larger stream before SheetJS', async () => {
+    const atLimit = fixture(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+    expect(validateXls(atLimit).biff).toBe('BIFF8');
+    const parser = spy();
+    const oversized = fixture(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes + 1);
+    const err = await importWorkbook('oversized-compobj.xls', oversized, parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({
+      stage: 'A',
+      limit: 'cfb-compobj-stream',
+      value: CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes + 1,
+      max: CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes,
+    });
+    expect(parser.calls).toBe(0);
   });
 });
 
@@ -128,7 +152,11 @@ describe('CFB: directory', () => {
     bad(mut(b, (d, l) => d.setUint16(dirOff(l, 1, 64), 200, true)), /name length/);
     bad(mut(b, (d, l) => d.setUint16(dirOff(l, 1, 16), 0x41, true)), /not NUL-terminated/);
     bad(mut(b, (d, l) => d.setUint32(dirOff(l, 2, C), 1, true)), /has a child|referenced twice/);
-    bad(mut(b, (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 1, true)), /above 4 GB/);
+    // CFB v3 uses 32-bit stream sizes. Legacy writers sometimes left the high DWORD
+    // uninitialized; MS-CFB 2.6.3 requires readers to ignore it.
+    expect(validateXls(mut(b, (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 0xdeadbeef, true))).biff).toBe('BIFF8');
+    // CFB v4 uses a full 64-bit stream size; >4 GiB is outside this application's 25 MiB limit.
+    bad(mut(regular(4), (d, l) => d.setUint32(dirOff(l, 1, SIZE + 4), 1, true)), /above 4 GB/);
   });
 });
 
@@ -299,6 +327,34 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(two().data)).biff).toBe('BIFF8');
     expect(validateXls(xls(biffWorkbook(0x0500, [{ name: 'Old' }, { name: 'Two' }]).data)).biff).toBe('BIFF5');
   });
+
+  it('rejects BIFF BOF record lengths that do not match the declared version', () => {
+    const biff8 = biffWorkbook(0x0600, [{ name: 'Data' }]);
+    const biff5 = biffWorkbook(0x0500, [{ name: 'Old' }]);
+    const mismatch8 = biff8.data.slice(); new DataView(mismatch8.buffer).setUint16(2, 8, true);
+    const mismatch5 = biff5.data.slice(); new DataView(mismatch5.buffer).setUint16(2, 16, true);
+    bad(xls(mismatch8), /BOF record length/);
+    bad(xls(mismatch5), /BOF record length/);
+  });
+
+  it('caps BoundSheet references before any per-sheet allocation', () => {
+    const sheets = Array.from({ length: 51 }, (_, i) => ({ name: `S${i}` }));
+    let err: unknown;
+    try { validateXls(xls(biffWorkbook(0x0600, sheets).data)); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'sheets', max: 50 });
+  });
+
+  it('rejects one-cell MULRK and MULBLANK runs and invalid column end points', () => {
+    const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, body.length >>> 8, ...body];
+    const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
+    const oneRk = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00bd, [...le16(0), ...le16(1), ...new Array(6).fill(0), ...le16(1)]) }]);
+    const oneBlank = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00be, [...le16(0), ...le16(1), ...le16(0), ...le16(1)]) }]);
+    const outOfRange = biffWorkbook(0x0600, [{ name: 'Data', records: rec(0x00bd, [...le16(0), ...le16(255), ...new Array(12).fill(0), ...le16(256)]) }]);
+    expect(() => validateXls(xls(oneRk.data))).toThrow(/invalid MULRK record length/);
+    expect(() => validateXls(xls(oneBlank.data))).toThrow(/invalid MULBLANK record length/);
+    expect(() => validateXls(xls(outOfRange.data))).toThrow(/MULRK column span/);
+  });
   it('a workbook with a worksheet containing an embedded chart substream is accepted', () => {
     const w = biffWorkbook();
     const bof = (dt: number) => [0x09, 0x08, 16, 0, 0, 6, dt, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0];
@@ -307,7 +363,7 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     expect(validateXls(xls(d)).biff).toBe('BIFF8');
   });
   it('rejects no BoundSheet, bad record lengths, name fields and hidden state', () => {
-    bad(xls(biffWorkbook(0x0600, []).data), /no BoundSheet/);
+    bad(buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, []).data }] }).bytes, /no BoundSheet/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 0; }), /name length 0/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 32; }), /name length 32/);
     bad(edit(two(), (b) => { b[body(two(), 0) + 6] = 3; }), /does not fill its record/);
@@ -365,6 +421,175 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     bad(edit(w, nest), /BOF record length|overruns|no EOF|does not match/);
   });
 });
+
+
+describe('BIFF: worksheet resource and semantic preflight', () => {
+  const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
+  const le32 = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  const record = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, ...le16(body.length), ...body];
+  const cell = (id: number, row: number, col: number, tail: number[] = []) =>
+    record(id, [...le16(row), ...le16(col), 0, 0, ...tail]);
+  const dimensions8 = (rowFirst: number, rowLast: number, colFirst: number, colLast: number) =>
+    record(0x0200, [...le32(rowFirst), ...le32(rowLast), ...le16(colFirst), ...le16(colLast), 0, 0]);
+  const dimensions5 = (rowFirst: number, rowLast: number, colFirst: number, colLast: number) =>
+    record(0x0200, [...le16(rowFirst), ...le16(rowLast), ...le16(colFirst), ...le16(colLast), 0, 0]);
+  const xls = (records: number[], version = 0x0600, globalRecords: number[] = []) =>
+    buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(version, [{ name: 'Data', records }], globalRecords).data }] }).bytes;
+
+  it('accepts a valid SST CONTINUE chain and rejects CONTINUE after a fixed-length global record', () => {
+    const le32 = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    const continuedString = record(0x00fc, [...le32(1), ...le32(1), ...le16(2), 0, 65]);
+    const continuation = record(0x003c, [0, 66]);
+    expect(validateXls(xls([], 0x0600, [...continuedString, ...continuation])).biff).toBe('BIFF8');
+
+    const fixedLength = record(0x0042, [0xb0, 0x04]);
+    expect(() => validateXls(xls([], 0x0600, [...fixedLength, ...continuation]))).toThrow(/non-continuable/);
+    const orphan = biffWorkbook(0x0600, [], continuation);
+    const bytes = buildCfbEx({ streams: [{ name: 'Workbook', data: orphan.data }] }).bytes;
+    expect(() => validateXls(bytes)).toThrow(/orphan CONTINUE/);
+  });
+
+  it('applies the correct per-version BIFF record-size ceiling', () => {
+    const oversized5 = record(0x0042, new Array(2081).fill(0));
+    const oversized8 = record(0x0042, new Array(8225).fill(0));
+    expect(() => validateXls(xls([], 0x0500, oversized5))).toThrow(/exceeds the BIFF maximum/);
+    expect(() => validateXls(xls([], 0x0600, oversized8))).toThrow(/exceeds the BIFF maximum/);
+  });
+
+  it('enforces the BIFF5 16,384-row limit separately from BIFF8', () => {
+    const biff5Cell = cell(0x0203, 16_384, 0, new Array(8).fill(0));
+    expect(() => validateXls(xls(biff5Cell, 0x0500))).toThrow(/exceeds this BIFF version limit 16383/);
+    const biff8Cell = cell(0x0203, 65_535, 0, new Array(8).fill(0));
+    expect(validateXls(xls(biff8Cell, 0x0600)).biff).toBe('BIFF8');
+  });
+
+  it('accepts BIFF8 and BIFF5 worksheet dimensions and normal cell records', () => {
+    const biff8 = [
+      ...dimensions8(0, 10, 0, 4),
+      ...record(0x0208, [...le16(3), ...le16(0), ...le16(4), ...new Array(10).fill(0)]),
+      ...cell(0x0203, 3, 0, new Array(8).fill(0)),
+      ...cell(0x0006, 3, 1, new Array(16).fill(0)),
+      ...cell(0x00fd, 3, 2, [...le32(0)]),
+    ];
+    const sst = record(0x00fc, [...le32(1), ...le32(1)]);
+    expect(validateXls(xls(biff8, 0x0600, sst)).biff).toBe('BIFF8');
+    const biff5 = [...dimensions5(0, 5, 0, 3), ...cell(0x0203, 1, 1, new Array(8).fill(0))];
+    expect(validateXls(xls(biff5, 0x0500)).biff).toBe('BIFF5');
+  });
+
+  it('rejects invalid dimensions, BIFF row/column indices and malformed row records', () => {
+    expect(() => validateXls(xls(dimensions8(4, 3, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
+    expect(() => validateXls(xls(dimensions8(0, 65_537, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
+    expect(() => validateXls(xls(dimensions8(0, 2, 0, 257)))).toThrow(/invalid DIMENSIONS bounds/);
+    expect(() => validateXls(xls(cell(0x0203, 0, 256, new Array(8).fill(0))))).toThrow(/cell range.*exceeds BIFF bounds/);
+    expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257), ...new Array(10).fill(0)])))).toThrow(/invalid ROW column bounds/);
+  });
+
+  it('validates MULRK and MULBLANK spans and counts all represented cells', () => {
+    const mulrk = record(0x00bd, [
+      ...le16(4), ...le16(2),
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      ...le16(3),
+    ]);
+    const mulblank = record(0x00be, [...le16(5), ...le16(0), 0, 0, 0, 0, ...le16(1)]);
+    expect(validateXls(xls([...mulrk, ...mulblank])).biff).toBe('BIFF8');
+    const malformed = record(0x00bd, [...le16(4), ...le16(2), ...new Array(12).fill(0), ...le16(4)]);
+    expect(() => validateXls(xls(malformed))).toThrow(/MULRK column span/);
+    const malformedBlank = record(0x00be, [...le16(5), ...le16(0), 0, 0, 0, 0, ...le16(3)]);
+    expect(() => validateXls(xls(malformedBlank))).toThrow(/MULBLANK column span/);
+  });
+
+  it('rejects duplicate cell coordinates and bounds shared/array-formula ranges', () => {
+    expect(() => validateXls(xls([...cell(0x0203, 7, 2, new Array(8).fill(0)), ...cell(0x0201, 7, 2)]))).toThrow(/duplicate cell record/);
+    const arrayTooLarge = record(0x0221, [...le16(0), ...le16(5000), 0, 255, 0, 0]);
+    expect(() => validateXls(xls(arrayTooLarge))).toThrow(LimitExceeded);
+    const shared = record(0x04bc, [...le16(0), ...le16(3), 0, 3, 0, 0]);
+    expect(validateXls(xls(shared)).biff).toBe('BIFF8');
+  });
+
+  it('rejects out-of-range LABELSST indexes and excessive SST string counts', () => {
+    const sst = record(0x00fc, [...le32(2), ...le32(1)]);
+    const badIndex = cell(0x00fd, 0, 0, [...le32(1)]);
+    expect(() => validateXls(xls(badIndex, 0x0600, sst))).toThrow(/shared-string index/);
+    expect(() => validateXls(xls([], 0x0600, record(0x00fc, [...le32(200_001), ...le32(200_001)])))).toThrow(LimitExceeded);
+    expect(() => validateXls(xls(cell(0x00fd, 0, 0, [...le32(0)])))).toThrow(/SST record/);
+  });
+
+  it('rejects more than 262,144 worksheet cells before SheetJS', () => {
+    const records: number[] = [];
+    for (let row = 0; row < 1954; row++) {
+      const body = [...le16(row), ...le16(0)];
+      for (let col = 0; col < 256; col++) body.push(0, 0);
+      body.push(...le16(255));
+      records.push(...record(0x00be, body));
+    }
+    let err: unknown;
+    try { validateXls(xls(records)); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-cell-records', max: BIFF_MAX_CELLS });
+    expect((err as LimitExceeded).value).toBeGreaterThan(BIFF_MAX_CELLS);
+  });
+
+  it('rejects a sparse far-away cell whose dense allocation exceeds the configured BIFF ceiling without relying on DIMENSIONS', () => {
+    const farCell = cell(0x0203, 5_000, 255, new Array(8).fill(0));
+    let err: unknown;
+    try { validateXls(xls(farCell)); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', max: 335_536 });
+    expect((err as LimitExceeded).value).toBeGreaterThan(335_536);
+  });
+
+  it('accepts the exact 335,536 BIFF row-metadata footprint and rejects the next row before SheetJS', async () => {
+    const row = (index: number) => record(0x0208, [...le16(index), ...le16(0), ...le16(0), ...le16(255), ...new Array(8).fill(0)]);
+    const makeWorkbook = (rowIndexes: number[]) => {
+      const sheets = rowIndexes.map((index, i) => ({ name: 'S' + i, records: row(index) }));
+      return buildCfbEx({ streams: [{ name: 'Workbook', data: biffWorkbook(0x0600, sheets).data }] }).bytes;
+    };
+    const atLimit = [...new Array(5).fill(65_535), 7_855];
+    expect(validateXls(makeWorkbook(atLimit)).biff).toBe('BIFF8');
+    const parser = spy();
+    const err = await importWorkbook('row-metadata.xls', makeWorkbook([...atLimit, 0]), parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({ stage: 'A', limit: 'biff-dense-slots', value: 335_537, max: 335_536 });
+    expect(parser.calls).toBe(0);
+  });
+
+  it('enforces the measured BIFF record budget at the boundary before SheetJS', async () => {
+    const recordFlood = (count: number): Uint8Array => {
+      const base = biffWorkbook(0x0600, [{ name: 'Data' }]).data;
+      const records = new Uint8Array(count * 4);
+      const view = new DataView(records.buffer);
+      for (let i = 0; i < count; i++) {
+        view.setUint16(i * 4, 0xffff, true); // unknown, zero-length records retained by SheetJS
+      }
+      const prefix = base.subarray(0, base.length - 4);
+      const out = new Uint8Array(prefix.length + records.length + 4);
+      out.set(prefix);
+      out.set(records, prefix.length);
+      out.set(base.subarray(base.length - 4), prefix.length + records.length);
+      return buildCfbEx({ streams: [{ name: 'Workbook', data: out }] }).bytes;
+    };
+
+    // The minimal fixture has six framing records outside the injected run.
+    expect(validateXls(recordFlood(BIFF_MAX_RECORDS - 6)).biff).toBe('BIFF8');
+
+    const parser = spy();
+    const overBudget = recordFlood(BIFF_MAX_RECORDS - 5);
+    const err = await importWorkbook('record-heavy.xls', overBudget, parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({
+      stage: 'A',
+      limit: 'biff-records',
+      value: BIFF_MAX_RECORDS + 1,
+      max: BIFF_MAX_RECORDS,
+    });
+    expect(parser.calls).toBe(0);
+  });
+});
+
 
 function spy(): SheetJsLike & { calls: number } {
   const s = { calls: 0, read: () => { s.calls++; return { SheetNames: ['S'], Sheets: { S: { '!data': [[{ t: 'n', v: 1 }]] } } }; } };

@@ -36,6 +36,44 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
           node scripts/k5/sheetjsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xlsx"
+      - name: Stress shared strings, styles, and defined names at XML budgets
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-metadata "$RUNNER_TEMP/exorcell-sheetjs-metadata.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-metadata "$RUNNER_TEMP/exorcell-sheetjs-metadata.xlsx"
+      - name: Stress threaded-comment people metadata at the 10,000-object ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
+      - name: Stress external-link XML at the 8 MiB per-part ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-external-link "$RUNNER_TEMP/exorcell-sheetjs-external-link.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-external-link "$RUNNER_TEMP/exorcell-sheetjs-external-link.xlsx"
+      - name: Measure XLS CFB/BIFF preflight and SheetJS parse-phase memory
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-dense "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-dense.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-row-budget "$RUNNER_TEMP/exorcell-sheetjs-row-budget.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-row-budget.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-record-flood "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-externsheet "$RUNNER_TEMP/exorcell-sheetjs-externsheet.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-externsheet.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-xfext "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-compobj "$RUNNER_TEMP/exorcell-sheetjs-compobj.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-compobj.xls"
+      - name: Measure combined single-workbook XLS allocation envelope (Linux evidence)
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-combined "$RUNNER_TEMP/exorcell-combined.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run-combined "$RUNNER_TEMP/exorcell-combined.xls"
+      - name: Measure combined single-workbook OOXML allocation envelope (Linux evidence)
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-combined-envelope "$RUNNER_TEMP/exorcell-combined-envelope.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-combined-envelope "$RUNNER_TEMP/exorcell-combined-envelope.xlsx"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit
@@ -60,3 +98,66 @@ jobs:
             docs/benchmark-results.md
             bench/results.json
           retention-days: 30
+
+  cross-platform-smoke:
+    name: Cross-platform browser and parser smoke (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install GNU grep for the network/CSP guard (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install grep
+          echo "$(brew --prefix)/opt/grep/libexec/gnubin" >> "$GITHUB_PATH"
+      - name: npm ci
+        run: npm ci
+      - name: Typecheck and unit/property tests
+        run: |
+          npm run typecheck
+          npm test
+      - name: Production build
+        run: npm run build
+      - name: Measure XLSX metadata parse memory
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
+      - name: Measure threaded-comment people metadata parse memory
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
+      - name: Measure external-link XML parse memory at the 8 MiB part ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-external-link "${{ runner.temp }}/exorcell-cross-platform-external-link.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-external-link "${{ runner.temp }}/exorcell-cross-platform-external-link.xlsx"
+      - name: Measure XLS PtgExtraArray parse memory
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+      - name: Measure XLS EXTERNSHEET metadata memory at the 100,000-XTI ceiling
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-externsheet "${{ runner.temp }}/exorcell-cross-platform-externsheet.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-externsheet.xls"
+      - name: Measure XLS XFExt parser memory at aggregate metadata limits
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-xfext "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
+      - name: Measure XLS CompObj CFB metadata memory at its stream limit
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-compobj "${{ runner.temp }}/exorcell-cross-platform-compobj.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-compobj.xls"
+      - name: Install browser engines
+        run: npx playwright install chromium firefox webkit
+      - name: Browser smoke tests
+        run: npm run test:e2e -- --project=chromium --project=firefox-smoke --project=webkit-smoke
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate

@@ -9,6 +9,8 @@ import { parseCsv } from '../../src/io/sourceCsv.ts';
 import { previewFix } from '../../src/detectors/fixPreview.ts';
 import { calibrate } from '../../src/core/evaluator/calibration.ts';
 import { addr } from '../../src/core/a1.ts';
+import { InvalidArchive } from '../../src/io/limits.ts';
+import { buildZip, minimalXlsxEntries } from './zipBuilder.ts';
 
 let XLSX: (SheetJsLike & SheetJsWriter) | null = null;
 try {
@@ -32,6 +34,100 @@ d('SheetJS round trip through the full Stage-A gate', () => {
     expect(bytes).toEqual(originalBytes);
     expect(stage.container).toBe('xlsx');
     expect(model.sheet('Data')!.getCell(1, 2)).toMatchObject({ formula: 'A2+B2', value: 3 });
+  });
+});
+
+d('SheetJS parser-differential regression (H2)', () => {
+  function instrumented() {
+    let calls = 0;
+    const api: SheetJsLike = {
+      read(data, opts) {
+        calls++;
+        return XLSX!.read(data, opts);
+      },
+    };
+    return { api, calls: () => calls };
+  }
+
+  async function mustReject(entries: ReturnType<typeof minimalXlsxEntries>) {
+    const parser = instrumented();
+    const bytes = buildZip(entries);
+    const err = await importWorkbook('hostile.xlsx', bytes, parser.api, { trustedInAppReplica: true }).then(
+      () => null,
+      (error) => error,
+    );
+    expect(err).toBeInstanceOf(InvalidArchive);
+    expect(parser.calls()).toBe(0);
+  }
+
+  it('rejects a sharedStrings Override hidden in a Content_Types comment before real SheetJS', async () => {
+    const entries = minimalXlsxEntries([{ name: 'xl/alt.xml', data: '<sst><si><t>decoy</t></si></sst>' }]);
+    const ct = String(entries[0].data);
+    entries[0].data = ct.replace('</Types>',
+      '<!--<Override PartName="/xl/alt.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>--></Types>');
+    await mustReject(entries);
+  });
+
+  it('rejects a workbook Override hidden in a Content_Types comment before real SheetJS', async () => {
+    const entries = minimalXlsxEntries([
+      { name: 'xl/wb2.xml', data: '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Hidden" sheetId="1" r:id="rId9"/></sheets></workbook>' },
+      { name: 'xl/data/big.xml', data: '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>' },
+    ]);
+    const ct = String(entries[0].data);
+    entries[0].data = ct.replace('</Types>',
+      '<!--<Override PartName="/xl/wb2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>--></Types>');
+    await mustReject(entries);
+  });
+
+  it('rejects worksheet structural tags in foreign namespaces before real SheetJS', async () => {
+    const foreignRow = minimalXlsxEntries();
+    const rowPart = foreignRow.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!rowPart) throw new Error('worksheet fixture missing');
+    rowPart.data = String(rowPart.data)
+      .replace('<row r="1">', '<x:row xmlns:x="urn:exorcell:foreign" r="100001">')
+      .replace('</row>', '</x:row>');
+    await mustReject(foreignRow);
+
+    const foreignCell = minimalXlsxEntries();
+    const cellPart = foreignCell.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!cellPart) throw new Error('worksheet fixture missing');
+    cellPart.data = String(cellPart.data)
+      .replace('<c r="A1">', '<x:c xmlns:x="urn:exorcell:foreign" r="A1">')
+      .replace('</c>', '</x:c>');
+    await mustReject(foreignCell);
+
+    const foreignSheetData = minimalXlsxEntries();
+    const dataPart = foreignSheetData.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!dataPart) throw new Error('worksheet fixture missing');
+    dataPart.data = String(dataPart.data)
+      .replace('<sheetData>', '<x:sheetData xmlns:x="urn:exorcell:foreign">')
+      .replace('</sheetData>', '</x:sheetData>');
+    await mustReject(foreignSheetData);
+  });
+
+  it('accepts prefix-qualified row and cell tags in the validated SpreadsheetML namespace', async () => {
+    const mainNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const entries = minimalXlsxEntries();
+    const part = entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml');
+    if (!part) throw new Error('worksheet fixture missing');
+    part.data = String(part.data)
+      .replace('"><sheetData>', '" xmlns:x="' + mainNs + '"><sheetData>')
+      .replace('<row r="1">', '<x:row r="1">')
+      .replace('</row>', '</x:row>')
+      .replace('<c r="A1">', '<x:c r="A1">')
+      .replace('</c>', '</x:c>');
+    const { model } = await importWorkbook('prefixed.xlsx', buildZip(entries), XLSX!, { trustedInAppReplica: true });
+    expect(model.sheet('Sheet1')!.getCell(0, 0)).toMatchObject({ value: 1 });
+  });
+
+  it('rejects a <sheet> entry hidden inside a workbook XML comment before real SheetJS', async () => {
+    const entries = minimalXlsxEntries();
+    const workbook = String(entries.find((entry) => entry.name === 'xl/workbook.xml')?.data);
+    const hidden = '<sheet name="Hidden" sheetId="2" r:id="rId2"/>';
+    const part = entries.find((entry) => entry.name === 'xl/workbook.xml');
+    if (!part) throw new Error('workbook fixture missing');
+    part.data = workbook.replace('</sheets>', `<!--${hidden}--></sheets>`);
+    await mustReject(entries);
   });
 });
 

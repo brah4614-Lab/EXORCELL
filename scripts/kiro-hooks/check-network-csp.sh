@@ -465,6 +465,30 @@ fi
 
 echo ""
 
+# ── 4. Test-only worker exclusion ────────────────────────────────────────────
+echo "--- Checking production dist excludes the test-only browser memory worker ---"
+PROBE_WORKER_SENTINEL='EXORCELL_TEST_ONLY_PROBE_WORKER_SENTINEL_20261207'
+if [ -d "$REPO_ROOT/dist" ]; then
+  _probe_out="" _probe_exit=0
+  _probe_out=$(grep -R -I -n -F "$PROBE_WORKER_SENTINEL" "$REPO_ROOT/dist" 2>&1) || _probe_exit=$?
+  if [ "$_probe_exit" -gt 1 ]; then
+    echo "SCAN ERROR [test-only worker exclusion]: grep exited $_probe_exit"
+    echo "$_probe_out"
+    FAIL=1
+  elif [ "$_probe_exit" -eq 0 ] && [ -n "$_probe_out" ]; then
+    echo "FAIL: test-only browser memory worker sentinel found in production dist:"
+    echo "$_probe_out"
+    FAIL=1
+  else
+    echo "PASS: test-only browser memory worker is absent from production dist."
+  fi
+else
+  echo "NOTE: dist/ not found; test-only worker exclusion check is NOT YET APPLICABLE."
+  echo "      Run 'npm run build' to generate the production bundle, then re-run."
+fi
+
+echo ""
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 if [ "$FAIL" -ne 0 ]; then
   echo "=== RESULT: FAIL — network/CSP guard found issues above. ==="

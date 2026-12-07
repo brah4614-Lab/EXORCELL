@@ -20,7 +20,7 @@ function spy(): SheetJsLike & { calls: number; seen: Uint8Array[] } {
   return s as SheetJsLike & { calls: number; seen: Uint8Array[] };
 }
 
-const valid = buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.xml', data: '<sst/>'.repeat(40) }]));
+const valid = buildZip(minimalXlsxEntries([{ name: 'xl/sharedStrings.xml', data: '<sst>' + '<si/>'.repeat(40) + '</sst>' }]));
 
 async function outcome(bytes: Uint8Array): Promise<{ ok: boolean; err?: unknown; calls: number; seen: Uint8Array[] }> {
   const xl = spy();

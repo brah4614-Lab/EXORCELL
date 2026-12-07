@@ -118,6 +118,15 @@ describe('OOXML: traversal and unsafe references', () => {
     expect(() => resolveInternalTarget('xl', '../../a.xml', 't')).toThrow(InvalidArchive);
     expect(() => resolveInternalTarget('', '/', 't')).toThrow(InvalidArchive);
   });
+  it('rejects nested relationship records before SheetJS', async () => {
+    const nested = v.workbookRels.replace('</Relationships>',
+      `<Relationship Id="rId9" Type="${T}/thumbnail" Target="thumbnail.xml"><Relationship Id="rId10" Type="${T}/worksheet" Target="worksheets/hidden.xml"/></Relationship></Relationships>`);
+    await rejected(pkg({ workbookRels: nested }, [
+      { name: 'xl/thumbnail.xml', data: '<thumbnail/>' },
+      { name: 'xl/worksheets/hidden.xml', data: '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>' },
+    ]), /Relationship elements must be empty/);
+  });
+
   it('rejects a dangling internal relationship of any type in the manifest rels', async () => {
     const rels = v.workbookRels.replace('</Relationships>', `<Relationship Id="rId5" Type="${T}/styles" Target="styles.xml"/></Relationships>`);
     await rejected(pkg({ workbookRels: rels }), /dangling relationship/);
@@ -165,6 +174,24 @@ describe('OOXML: workbook sheets and relationships', () => {
     const rels = v.workbookRels.replace('</Relationships>', `<Relationship Id="rId2" Type="${T}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`);
     await rejected(pkg({ workbookRels: rels, workbook: v.workbook.replace('</sheets>', '<sheet name="B" sheetId="2" r:id="rId2"/></sheets>') }), /duplicate sheet part/);
   });
+  it('rejects foreign and misplaced workbook sheet tokens before SheetJS', async () => {
+    const foreignSheet = v.workbook.replace('</sheets>',
+      '<x:sheet xmlns:x="urn:exorcell:foreign" name="Hidden" sheetId="2" r:id="rId1"/></sheets>');
+    await rejected(pkg({ workbook: foreignSheet }), /foreign or misplaced <sheet>/);
+
+    const foreignSheets = v.workbook.replace('</workbook>',
+      '<x:sheets xmlns:x="urn:exorcell:foreign"><x:sheet name="Hidden" sheetId="2" r:id="rId1"/></x:sheets></workbook>');
+    await rejected(pkg({ workbook: foreignSheets }), /noncanonical <sheets>/);
+
+    const nestedForeign = v.workbook.replace('</workbook>',
+      '<extLst><x:ext xmlns:x="urn:exorcell:foreign"><x:sheets><x:sheet name="Hidden" sheetId="2" r:id="rId1"/></x:sheets></x:ext></extLst></workbook>');
+    await rejected(pkg({ workbook: nestedForeign }), /noncanonical <sheets>/);
+
+    const nestedSheet = v.workbook.replace('</workbook>',
+      '<extLst><sheets><sheet name="Hidden" sheetId="2" r:id="rId1"/></sheets></extLst></workbook>');
+    await rejected(pkg({ workbook: nestedSheet }), /noncanonical <sheets>/);
+  });
+
   it('no <sheets> or no <sheet> entries; wrong root', async () => {
     await rejected(pkg({ workbook: v.workbook.replace(/<sheets>.*<\/sheets>/, '') }), /exactly one <sheets>/);
     await rejected(pkg({ workbook: v.workbook.replace(/<sheet name.*\/><\/sheets>/, '</sheets>') }), /no <sheet> entries/);
@@ -229,10 +256,55 @@ describe('OOXML: content types', () => {
     await rejected(pkg({ contentTypes: v.contentTypes.replace('PartName="/xl/workbook.xml"', 'PartName="/../x.xml"') }), /unsafe relationship target/);
     await rejected(pkg({ contentTypes: '<Types' }), /malformed XML part/);
   });
+
+  it('rejects nested content-type tokens before SheetJS', async () => {
+    const nested = v.contentTypes.replace('</Types>',
+      '<Override PartName="/xl/container.xml" ContentType="application/xml"><Override PartName="/xl/alternate.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Override></Types>');
+    await rejected(pkg({ contentTypes: nested }), /Override elements must be empty/);
+  });
+
+  it('rejects content-type overrides that could make SheetJS select a different workbook or sharedStrings part', async () => {
+    const alternateWorkbook = v.contentTypes.replace('</Types>',
+      '<Override PartName="/xl/alternate.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>');
+    await rejected(pkg({ contentTypes: alternateWorkbook }, [{ name: 'xl/alternate.xml', data: v.workbook }]), /ambiguous workbook content types/);
+
+    const sharedType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
+    const withSharedStrings = v.contentTypes.replace('</Types>',
+      `<Override PartName="/xl/sharedStrings.xml" ContentType="${sharedType}"/><Override PartName="/xl/alternate.xml" ContentType="${sharedType}"/></Types>`);
+    const rels = v.workbookRels.replace('</Relationships>',
+      `<Relationship Id="rIdS" Type="${T}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`);
+    await rejected(pkg({ contentTypes: withSharedStrings, workbookRels: rels }, [
+      { name: 'xl/sharedStrings.xml', data: '<sst/>' }, { name: 'xl/alternate.xml', data: '<sst/>' },
+    ]), /ambiguous OOXML part selection/);
+  });
+
+  it('requires every workbook sheet part to use the preflighted worksheet path', async () => {
+    const rels = v.workbookRels.replace('worksheets/sheet1.xml', 'data/hidden.xml');
+    const contentTypes = v.contentTypes.replace('/xl/worksheets/sheet1.xml', '/xl/data/hidden.xml');
+    await rejected(pkg({ workbookRels: rels, contentTypes }, [
+      { name: 'xl/data/hidden.xml', data: '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>' },
+    ]), /unsupported sheet part location/);
+  });
+
+  it('rejects orphan worksheet content-type overrides not referenced by the workbook', async () => {
+    const contentTypes = v.contentTypes.replace('</Types>',
+      '<Override PartName="/xl/worksheets/hidden.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+    await rejected(pkg({ contentTypes }, [
+      { name: 'xl/worksheets/hidden.xml', data: '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>' },
+    ]), /sheet content types do not match/);
+  });
 });
 
 describe('OOXML: hostile XML and resource limits', () => {
   const bomb = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>';
+  it('rejects comments, CDATA and processing instructions across every XML-like part before SheetJS', async () => {
+    await rejected(pkg({ contentTypes: v.contentTypes.replace('</Types>', '<!--<Override PartName="/xl/alternate.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>--></Types>') }), /XML comments are not allowed/);
+    await rejected(pkg({ workbook: v.workbook.replace('</sheets>', '<!--<sheet name="Hidden" sheetId="2" r:id="rId2"/>--></sheets>') }), /XML comments are not allowed/);
+    await rejected(pkg({ workbook: v.workbook.replace('</sheets>', '<![CDATA[<sheet name="Hidden" sheetId="2" r:id="rId2"/>]]></sheets>') }), /XML CDATA sections are not allowed/);
+    await rejected(pkg({ workbookRels: v.workbookRels.replace('</Relationships>', '<?sheetjs select="alternate"?></Relationships>') }), /XML processing instructions are not allowed/);
+    await rejected(pkg({}, [{ name: 'xl/theme/theme1.xml', data: '<theme><!--<override/>--></theme>' }]), /XML comments are not allowed/);
+    await rejected(pkg({}, [{ name: 'xl/drawings/legacy.vml', data: '<xml><![CDATA[<worksheet/>]]></xml>' }]), /XML CDATA sections are not allowed/);
+  });
   it('rejects DOCTYPE (entity expansion and external entities) before anything is expanded', async () => {
     await rejected(pkg({ rootRels: `${bomb}<Relationships xmlns="${REL}">&c;</Relationships>` }), /DOCTYPE/);
     const xxe = '<!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]>';

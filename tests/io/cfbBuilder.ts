@@ -14,27 +14,38 @@ export function bofBiff8(): Uint8Array {
   return b;
 }
 
-export interface SheetSpec { name: string; dt?: number; bofDt?: number }
+export interface SheetSpec { name: string; dt?: number; bofDt?: number; records?: number[] }
 export interface BiffWorkbook { data: Uint8Array; bound: number[]; subs: number[]; globalsEnd: number }
 const rec = (id: number, body: number[]) => [id & 255, id >> 8, body.length & 255, body.length >> 8, ...body];
-const bofRec = (version: number, dt: number) => rec(0x0809, [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]);
+const bofRec = (version: number, dt: number) => rec(0x0809, version === 0x0600
+  ? [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
+  : [version & 255, version >> 8, dt & 255, dt >> 8, 5, 0, 0, 0]);
 
 /** Globals (BOF, BoundSheet per sheet, one filler record, EOF) followed by one BOF..EOF substream per sheet. */
-export function biffWorkbook(version = 0x0600, sheets: SheetSpec[] = [{ name: 'Sheet1' }]): BiffWorkbook {
+export function biffWorkbook(version = 0x0600, sheets: SheetSpec[] = [{ name: 'Sheet1' }], globalRecords: number[] = []): BiffWorkbook {
   const biff8 = version === 0x0600;
   const boundLen = (n: string) => 4 + 4 + (biff8 ? 4 : 3) + n.length;
-  const globalsLen = 20 + sheets.reduce((a, sh) => a + boundLen(sh.name), 0) + 6 + 4;
-  const subLen = 20 + 4;
+  const bofRecordLength = biff8 ? 20 : 12;
+  const subLengths = sheets.map((sh) => bofRecordLength + (sh.records?.length ?? 0) + 4);
+  const subStarts: number[] = [];
+  let subOffset = 0;
+  for (const length of subLengths) { subStarts.push(subOffset); subOffset += length; }
+  const globalsLen = bofRecordLength + sheets.reduce((a, sh) => a + boundLen(sh.name), 0) + globalRecords.length + 6 + 4;
   const out: number[] = [...bofRec(version, 5)];
   const bound: number[] = []; const subs: number[] = [];
   sheets.forEach((sh, i) => {
-    const pos = globalsLen + i * subLen;
+    const pos = globalsLen + subStarts[i];
     bound.push(out.length); subs.push(pos);
     const name = [...sh.name].map((c) => c.charCodeAt(0));
     out.push(...rec(0x0085, [pos & 255, (pos >> 8) & 255, (pos >> 16) & 255, pos >>> 24, 0, sh.dt ?? 0, name.length, ...(biff8 ? [0] : []), ...name]));
   });
+  for (const byte of globalRecords) out.push(byte);
   out.push(...rec(0x0042, [0xb0, 0x04]), ...rec(0x000a, []));
-  sheets.forEach((sh) => out.push(...bofRec(version, sh.bofDt ?? ((sh.dt ?? 0) === 2 ? 0x20 : 0x10)), ...rec(0x000a, [])));
+  sheets.forEach((sh) => {
+    out.push(...bofRec(version, sh.bofDt ?? ((sh.dt ?? 0) === 2 ? 0x20 : 0x10)));
+    for (const byte of sh.records ?? []) out.push(byte);
+    out.push(...rec(0x000a, []));
+  });
   return { data: new Uint8Array(out), bound, subs, globalsEnd: globalsLen };
 }
 

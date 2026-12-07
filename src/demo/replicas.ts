@@ -30,6 +30,7 @@ export const PHE_XLS_NAME = 'illustrative-phe-replica.xls';
 export const PHE_CSV_NAME = 'illustrative-phe-source.csv';
 export const RR_SEED = 2013;
 export const PHE_SEED = 2020;
+export const PHE_FIRST_TEST_ID = 20_200_001;
 export const PHE_SHEET_RECORDS = 65_535; // rows 2..65,536 under a header row
 export const PHE_EXTRA_RECORDS = 15_841; // illustrative count echoing the reported shortfall
 
@@ -79,20 +80,27 @@ export function buildRRReplica(xlsx: SheetJsWriter): Uint8Array {
 export function buildPHEReplica(xlsx: SheetJsWriter): { xls: Uint8Array; csv: string } {
   const rand = mulberry32(PHE_SEED);
   const total = PHE_SHEET_RECORDS + PHE_EXTRA_RECORDS;
-  const header = ['TestId', 'SpecimenDate', 'Region', 'Result'];
+  const header = ['TestId', 'SpecimenDate', 'Region'];
   const regions = ['North', 'South', 'East', 'West', 'Central'];
-  // Numeric test IDs keep the 65,536-row BIFF8 write fast (no 65k-entry shared-string table).
-  const records: [number, string, string, string][] = [];
+
+  // Keep only the XLS rows needed for the row-limit demonstration and append CSV lines directly.
+  // The previous implementation retained 81k four-field tuples as well as the XLS row arrays and
+  // CSV text. Streaming record construction removes that redundant record graph; the three-column
+  // XLS still reaches row 65,536 and its key sequence remains a strict prefix of the source.
+  const sheetRows: unknown[][] = [header];
+  const csvLines: string[] = [header.join(',')];
   for (let i = 0; i < total; i++) {
     const day = 25 + Math.floor((i / total) * 8);
     const date = day <= 30 ? `2020-09-${String(day).padStart(2, '0')}` : `2020-10-${String(day - 30).padStart(2, '0')}`;
-    records.push([20_200_001 + i, date, regions[Math.floor(rand() * regions.length)], 'POSITIVE']);
+    const testId = PHE_FIRST_TEST_ID + i;
+    const region = regions[Math.floor(rand() * regions.length)];
+    const row = [testId, date, region];
+    if (i < PHE_SHEET_RECORDS) sheetRows.push(row);
+    csvLines.push(row.join(','));
   }
-  const sheetRows: unknown[][] = [header, ...records.slice(0, PHE_SHEET_RECORDS)];
-  const ws = xlsx.utils.aoa_to_sheet(sheetRows);
+
   const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, ws, 'Cases');
+  xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet(sheetRows), 'Cases');
   const xls = toBytes(xlsx.write(wb, { type: 'array', bookType: 'biff8' }));
-  const csv = [header.join(','), ...records.map((r) => r.join(','))].join('\n') + '\n';
-  return { xls, csv };
+  return { xls, csv: csvLines.join('\n') + '\n' };
 }

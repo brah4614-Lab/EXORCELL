@@ -32,6 +32,13 @@ const WORKBOOK_CONTENT_TYPES = [
   'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml',
 ];
+// Every content type SheetJS 0.20.3 (ct2type) maps to its "workbooks" list. It parses the first
+// such Override, so the ambiguity check must count all of them, not only the ones accepted here.
+const SHEETJS_WORKBOOK_CONTENT_TYPES = [
+  ...WORKBOOK_CONTENT_TYPES,
+  'application/vnd.ms-excel.sheet.binary.macroEnabled.main',
+  'application/vnd.ms-excel.addin.macroEnabled.main+xml',
+];
 type SheetKind = 'worksheet' | 'chartsheet' | 'dialogsheet';
 const SHEET_CONTENT_TYPE: Record<SheetKind, string> = {
   worksheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',
@@ -39,6 +46,10 @@ const SHEET_CONTENT_TYPE: Record<SheetKind, string> = {
   dialogsheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.dialogsheet+xml',
 };
 const SHEET_KINDS = Object.keys(SHEET_CONTENT_TYPE) as SheetKind[];
+// SheetJS 0.20.3 maps both the OOXML and the legacy binary content type to the same role and
+// parses the first Override of either, so both must be counted.
+const SHARED_STRINGS_CONTENT_TYPES = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml', 'application/vnd.ms-excel.sharedStrings'];
+const STYLES_CONTENT_TYPES = ['application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml', 'application/vnd.ms-excel.styles'];
 
 /** The only workbook location the project specification supports. */
 export const WORKBOOK_PART = 'xl/workbook.xml';
@@ -57,7 +68,16 @@ export function unsignedIntKey(raw: string): string | null {
 }
 
 export interface OoxmlSheet { readonly name: string; readonly sheetId: string; readonly relId: string; readonly part: string; readonly kind: SheetKind }
-export interface OoxmlPackage { readonly variant: OoxmlVariant; readonly sheets: readonly OoxmlSheet[] }
+/** One [Content_Types].xml Override: the PartName exactly as written, its resolved part name and its type. */
+export interface ContentTypeOverride { readonly rawPartName: string; readonly part: string; readonly contentType: string }
+export interface ContentTypeTable {
+  /** Default mappings, keyed by lower-case extension. */
+  readonly defaults: ReadonlyMap<string, string>;
+  readonly overrides: readonly ContentTypeOverride[];
+  /** Effective content type of a part (Override first, then Default by extension). */
+  typeOf(part: string): string | undefined;
+}
+export interface OoxmlPackage { readonly variant: OoxmlVariant; readonly sheets: readonly OoxmlSheet[]; readonly contentTypes: ContentTypeTable }
 
 export interface OoxmlInput {
   /** Normalized names of all regular-file entries that passed Stage A. */
@@ -68,6 +88,25 @@ export interface OoxmlInput {
 interface Rel { readonly id: string; readonly type: string; readonly target: string; readonly external: boolean; readonly part: string | null }
 
 const fail = (reason: string, detail: string): never => { throw new InvalidArchive(reason, detail); };
+
+function rejectForeignSheetTokens(workbook: XmlElement, canonicalSheets: XmlElement): void {
+  const visit = (element: XmlElement, parent: XmlElement | null): void => {
+    if (element.local === 'sheets' && element !== canonicalSheets) {
+      fail('contradictory OOXML namespaces', 'workbook contains a noncanonical <sheets> token');
+    }
+    if (element.local === 'sheet' && (element.uri !== workbook.uri || parent !== canonicalSheets)) {
+      fail('contradictory OOXML namespaces', 'workbook contains a foreign or misplaced <sheet> token');
+    }
+    if (element === canonicalSheets && parent !== workbook) {
+      fail('contradictory OOXML namespaces', 'workbook <sheets> element is misplaced');
+    }
+    if (element.local === 'sheet' && element.children.length !== 0) {
+      fail('invalid workbook part', 'workbook <sheet> entries must be empty');
+    }
+    for (const child of element.children) visit(child, element);
+  };
+  visit(workbook, null);
+}
 
 /**
  * Resolves an internal relationship target against the source part's directory ('' = package
@@ -119,6 +158,7 @@ function parseRelationships(text: string, part: string, baseDir: string, parts: 
   const ids = new Set<string>();
   for (const el of root.children) {
     if (el.uri !== NS.pkgRels || el.local !== 'Relationship') fail('invalid relationships part', `${part}: unexpected element ${el.local}`);
+    if (el.children.length !== 0) fail('invalid relationships part', `${part}: Relationship elements must be empty`);
     const id = attrValue(el, 'Id');
     const type = attrValue(el, 'Type');
     const target = attrValue(el, 'Target');
@@ -141,13 +181,16 @@ function parseRelationships(text: string, part: string, baseDir: string, parts: 
   return out;
 }
 
-class ContentTypes {
-  private readonly defaults = new Map<string, string>();
-  private readonly overrides = new Map<string, string>();
+class ContentTypes implements ContentTypeTable {
+  readonly defaults = new Map<string, string>();
+  private readonly overrideByPart = new Map<string, string>();
+  readonly overrides: ContentTypeOverride[] = [];
+  private readonly partsByType = new Map<string, string[]>();
   constructor(root: XmlElement) {
     if (root.uri !== NS.contentTypes || root.local !== 'Types') fail('invalid content types', 'root must be Types in the content-types namespace');
     for (const el of root.children) {
       if (el.uri !== NS.contentTypes) fail('invalid content types', `unexpected element ${el.local}`);
+      if (el.children.length !== 0) fail('invalid content types', `${el.local} elements must be empty`);
       const ct = attrValue(el, 'ContentType');
       if (!ct) fail('invalid content types', `${el.local} without ContentType`);
       if (el.local === 'Default') {
@@ -159,18 +202,25 @@ class ContentTypes {
         const pn = attrValue(el, 'PartName') ?? '';
         if (!pn.startsWith('/')) fail('invalid content types', `PartName must be absolute: ${JSON.stringify(pn)}`);
         const key = normalizeEntryName(resolveInternalTarget('', pn, '[Content_Types].xml'));
-        if (this.overrides.has(key)) fail('invalid content types', `duplicate Override for ${pn}`);
-        this.overrides.set(key, ct!);
+        if (this.overrideByPart.has(key)) fail('invalid content types', `duplicate Override for ${pn}`);
+        this.overrideByPart.set(key, ct!);
+        this.overrides.push(Object.freeze({ rawPartName: pn, part: key, contentType: ct! }));
+        const typedParts = this.partsByType.get(ct!) ?? [];
+        typedParts.push(key);
+        this.partsByType.set(ct!, typedParts);
       } else {
         fail('invalid content types', `unexpected element ${el.local}`);
       }
     }
   }
   typeOf(part: string): string | undefined {
-    const o = this.overrides.get(normalizeEntryName(part));
+    const o = this.overrideByPart.get(normalizeEntryName(part));
     if (o !== undefined) return o;
     const dot = part.lastIndexOf('.');
     return dot < 0 ? undefined : this.defaults.get(part.slice(dot + 1).toLowerCase());
+  }
+  partsOf(types: readonly string[]): string[] {
+    return types.flatMap((type) => this.partsByType.get(type) ?? []);
   }
 }
 
@@ -194,6 +244,12 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
   }
   const wbType = ct.typeOf(wbPart);
   if (!wbType || !WORKBOOK_CONTENT_TYPES.includes(wbType)) fail('workbook content type mismatch', `${wbPart}: ${wbType ?? 'no content type'}`);
+  // SheetJS selects the first Override for each recognized content type. Require exactly
+  // one workbook Override and require it to name the same canonical part we validated.
+  const workbookParts = ct.partsOf(SHEETJS_WORKBOOK_CONTENT_TYPES);
+  if (workbookParts.length !== 1 || workbookParts[0] !== normalizeEntryName(WORKBOOK_PART)) {
+    fail('ambiguous workbook content types', `expected one Override for ${WORKBOOK_PART}; got ${JSON.stringify(workbookParts)}`);
+  }
 
   // Workbook element and its sheets.
   const wb = parseXml(text(WORKBOOK_PART), WORKBOOK_PART);
@@ -201,14 +257,37 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     fail('invalid workbook part', 'root must be workbook in a SpreadsheetML main namespace');
   }
   if (wb.uri !== MAIN_NS[variant]) fail('contradictory OOXML namespaces', `OfficeDocument relationship is ${variant} but workbook.xml uses the other namespace`);
+  // SheetJS 0.20.3 matches workbook/sheets/sheet tags by local name with an optional
+  // namespace prefix. Require one canonical hierarchy so foreign or misplaced tokens
+  // cannot be ignored here but interpreted as workbook sheets by SheetJS.
   const sheetsEl = childElements(wb, wb.uri, 'sheets');
   if (sheetsEl.length !== 1) fail('invalid workbook part', 'exactly one <sheets> element is required');
+  rejectForeignSheetTokens(wb, sheetsEl[0]);
   const sheetEls = childElements(sheetsEl[0], wb.uri, 'sheet');
   if (sheetEls.length === 0) fail('invalid workbook part', 'no <sheet> entries');
   if (sheetEls.length > FILE_LIMITS.maxSheets) throw new LimitExceeded('A', 'sheets', sheetEls.length, FILE_LIMITS.maxSheets);
 
   const wbRels = parseRelationships(text('xl/_rels/workbook.xml.rels'), 'xl/_rels/workbook.xml.rels', 'xl', input.parts);
   const relById = new Map(wbRels.map((r) => [r.id, r]));
+
+  // These are the optional non-worksheet parts that SheetJS selects directly from
+  // [Content_Types].xml. Their content-type path and relationship must agree exactly.
+  const checkOptionalPart = (suffix: string, contentTypes: readonly string[], canonical: string): void => {
+    const declared = ct.partsOf(contentTypes);
+    const relationships = wbRels.filter((r) => variantOfRelType(r.type, suffix) === variant);
+    if (declared.length > 1 || relationships.length > 1) {
+      fail('ambiguous OOXML part selection', `${suffix}: multiple content-type Overrides or relationships`);
+    }
+    if (declared.length !== relationships.length) {
+      fail('OOXML content type and relationship mismatch', `${suffix}: Override and relationship must either both exist or both be absent`);
+    }
+    if (declared.length === 1 && (declared[0] !== normalizeEntryName(canonical) || normalizeEntryName(relationships[0].part ?? '') !== normalizeEntryName(canonical))) {
+      fail('unsupported OOXML part location', `${suffix}: only ${canonical} is supported`);
+    }
+    if (declared.length === 1 && !input.parts.has(normalizeEntryName(canonical))) {
+      fail('dangling OOXML part', canonical);
+    }
+  };
   const sheets: OoxmlSheet[] = [];
   const names = new Set<string>(); const ids = new Set<string>(); const rids = new Set<string>(); const targets = new Set<string>();
   for (const el of sheetEls) {
@@ -232,11 +311,23 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     const r = rel as Rel;
     if (r.external || r.part === null) fail('external relationship target', `${JSON.stringify(name)}`);
     const part = r.part as string;
-    if (targets.has(normalizeEntryName(part))) fail('duplicate sheet part', part);
-    targets.add(normalizeEntryName(part));
+    const normalizedPart = normalizeEntryName(part);
+    const expectedFolder = kind === 'worksheet' ? 'xl/worksheets/' : kind === 'chartsheet' ? 'xl/chartsheets/' : 'xl/dialogsheets/';
+    if (!normalizedPart.startsWith(expectedFolder) || normalizedPart.split('/').length !== 3 || !normalizedPart.endsWith('.xml')) {
+      fail('unsupported sheet part location', `${JSON.stringify(name)}: ${part} must be under ${expectedFolder}`);
+    }
+    if (targets.has(normalizedPart)) fail('duplicate sheet part', part);
+    targets.add(normalizedPart);
     const partType = ct.typeOf(part);
     if (partType !== SHEET_CONTENT_TYPE[kind as SheetKind]) fail('sheet content type mismatch', `${part}: ${partType ?? 'no content type'}`);
     sheets.push(Object.freeze({ name: name as string, sheetId: sheetId as string, relId, part, kind: kind as SheetKind }));
   }
-  return Object.freeze({ variant, sheets: Object.freeze(sheets) });
+  checkOptionalPart('sharedStrings', SHARED_STRINGS_CONTENT_TYPES, 'xl/sharedstrings.xml');
+  checkOptionalPart('styles', STYLES_CONTENT_TYPES, 'xl/styles.xml');
+
+  const declaredSheetParts = ct.partsOf(Object.values(SHEET_CONTENT_TYPE));
+  if (declaredSheetParts.length !== targets.size || declaredSheetParts.some((part) => !targets.has(part))) {
+    fail('sheet content types do not match workbook relationships', `declared ${JSON.stringify(declaredSheetParts)}; referenced ${JSON.stringify([...targets])}`);
+  }
+  return Object.freeze({ variant, sheets: Object.freeze(sheets), contentTypes: ct });
 }

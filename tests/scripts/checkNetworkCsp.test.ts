@@ -36,6 +36,20 @@ const fail = (t: Tree) => expect(runGuard(t).code).toBe(1);
 
 describe('guard: baseline', () => {
   it('passes a clean tree', () => pass({}));
+
+  it('passes a production dist without the test-only worker marker', () => pass({
+    setup: (r) => {
+      mkdirSync(join(r, 'dist', 'assets'), { recursive: true });
+      writeFileSync(join(r, 'dist', 'assets', 'app.js'), 'const appReady = true;\\n');
+    },
+  }));
+
+  it('rejects the test-only worker marker if it enters production dist', () => fail({
+    setup: (r) => {
+      mkdirSync(join(r, 'dist', 'assets'), { recursive: true });
+      writeFileSync(join(r, 'dist', 'assets', 'probe.js'), 'EXORCELL_TEST_ONLY_PROBE_WORKER_SENTINEL_20261207\\n');
+    },
+  }));
 });
 
 const NAMESPACES = [
@@ -89,7 +103,8 @@ describe('guard: fail-closed inputs', () => {
   it('fails when index.html is missing', () => fail({ setup: (r) => rmSync(join(r, 'index.html')) }));
   it('fails when src/ contains a symlink', () =>
     fail({ setup: (r) => symlinkSync('/nonexistent/x.ts', join(r, 'src', 'link.ts')) }));
-  it.skipIf(process.getuid?.() === 0)('fails when find cannot read a subdirectory of src/', () =>
+  // chmod(000) exercises POSIX directory permissions; Windows chmod does not model Windows ACLs.
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('fails when find cannot read a subdirectory of src/', () =>
     fail({
       setup: (r) => {
         mkdirSync(join(r, 'src', 'locked'));

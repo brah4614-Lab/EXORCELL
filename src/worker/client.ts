@@ -94,12 +94,24 @@ export class WorkerClient {
       return Promise.reject(new RequestFailed('The analysis worker is not ready.', 'not-ready'));
     }
     const requestId = this.#newId();
+    const worker = this.#worker;
+    const workerId = this.#workerId;
     return new Promise<ResponseMessage>((resolve, reject) => {
       this.#pending = { requestId, resolve, reject, onProgress };
-      this.#set({ status: 'busy', workerId: this.#workerId });
+      this.#set({ status: 'busy', workerId });
       const msg = { ...body, requestId } as ToWorker;
       const transfer = msg.kind === 'analyze' ? [msg.bytes] : msg.kind === 'compareSource' ? [msg.csvBytes] : [];
-      this.#worker!.postMessage(msg, transfer);
+      try {
+        worker.postMessage(msg, transfer);
+      } catch {
+        // DataCloneError / transfer-list errors are synchronous: no worker response will arrive.
+        // Clear the pending request and restore ready so the UI can retry instead of sticking busy.
+        if (this.#worker !== worker || this.#pending?.requestId !== requestId) return;
+        const pending = this.#pending;
+        this.#pending = null;
+        this.#set({ status: 'ready', workerId });
+        pending.reject(new RequestFailed('The analysis request could not be sent to the local worker. Retry the analysis.', 'protocol', 'internal-error'));
+      }
     });
   }
 
@@ -163,7 +175,11 @@ export class WorkerClient {
         this.#startupFailed('The analysis worker did not become ready within 10 seconds.', status);
       }
     }, this.#timeoutMs);
-    w.postMessage({ kind: 'init', workerId } satisfies ToWorker);
+    try {
+      w.postMessage({ kind: 'init', workerId } satisfies ToWorker);
+    } catch (e) {
+      this.#startupFailed(`The analysis worker could not be initialized (${errText(e)}).`, status);
+    }
   }
 
   #startupFailed(reason: string, status: 'starting' | 'restarting'): void {

@@ -29,32 +29,41 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
   const [srcKey, setSrcKey] = useState(0);
   const [sheetKey, setSheetKey] = useState(0);
   const [scope, setScope] = useState(false);
-  const [csv, setCsv] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  // A chosen file is kept as the File handle and read only when Compare is pressed, straight into the
+  // buffer that is transferred to the worker: no 50 MB copy is held on the main thread, and no
+  // second copy is made per comparison. The generated replica CSV is small and kept as bytes.
+  const [csv, setCsv] = useState<{ name: string; file?: File; bytes?: Uint8Array } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const sd = sheets.find((s) => s.name === sheet);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!csv) return;
+    let csvBytes: ArrayBuffer;
+    if (csv.file) {
+      try {
+        csvBytes = await csv.file.arrayBuffer();
+      } catch {
+        setFileError('The source CSV could not be read.');
+        return;
+      }
+    } else {
+      csvBytes = (csv.bytes as Uint8Array).slice().buffer as ArrayBuffer;
+    }
     onCompare({
-      sheet, csvBytes: csv.bytes.slice().buffer as ArrayBuffer, hasHeader, sameScopeConfirmed: scope,
+      sheet, csvBytes, hasHeader, sameScopeConfirmed: scope,
       ...(useKeys ? { sourceKeyColumn: srcKey, sheetKeyColumn: sheetKey } : {}),
     });
   };
-  const readFile = async (f: File) => {
+  const readFile = (f: File) => {
     setFileError(null);
     setCsv(null);
     if (f.size > CSV_MAX_BYTES) { setFileError('The source CSV exceeds the 50 MB file-size limit.'); return; }
-    try {
-      const bytes = await f.arrayBuffer();
-      setCsv({ name: f.name, bytes: new Uint8Array(bytes) });
-    } catch (e) {
-      setFileError(e instanceof TypeError ? 'The source CSV must be valid UTF-8.' : 'The source CSV could not be read.');
-    }
+    setCsv({ name: f.name, file: f });
   };
 
   return (
-    <form className="compare" onSubmit={submit} aria-labelledby="cmp-title" data-testid="compare-form">
+    <form className="compare" onSubmit={(e) => void submit(e)} aria-labelledby="cmp-title" data-testid="compare-form">
       <h2 id="cmp-title"><span aria-hidden="true">✂️ </span>Compare with a source file (CSV)</h2>
       <div className="row">
         <label>Sheet{' '}
@@ -63,7 +72,7 @@ export function SourceCompare({ sheets, busy, generatedCsv, result, onCompare }:
           </select>
         </label>
         <label className="file-label">Source CSV{' '}
-          <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} data-testid="csv-input" />
+          <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }} data-testid="csv-input" />
         </label>
         {generatedCsv ? (
           <button type="button" className="btn" onClick={() => setCsv({ name: generatedCsv.name, bytes: new TextEncoder().encode(generatedCsv.text) })} data-testid="use-generated-csv">

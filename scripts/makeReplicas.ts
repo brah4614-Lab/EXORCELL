@@ -10,10 +10,14 @@ import {
   buildPHEReplica,
   buildRRReplica,
   PHE_CSV_NAME,
+  PHE_EXTRA_RECORDS,
+  PHE_FIRST_TEST_ID,
+  PHE_SHEET_RECORDS,
   PHE_XLS_NAME,
   RR_FILE_NAME,
   type SheetJsWriter,
 } from '../src/demo/replicas.ts';
+import { validateXls } from '../src/io/cfb.ts';
 
 const writer = XLSX as unknown as SheetJsWriter;
 const outputDirectory = process.argv[2]
@@ -45,9 +49,24 @@ for (const file of outputs) {
   writeFileSync(join(outputDirectory, file.name), file.bytes);
 }
 
-if (phe.csv.length === 0 || !phe.csv.startsWith('TestId,SpecimenDate,Region,Result\n')) {
+if (phe.csv.length === 0 || !phe.csv.startsWith('TestId,SpecimenDate,Region\n')) {
   throw new Error('Generated PHE source CSV is empty or has an unexpected header.');
 }
+const csvLines = phe.csv.split('\n');
+const expectedDataRecords = PHE_SHEET_RECORDS + PHE_EXTRA_RECORDS;
+if (csvLines.length !== expectedDataRecords + 2 || csvLines[expectedDataRecords + 1] !== '') {
+  throw new Error('Generated PHE source CSV does not have the expected row count and trailing newline.');
+}
+const firstId = Number(csvLines[1]?.split(',')[0]);
+const firstMissingId = Number(csvLines[PHE_SHEET_RECORDS + 1]?.split(',')[0]);
+const lastId = Number(csvLines[expectedDataRecords]?.split(',')[0]);
+if (firstId !== PHE_FIRST_TEST_ID
+  || firstMissingId !== PHE_FIRST_TEST_ID + PHE_SHEET_RECORDS
+  || lastId !== PHE_FIRST_TEST_ID + expectedDataRecords - 1) {
+  throw new Error('Generated PHE CSV keys are not a contiguous source sequence with the expected truncation boundary.');
+}
+const xlsInfo = validateXls(phe.xls);
+if (xlsInfo.biff !== 'BIFF8') throw new Error('Generated PHE XLS replica is not BIFF8.');
 writeFileSync(join(outputDirectory, PHE_CSV_NAME), csvBytes);
 
 const report = [

@@ -8,6 +8,7 @@ type Behavior = {
   ctorThrows?: boolean;
   /** How the instance answers init. */
   onInit?: 'ready' | 'wrong-id' | 'silent' | 'error' | 'messageerror';
+  initPostMessageThrows?: boolean;
 };
 
 class FakeWorker {
@@ -20,6 +21,7 @@ class FakeWorker {
   received: ToWorker[] = [];
   transferLists: Transferable[][] = [];
   readyId: string | null = null;
+  throwNextRequest = false;
   behavior: Behavior;
   constructor() {
     this.behavior = FakeWorker.plan.shift() ?? { onInit: 'ready' };
@@ -28,6 +30,11 @@ class FakeWorker {
   }
   postMessage(msg: ToWorker, transfer: Transferable[] = []): void {
     if (this.terminated) return;
+    if (msg.kind === 'init' && this.behavior.initPostMessageThrows) throw new Error('simulated init postMessage failure');
+    if (msg.kind !== 'init' && this.throwNextRequest) {
+      this.throwNextRequest = false;
+      throw new DOMException('simulated structured-clone failure', 'DataCloneError');
+    }
     this.received.push(msg);
     this.transferLists.push(transfer);
     if (msg.kind === 'init') {
@@ -86,6 +93,34 @@ describe('WorkerClient lifecycle (unit)', () => {
     const rid = w.lastRequestId()!;
     w.emit({ kind: 'comparison', requestId: rid, comparison: { method: 'count', sourceRecords: 0, sheetRecords: 0, totalMissing: 0, totalExtra: 0, noLossDetected: true, inferredCause: [], findings: [] } });
     await expect(p).resolves.toMatchObject({ kind: 'comparison' });
+  });
+
+  it('restores ready after synchronous request postMessage failure and accepts the next request', async () => {
+    const c = newClient();
+    c.start();
+    await flush();
+    const worker = FakeWorker.instances[0];
+    worker.throwNextRequest = true;
+    const failed = c.request({ kind: 'replica', which: 'rr' });
+    await expect(failed).rejects.toMatchObject({ reason: 'protocol', errorKind: 'internal-error' });
+    expect(c.state.status).toBe('ready');
+    expect(FakeWorker.instances).toHaveLength(1);
+
+    const next = c.request({ kind: 'replica', which: 'phe' });
+    const rid = worker.lastRequestId()!;
+    worker.emit({ kind: 'result', requestId: rid, summary: {} as never, findings: [] });
+    await expect(next).resolves.toMatchObject({ kind: 'result' });
+    expect(c.state.status).toBe('ready');
+  });
+
+  it('retries startup when init postMessage throws synchronously', async () => {
+    FakeWorker.plan = [{ initPostMessageThrows: true }, { onInit: 'ready' }];
+    const c = newClient();
+    c.start();
+    await flush();
+    expect(FakeWorker.instances).toHaveLength(2);
+    expect(FakeWorker.instances[0].terminated).toBe(true);
+    expect(c.state.status).toBe('ready');
   });
 
   it('ignores a ready with a foreign workerId and times out to a retry, then fails visibly', async () => {

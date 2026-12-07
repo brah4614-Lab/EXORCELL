@@ -6,7 +6,8 @@ import { isCfb } from './cfb.ts';
 import { InvalidArchive, UnsupportedFile } from './limits.ts';
 import { normalizeEntryName } from './zipNames.ts';
 import { validateOoxml } from './ooxml.ts';
-import type { StageAResult } from './guards.ts';
+import { validatePackageBoundary } from './packageParts.ts';
+import { REQUIRED_XLSX_PARTS, type StageAResult } from './guards.ts';
 
 export type OuterContainer = 'zip' | 'cfb' | 'unknown';
 
@@ -16,7 +17,6 @@ export function outerContainer(bytes: Uint8Array): OuterContainer {
   return 'unknown';
 }
 
-const REQUIRED_PARTS = ['[content_types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels'];
 
 /**
  * Confirms the ZIP is an XLSX package. Runs only after Stage A passed for every entry.
@@ -25,9 +25,10 @@ const REQUIRED_PARTS = ['[content_types].xml', '_rels/.rels', 'xl/workbook.xml',
  */
 export function classifyXlsx(a: StageAResult): ContainerType {
   const parts = new Set(a.structure.entries.filter((e) => !e.isDirectory).map((e) => e.normalizedName));
-  const missing = REQUIRED_PARTS.filter((n) => !parts.has(n));
+  const missing = REQUIRED_XLSX_PARTS.filter((n) => !parts.has(n));
   if (missing.length) throw new UnsupportedFile(`This ZIP file is not an Excel workbook (missing ${missing.join(', ')}).`);
   const pkg = validateOoxml({ parts, manifests: a.manifests });
+  validatePackageBoundary({ parts, contentTypes: pkg.contentTypes, scan: a.packageScan });
   for (const sheet of pkg.sheets) {
     if (sheet.kind === 'worksheet' && !a.worksheetBudgets.has(normalizeEntryName(sheet.part))) {
       throw new InvalidArchive('worksheet XML was not resource-preflighted', sheet.part);

@@ -18,7 +18,24 @@ export function toJsonReport(r: ReportInput): string {
   }, null, 2);
 }
 
-const md = (s: string) => s.replace(/([\\`*_[\]|<>])/g, '\\$1').replace(/\n/g, ' ');
+const md = (s: string) => s.replace(/([\\`*_[\\]|<>])/g, '\\$1').replace(/\r?\n/g, ' ');
+
+/** Use a delimiter longer than every backtick run in workbook-derived text. */
+function inlineCode(s: string): string {
+  const tick = String.fromCharCode(96);
+  const text = s.replace(/\r?\n/g, ' ');
+  const longest = Math.max(0, ...Array.from(text.matchAll(/`+/g), (m) => m[0].length));
+  const fence = tick.repeat(Math.max(1, longest + 1));
+  const pad = text.startsWith(tick) || text.endsWith(tick) || (text.startsWith(' ') && text.endsWith(' ')) ? ' ' : '';
+  return fence + pad + text + pad + fence;
+}
+
+function fencedCode(language: string, source: string): string[] {
+  const tick = String.fromCharCode(96);
+  const longest = Math.max(0, ...Array.from(source.matchAll(/`+/g), (m) => m[0].length));
+  const fence = tick.repeat(Math.max(3, longest + 1));
+  return [fence + language, source, fence];
+}
 
 export function toMarkdownReport(r: ReportInput): string {
   const lines: string[] = [
@@ -46,11 +63,11 @@ export function toMarkdownReport(r: ReportInput): string {
     lines.push(`### ${i + 1}. ${md(f.title)}`, '',
       `- Confidence: **${f.confidence}**`, `- Detector: ${DETECTOR_NAMES[f.detector]}`,
       `- Location: ${md(f.sheet)}!${f.anchor}`, `- ID: \`${f.id}\``, '', md(f.explanation), '');
-    if (f.suggestedFix) lines.push(`Suggested fix in ${f.suggestedFix.cell}: \`${f.suggestedFix.from}\` → \`${f.suggestedFix.to}\``, '');
+    if (f.suggestedFix) lines.push(`Suggested fix in ${md(f.suggestedFix.cell)}: ${inlineCode(f.suggestedFix.from)} → ${inlineCode(f.suggestedFix.to)}`, '');
     if (f.impact) {
       lines.push(`Impact on ${f.impact.cell}: ${md(String(f.impact.before))} → ${md(String(f.impact.after))}${f.impact.lowConfidence ? ' (low confidence)' : ''}`, '');
     }
-    lines.push('<details><summary>Evidence</summary>', '', '```json', JSON.stringify(f.evidence, null, 2), '```', '', '</details>', '');
+    lines.push('<details><summary>Evidence</summary>', '', ...fencedCode('json', JSON.stringify(f.evidence, null, 2)), '', '</details>', '');
   });
   return lines.join('\n');
 }

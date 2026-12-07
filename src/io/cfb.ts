@@ -9,7 +9,8 @@
 // are validated (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
-import { InvalidArchive, UnsupportedFile } from './limits.ts';
+import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
+import { PROPERTY_SET_LIMITS, propertySetKindOf, validatePropertySetStream, type PropertySetKind } from './propertySets.ts';
 
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const NOSTREAM = 0xffffffff;
@@ -100,7 +101,7 @@ function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: num
   c.fat = fat;
 }
 
-function readDirectory(c: Container, sectors: number[]): DirEntry[] {
+function readDirectory(c: Container, sectors: number[], major: number): DirEntry[] {
   const out: DirEntry[] = [];
   for (const s of sectors) {
     for (let e = 0; e < c.ss / DIR_ENTRY; e++) {
@@ -113,7 +114,9 @@ function readDirectory(c: Container, sectors: number[]): DirEntry[] {
       out.push({
         idx: out.length, name, type: c.bytes[p + 66], color: c.bytes[p + 67], left: c.dv.getUint32(p + 68, true), right: c.dv.getUint32(p + 72, true),
         child: c.dv.getUint32(p + 76, true), start: c.dv.getUint32(p + 116, true),
-        size: c.dv.getUint32(p + 120, true) + c.dv.getUint32(p + 124, true) * 0x100000000,
+        // MS-CFB 2.6.3: old 512-byte-sector writers may leave the high DWORD
+        // uninitialized; for v3, readers MUST ignore it and use the low DWORD.
+        size: c.dv.getUint32(p + 120, true) + (major === 3 ? 0 : c.dv.getUint32(p + 124, true) * 0x100000000),
       });
       const d = out[out.length - 1];
       if (d.type !== 0) checkEntryName(c, p, d, nameLen);
@@ -225,9 +228,10 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   const dirChain = c.chain(hdr.getUint32(48, true), 'directory');
   if (dirChain.length === 0) bad('no directory');
   if (major === 4 && hdr.getUint32(40, true) !== dirChain.length) bad('directory sector count mismatch');
-  const entries = readDirectory(c, dirChain);
+  const entries = readDirectory(c, dirChain, major);
   const root = entries[0];
-  const selected = selectWorkbook(entries, checkTree(entries));
+  const rootLevel = checkTree(entries);
+  const selected = selectWorkbook(entries, rootLevel);
   checkSiblingTrees(entries);
 
   const sectorsOf = (e: DirEntry): number[] => {
@@ -253,17 +257,41 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   };
 
   let reader: StreamReader | null = null;
+  // SheetJS parses the summary property sets of every XLS (parse_xls_props) with CFB.find('/!...'),
+  // which only matches direct children of the root. Keep a reader for each such stream whose name
+  // that lookup could select, and validate them before SheetJS (N2). Nested copies (for example in
+  // an embedded OLE object's storage) are never read by SheetJS.
+  const propertySets: { kind: PropertySetKind; e: DirEntry; read: StreamReader }[] = [];
   for (const e of entries) {
-    if (e.type !== 2 || e.size === 0) continue;
+    if (e.type !== 2) continue;
+    // SheetJS calls CFB.find(cfb, '!CompObj') and parses this direct-root stream as
+    // length-prefixed ANSI/Unicode strings. Bound it before the second parser reads it.
+    if (rootLevel.has(e.idx) && e.name.toUpperCase() === 'COMPOBJ' && e.size > CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes) {
+      throw new LimitExceeded('A', 'cfb-compobj-stream', e.size, CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+    }
+    if (e.size === 0) continue;
+    const kind = rootLevel.has(e.idx) ? propertySetKindOf(e.name) : null;
+    if (kind && e.size > PROPERTY_SET_LIMITS.maxStreamBytes) {
+      throw new InvalidArchive('unsafe XLS document property set', `\\u0005${kind}: stream is ${e.size} bytes (limit ${PROPERTY_SET_LIMITS.maxStreamBytes})`);
+    }
+    let r: StreamReader;
     if (e.size < MINI_CUTOFF) {
       const mc = miniChainOf(e);
-      if (e === selected) reader = makeReader(c, mc, MINI_SECTOR, (m) => c.off(container[Math.floor((m * MINI_SECTOR) / c.ss)]) + ((m * MINI_SECTOR) % c.ss));
+      r = makeReader(c, mc, MINI_SECTOR, (m) => c.off(container[Math.floor((m * MINI_SECTOR) / c.ss)]) + ((m * MINI_SECTOR) % c.ss));
     } else {
       const ch = sectorsOf(e);
-      if (e === selected) reader = makeReader(c, ch, c.ss, (s) => c.off(s));
+      r = makeReader(c, ch, c.ss, (s) => c.off(s));
     }
+    if (e === selected) reader = r;
+    if (kind) propertySets.push({ kind, e, read: r });
   }
   checkFreeSectors(c);
+  for (const kind of ['SummaryInformation', 'DocumentSummaryInformation'] as const) {
+    if (propertySets.filter((p) => p.kind === kind).length > 1) {
+      bad(`more than one ${kind} stream (ambiguous property-set selection)`);
+    }
+  }
+  for (const p of propertySets) validatePropertySetStream(p.read(0, p.e.size), p.kind);
   if (!reader || selected.size < 12) bad('workbook stream too short');
   const biff = checkBiffGlobals(reader as StreamReader, selected.size);
   return { stream: selected.name.toUpperCase() === 'WORKBOOK' ? 'Workbook' : 'Book', biff };
