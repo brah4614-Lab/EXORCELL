@@ -96,7 +96,12 @@ function loadFat(c: Container, numFat: number, firstDifat: number, numDifat: num
     const base = c.off(s);
     for (let i = 0; i < per; i++) fat[k * per + i] = c.dv.getUint32(base + i * 4, true);
   });
-  for (const s of list) if (fat[s] !== FATSECT) bad(`FAT sector ${s} is not marked as a FAT sector`);
+  // Some widely-used legacy CFB writers (including Apache POI's date-windowing fixtures) list a
+  // FAT sector in the header DIFAT but leave its own FAT entry as ENDOFCHAIN instead of FATSECT.
+  // The header list is authoritative for locating FAT sectors; we still claim every such sector
+  // before any chain walk, so no stream/directory/miniFAT chain can overlap it. FREESECT or an
+  // ordinary sector link remains invalid here.
+  for (const s of list) if (fat[s] !== FATSECT && fat[s] !== ENDOFCHAIN) bad(`FAT sector ${s} is neither marked FAT nor ENDOFCHAIN`);
   for (const s of difat) if (fat[s] !== DIFSECT) bad(`DIFAT sector ${s} is not marked as a DIFAT sector`);
   c.fat = fat;
 }
@@ -182,33 +187,41 @@ function compareNames(a: string, b: string): number {
   return 0;
 }
 
-/** MS-CFB 2.6.4 sibling-tree rules: black root, no red node with a red child, strict ordering (so unique names). */
+/** MS-CFB sibling-tree topology and strict name order. Colour balance is advisory for this reader:
+ * SheetJS traverses the validated links without using the red/black colours, and real POI/Excel
+ * compatibility fixtures contain red roots/red parent-child pairs. Keep colour-byte range validation,
+ * cycle/shared-node checks and strict ordering; those are the safety-relevant invariants here. */
 function checkSiblingTrees(entries: DirEntry[]): void {
   for (const owner of entries) {
     if ((owner.type !== 1 && owner.type !== 5) || owner.child === NOSTREAM) continue;
-    if (entries[owner.child].color === RED) bad(`directory entry ${owner.child}: the root of a sibling tree must be black`);
-    const stack = [{ i: owner.child, lo: -1, hi: -1, parentRed: false }];
+    const stack = [{ i: owner.child, lo: -1, hi: -1 }];
     while (stack.length) {
-      const { i, lo, hi, parentRed } = stack.pop() as { i: number; lo: number; hi: number; parentRed: boolean };
+      const { i, lo, hi } = stack.pop() as { i: number; lo: number; hi: number };
       const e = entries[i];
-      const red = e.color === RED;
-      if (red && parentRed) bad(`directory entry ${i}: a red node has a red parent`);
       if (lo >= 0 && compareNames(e.name, entries[lo].name) <= 0) bad(`directory entry ${i}: sibling name is not greater than entry ${lo} (order or duplicate)`);
       if (hi >= 0 && compareNames(e.name, entries[hi].name) >= 0) bad(`directory entry ${i}: sibling name is not less than entry ${hi} (order or duplicate)`);
-      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i, parentRed: red });
-      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi, parentRed: red });
+      if (e.left !== NOSTREAM) stack.push({ i: e.left, lo, hi: i });
+      if (e.right !== NOSTREAM) stack.push({ i: e.right, lo: i, hi });
     }
   }
 }
 
 function selectWorkbook(entries: DirEntry[], rootLevel: Set<number>): DirEntry {
-  const hits = entries.filter((e) => e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
-  if (hits.length === 0) throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
-  if (hits.length > 1) bad('more than one Workbook/Book entry (ambiguous stream selection)');
-  const w = hits[0];
-  if (w.type !== 2) bad('Workbook/Book entry is not a stream');
-  if (!rootLevel.has(w.idx)) bad('Workbook/Book stream is not a direct child of the root');
-  return w;
+  // SheetJS 0.20.3 calls CFB.find('/Workbook') first and only falls back to CFB.find('/Book').
+  // Some legitimate legacy files contain both streams. Match that deterministic parser behavior
+  // instead of rejecting a file that SheetJS itself will parse unambiguously.
+  const hits = entries.filter((e) => e.type !== 0 && e.idx > 0 && e.name !== '' && ['WORKBOOK', 'BOOK'].includes(e.name.toUpperCase()));
+  const direct = hits.filter((e) => rootLevel.has(e.idx));
+  const workbooks = direct.filter((e) => e.name.toUpperCase() === 'WORKBOOK');
+  const books = direct.filter((e) => e.name.toUpperCase() === 'BOOK');
+  if (workbooks.length > 1 || books.length > 1) bad('duplicate direct-root Workbook/Book stream');
+  const selected = workbooks[0] ?? books[0];
+  if (!selected) {
+    if (hits.length > 0) bad('Workbook/Book stream is not a direct child of the root');
+    throw new UnsupportedFile('This compound file does not contain an Excel workbook stream.');
+  }
+  if (selected.type !== 2) bad('Workbook/Book entry is not a stream');
+  return selected;
 }
 
 export function validateXls(bytes: Uint8Array): XlsInfo {

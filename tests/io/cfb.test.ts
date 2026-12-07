@@ -106,11 +106,13 @@ describe('CFB: header', () => {
 });
 
 describe('CFB: FAT and DIFAT', () => {
-  it('FAT list entry out of bounds, duplicated, or not marked as FAT', () => {
+  it('FAT list entry out of bounds, duplicated, or marked free', () => {
     bad(mut(regular(), (d) => d.setUint32(76, 99999, true)), /out of bounds/);
     bad(mut(regular(), (d) => d.setUint32(76, ENDOFCHAIN, true)), /FAT sector list entry/);
     const b = regular();
-    bad(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), FREESECT, true)), /not marked as a FAT sector/);
+    // Legacy but real Excel/POI files can leave the header-listed FAT sector as ENDOFCHAIN.
+    expect(validateXls(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), ENDOFCHAIN, true))).biff).toBe('BIFF8');
+    bad(mut(b, (d, l) => d.setUint32(l.fatEntryOffset(l.fatSectors[0]), FREESECT, true)), /neither marked FAT nor ENDOFCHAIN/);
     const wide = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }], fatPad: 200 });
     expect(wide.layout.fatSectors.length).toBe(2);
     bad(mut(wide, (d) => d.setUint32(80, wide.layout.fatSectors[0], true)), /used twice/);
@@ -167,9 +169,11 @@ describe('CFB: stream selection (validator and SheetJS must see the same stream)
     for (let i = 0; i < name.length; i++) d.setUint16(p + i * 2, name.charCodeAt(i), true);
     d.setUint16(p + 64, (name.length + 1) * 2, true);
   });
-  it('Workbook plus Book, or a case-variant duplicate, is ambiguous', () => {
-    bad(rename(two(), 2, 'Book'), /more than one Workbook\/Book/);
-    bad(rename(two(), 2, 'workbook'), /more than one Workbook\/Book/);
+  it('matches SheetJS selection when Workbook and Book coexist; still rejects case-variant duplicates', () => {
+    // SheetJS selects the direct-root Workbook stream first and falls back to Book only if absent.
+    const both = rename(two(), 2, 'Book');
+    expect(validateXls(both).stream).toBe('Workbook');
+    bad(rename(two(), 2, 'workbook'), /order or duplicate|not greater than entry/);
   });
   it('a duplicate hidden in an unallocated slot is still ambiguous', () => {
     const b = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }] });
@@ -277,13 +281,13 @@ describe('CFB: MS-CFB 2.6.4 sibling trees and 2.3 free-sector bookkeeping', () =
     const short = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }, { name: 'Zzz', data: new Uint8Array(100) }] });
     expect(validateXls(short.bytes).biff).toBe('BIFF8'); // 'Zzz' sorts before 'Workbook' because it is shorter
   });
-  it('rejects an invalid color flag and a red sibling-tree root', () => {
+  it('rejects an invalid colour byte but accepts a red sibling-tree root', () => {
     const b = two();
     bad(mut(b, (_d, l, by) => { by[color(l, 2)] = 2; }), /color flag/);
-    bad(mut(b, (_d, l, by) => { by[color(l, 1)] = 0; }), /root of a sibling tree must be black/);
+    expect(validateXls(mut(b, (_d, l, by) => { by[color(l, 1)] = 0; })).biff).toBe('BIFF8');
   });
-  it('rejects a red node with a red child', () => {
-    bad(mut(three(), (_d, l, by) => { by[color(l, 2)] = 0; by[color(l, 3)] = 0; }), /red parent/);
+  it('accepts red/black colour imbalance when topology and name ordering remain valid', () => {
+    expect(validateXls(mut(three(), (_d, l, by) => { by[color(l, 1)] = 0; by[color(l, 2)] = 0; by[color(l, 3)] = 0; })).biff).toBe('BIFF8');
   });
   it('rejects wrong order: a longer name on the left, a shorter name on the right (length first)', () => {
     const b = two(); // Workbook(1) with Other(2) as its left child
