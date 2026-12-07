@@ -15,7 +15,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox-smoke', testMatch: /(?:browser-compat|browser-memory)\\.spec\\.ts/, use: { browserName: 'firefox' } },
+    { name: 'firefox-smoke', testMatch: /(?:browser-compat|browser-memory)\.spec\.ts/, use: { browserName: 'firefox' } },
     { name: 'webkit-smoke', testMatch: /(?:browser-compat|browser-memory)\\.spec\\.ts/, use: { browserName: 'webkit' } },
   ],
   webServer: {
