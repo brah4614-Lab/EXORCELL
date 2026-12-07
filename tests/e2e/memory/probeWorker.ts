@@ -4,16 +4,14 @@ import * as XLSX from 'xlsx';
 import { importWorkbook, type SheetJsLike } from '../../../src/io/importWorkbook.ts';
 
 const scope = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: MessageEvent) => void) | null };
-const workerOrigin = self.location.origin;
 
+// This is a DedicatedWorkerGlobalScope handler, not a cross-document Window.postMessage listener.
+// Its messages arrive over the private MessagePort associated with the Worker created by the test page.
+// MessagePort message events do not carry a sender origin; e.origin is empty and cannot authenticate
+// this channel. The worker is created only by browser-memory.spec.ts and is not shared with other pages.
+
+// codeql[js/missing-origin-check]
 scope.onmessage = async (e: MessageEvent) => {
-  // This dedicated worker is created by the same-origin browser test page. Reject messages
-  // unless the sender origin matches the worker's origin before reading or processing payloads.
-  if (!workerOrigin || e.origin !== workerOrigin) {
-    scope.postMessage({ ok: false, error: 'Rejected probe message from an unexpected origin' });
-    return;
-  }
-
   const data: unknown = e.data;
   if (!data || typeof data !== 'object') {
     scope.postMessage({ ok: false, error: 'Invalid probe message payload' });
