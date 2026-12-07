@@ -19,16 +19,18 @@ function spySheetJs(result?: SheetJsWorkbook): SheetJsLike & { calls: number } {
 }
 
 describe('import gate', () => {
-  it('blocks direct user XLSX and XLS imports before any format parser or SheetJS call', async () => {
+  it('imports direct user XLSX and XLS files only after both preflight stages pass', async () => {
     const xl = spySheetJs();
     const xlsx = buildZip(minimalXlsxEntries());
     const xlsPayload = new Uint8Array(5000);
     xlsPayload.set(biff8Globals());
     const xls = buildCfb('Workbook', xlsPayload);
 
-    await expect(importWorkbook('user.xlsx', xlsx, xl)).rejects.toThrow(/temporarily disabled/i);
-    await expect(importWorkbook('user.xls', xls, xl)).rejects.toThrow(/temporarily disabled/i);
-    expect(xl.calls).toBe(0);
+    const xlsxResult = await importWorkbook('user.xlsx', xlsx, xl);
+    const xlsResult = await importWorkbook('user.xls', xls, xl);
+    expect(xlsxResult.model.container).toBe('xlsx');
+    expect(xlsResult.model.container).toBe('xls');
+    expect(xl.calls).toBe(2);
   });
 
   it('calls SheetJS once for a valid XLSX package and builds a model', async () => {

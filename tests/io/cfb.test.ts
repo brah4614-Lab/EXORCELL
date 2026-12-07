@@ -175,14 +175,14 @@ describe('CFB: stream selection (validator and SheetJS must see the same stream)
     expect(validateXls(both).stream).toBe('Workbook');
     bad(rename(two(), 2, 'workbook'), /order or duplicate|not greater than entry/);
   });
-  it('a duplicate hidden in an unallocated slot is still ambiguous', () => {
+  it('rejects an unallocated directory entry carrying a fake Workbook name', () => {
     const b = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }] });
     bad(mut(b, (d, l, by) => {
       const p = l.dirEntryOffset(3);
       'Book'.split('').forEach((ch, i) => d.setUint16(p + i * 2, ch.charCodeAt(0), true));
       d.setUint16(p + 64, 10, true);
       by[p + 66] = 0;
-    }), /more than one Workbook\/Book/);
+    }), /unallocated directory entry .* has a name/);
   });
   it('Workbook that is a storage, or nested under another storage, is rejected', () => {
     bad(mut(regular(), (_d, l, by) => { by[l.dirEntryOffset(1) + 66] = 1; }), /not a stream/);

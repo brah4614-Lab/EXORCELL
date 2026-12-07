@@ -1,12 +1,10 @@
 // Bounds-checked Compound File Binary validator for legacy XLS. Before SheetJS may see the
-// bytes it proves: header fields, FAT/DIFAT structure (every FAT/DIFAT sector self-identifies
-// and is claimed once), a directory tree reachable from the root without cycles or shared
-// nodes, exactly one Workbook/Book stream (no case-variant or nested duplicate that SheetJS's
-// lenient name lookup could pick instead), chains for EVERY stream, mini stream, mini FAT and
-// directory that are in bounds, acyclic, exactly as long as their declared size, and never
-// overlapping each other; sibling trees that obey the MS-CFB colour and name-order rules with every
-// unclaimed FAT slot free; finally a BIFF BOF + framed globals substream whose BoundSheet references
-// are validated (biff.ts).
+// bytes it proves: header fields, FAT/DIFAT structure (header-listed FAT/DIFAT sectors are claimed
+// once), a directory tree reachable from the root without cycles or shared nodes, the exact direct-root
+// Workbook stream SheetJS selects (Workbook first, then Book), chains for EVERY stream, mini stream,
+// mini FAT and directory that are in bounds, acyclic, exactly as long as their declared size, and never
+// overlapping each other; sibling trees retain strict name ordering with every unclaimed FAT slot free;
+// finally a BIFF BOF + framed globals substream whose BoundSheet references are validated (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
 import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
@@ -125,7 +123,7 @@ function readDirectory(c: Container, sectors: number[], major: number): DirEntry
       });
       const d = out[out.length - 1];
       if (d.type !== 0) checkEntryName(c, p, d, nameLen);
-      else if (nameLen !== 0 && (nameLen > 64 || nameLen % 2)) bad(`directory entry ${d.idx}: bad name length`);
+      else if (nameLen !== 0) bad(`directory entry ${d.idx}: unallocated directory entry ${d.idx} has a name`);
     }
   }
   return out;
@@ -173,7 +171,6 @@ function checkTree(entries: DirEntry[]): Set<number> {
   return level;
 }
 
-const RED = 0;
 /** Simple (single code unit) uppercase mapping; characters whose full mapping expands are left unchanged. */
 const upper = (ch: string): string => { const u = ch.toUpperCase(); return u.length === 1 ? u : ch; };
 /** MS-CFB 2.6.4 name order: shorter stored name length first, then uppercased UTF-16 code units. */
