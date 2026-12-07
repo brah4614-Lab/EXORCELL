@@ -40,6 +40,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen-metadata "$RUNNER_TEMP/exorcell-sheetjs-metadata.xlsx"
           node scripts/k5/sheetjsPhase.ts run-metadata "$RUNNER_TEMP/exorcell-sheetjs-metadata.xlsx"
+      - name: Stress threaded-comment people metadata at the 10,000-object ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
       - name: Measure XLS CFB/BIFF preflight and SheetJS parse-phase memory
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
@@ -109,6 +113,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
           node scripts/k5/sheetjsPhase.ts run-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
+      - name: Measure threaded-comment people metadata parse memory
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
       - name: Measure XLS PtgExtraArray parse memory
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"

@@ -157,6 +157,12 @@ export function validatePackageBoundary(input: PackageBoundaryInput): void {
       fail('dangling content type Override', `${o.rawPartName} (${o.contentType})`);
     }
     if (!scanned(o.part)) fail('content-type-selected part was not XML-preflighted', o.rawPartName);
+    if (role === 'people') {
+      const count = scan.peopleRecords.get(o.part) ?? 0;
+      if (count > XLSX_PREFLIGHT_LIMITS.maxPeopleRecords) {
+        throw new LimitExceeded('A', 'xml-people-records', count, XLSX_PREFLIGHT_LIMITS.maxPeopleRecords);
+      }
+    }
     const n = (roleCounts.get(role) ?? 0) + 1;
     roleCounts.set(role, n);
     if (n > 1 && SINGLETON_ROLES.has(role)) fail('ambiguous OOXML part selection', `more than one Override for SheetJS role ${role}`);

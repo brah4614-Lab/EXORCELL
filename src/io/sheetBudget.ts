@@ -290,6 +290,7 @@ class PackageXmlScanner implements PartScanner {
   private rootSeen = false;
   private depth = 0;
   private elements = 0;
+  personElements = 0;
   readonly refs: ReferenceIdCollector;
   readonly stubs: CellStubCollector;
   readonly relationships: ScannedRelationship[] | null;
@@ -313,6 +314,7 @@ class PackageXmlScanner implements PartScanner {
       this.depth++;
       this.elements++;
       this.onElement();
+      if (_tag.local === 'person') this.personElements++;
       if (this.depth > XLSX_PREFLIGHT_LIMITS.maxXmlDepth) fail(this.part, 'XML nesting is too deep');
       if (this.elements > XLSX_PREFLIGHT_LIMITS.maxXmlElements) fail(this.part, 'XML has too many elements');
       const attrs = Object.values(_tag.attributes).filter((a) => !a.uri.endsWith('/xmlns/'));
@@ -980,6 +982,7 @@ export class WorkbookXmlBudget {
   private readonly rels = new Map<string, readonly ScannedRelationship[]>();
   private readonly refIds = new Map<string, ReadonlySet<string>>();
   private readonly stubSlots = new Map<string, number>();
+  private readonly peopleRecords = new Map<string, number>();
   private readonly unparsed = new Map<string, InvalidArchive>();
 
   private accountXmlElement(): void {
@@ -1033,8 +1036,9 @@ export class WorkbookXmlBudget {
   finish(part: string, scanner: PartScanner | null): void {
     if (!scanner) return;
     const result = scanner.finish();
-    const scannerWithRefs = scanner as PartScanner & { refs?: ReferenceIdCollector; stubs?: CellStubCollector; relationships?: ScannedRelationship[] | null; failure?: InvalidArchive | null };
+    const scannerWithRefs = scanner as PartScanner & { refs?: ReferenceIdCollector; stubs?: CellStubCollector; relationships?: ScannedRelationship[] | null; personElements?: number; failure?: InvalidArchive | null };
     if (scannerWithRefs.failure) { this.scanned.delete(part); this.unparsed.set(part, scannerWithRefs.failure); return; }
+    if (scannerWithRefs.personElements && scannerWithRefs.personElements > 0) this.peopleRecords.set(part, scannerWithRefs.personElements);
     if (scannerWithRefs.refs && scannerWithRefs.refs.ids.size > 0) this.refIds.set(part, scannerWithRefs.refs.ids);
     if (scannerWithRefs.stubs && scannerWithRefs.stubs.denseSlots > 0) this.stubSlots.set(part, scannerWithRefs.stubs.denseSlots);
     if (scannerWithRefs.relationships) this.rels.set(part, scannerWithRefs.relationships);
@@ -1054,7 +1058,7 @@ export class WorkbookXmlBudget {
   get packageScan(): PackageScan {
     return Object.freeze({
       scanned: this.scanned, opaque: this.opaque, unparsed: this.unparsed, relationships: this.rels, referenceIds: this.refIds,
-      cellStubSlots: this.stubSlots, worksheetDenseSlots: this.totalDenseSlots,
+      cellStubSlots: this.stubSlots, peopleRecords: this.peopleRecords, worksheetDenseSlots: this.totalDenseSlots,
     });
   }
 }
@@ -1072,6 +1076,8 @@ export interface PackageScan {
   readonly referenceIds: ReadonlyMap<string, ReadonlySet<string>>;
   /** Dense-slot footprint of the comment / drawing-anchor addresses in each scanned part that has any. */
   readonly cellStubSlots: ReadonlyMap<string, number>;
+  /** Number of `<person>` elements in XML parts, checked only for the content-type-selected people part. */
+  readonly peopleRecords: ReadonlyMap<string, number>;
   /** Dense slots of all worksheets' own cells (the budget those footprints are added to). */
   readonly worksheetDenseSlots: number;
 }

@@ -41,6 +41,27 @@ const limit = (name: string) => (err: unknown) => {
 };
 const many = (n: number, f: (i: number) => number[]) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
+describe('EXTERNSHEET (0x0017)', () => {
+  const externSheet = (count: number) => {
+    const entries: number[] = [];
+    for (let i = 0; i < count; i++) entries.push(...le16(0), ...le16(0), ...le16(0));
+    return rec(0x0017, [...le16(count), ...entries]);
+  };
+
+  it('accepts the exact 100,000-XTI boundary and rejects one more before SheetJS', async () => {
+    const atLimit = Array.from({ length: 100 }, () => externSheet(1_000)).flat();
+    expect(await run(xls([], { globals: atLimit }))).toEqual({ err: null, calls: 1 });
+    const over = Array.from({ length: 101 }, () => externSheet(1_000)).flat();
+    await rejected(xls([], { globals: over }), limit('biff-external-sheet-refs'));
+    expect(BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs).toBe(100_000);
+  });
+
+  it('rejects a BIFF8 XTI count that does not match its record length', async () => {
+    const malformed = rec(0x0017, [...le16(2), ...le16(0), ...le16(0), ...le16(0)]);
+    await rejected(xls([], { globals: malformed }), invalid(/EXTERNSHEET declares 2 XTI entries/));
+  });
+});
+
 describe('MERGEDCELLS (0x00E5)', () => {
   it('rejects a declared range count that the record does not hold (3 KB -> 1.5 GB in SheetJS)', async () => {
     await rejected(xls(many(10, () => rec(0x00e5, le16(65535)))), invalid(/MERGEDCELLS declares 65535 ranges but holds 0/));

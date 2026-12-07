@@ -423,6 +423,7 @@ export class BiffFormulaText {
   private readonly shared = new Map<string, Rgce>(); // sharedf (workbook-wide)
   private readonly arrayFormulaChars = new WeakMap<Rgce, number>();
   private arrayConstantElements = 0;
+  private externalSheetRefs = 0;
   private extraMemoryRanges = 0;
   private arrays: ArrayFormula[] = [];               // arrayf (per top-level substream)
   private lastFormula: { r: number; c: number; rgce: Rgce } | null = null;
@@ -540,9 +541,25 @@ export class BiffFormulaText {
     if (this.groups.length === 0) this.groups.push({ kind: null, entries: [] });
     // supbooks.XTI (3-D references, PtgNameX fallback): one string per BIFF5 record (and per BIFF8 record of the
     // issue-2907 shape), otherwise the parse_XTI() triples (signed itabs).
-    if (!this.biff8) this.xti3d.push(biff5ExternSheet(p));
-    else if (p.length === byte(p, 0) + (byte(p, 1) === 0x03 ? 1 : 0) + 1) this.xti3d.push('string');
-    else for (let i = 0; 2 + 6 * i + 6 <= p.length; i++) this.xti3d.push([u16(p, 2 + 6 * i), i16(p, 4 + 6 * i), i16(p, 6 + 6 * i)]);
+    if (!this.biff8) { this.addExternalSheetRefs(1); this.xti3d.push(biff5ExternSheet(p)); return; }
+    if (p.length === byte(p, 0) + (byte(p, 1) === 0x03 ? 1 : 0) + 1) {
+      this.addExternalSheetRefs(1);
+      this.xti3d.push('string');
+      return;
+    }
+    if (p.length < 2) fail('truncated EXTERNSHEET record');
+    const count = u16(p, 0);
+    const expectedLength = 2 + count * 6;
+    if (p.length !== expectedLength) fail(`EXTERNSHEET declares ${count} XTI entries but record length is ${p.length} (expected ${expectedLength})`);
+    this.addExternalSheetRefs(count);
+    for (let i = 0; i < count; i++) this.xti3d.push([u16(p, 2 + 6 * i), i16(p, 4 + 6 * i), i16(p, 6 + 6 * i)]);
+  }
+
+  private addExternalSheetRefs(count: number): void {
+    this.externalSheetRefs += count;
+    if (this.externalSheetRefs > BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs) {
+      throw new LimitExceeded('A', 'biff-external-sheet-refs', this.externalSheetRefs, BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs);
+    }
   }
 
   // ---- RgbExtra (PtgExtraArray / PtgExtraMem) -------------------------------------------------

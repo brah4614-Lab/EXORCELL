@@ -39,12 +39,23 @@ if (!isMainThread) {
     const firstCellValue = firstSheet['!data']?.[0]?.[0]?.v ?? firstSheet.A1?.v;
     const book = wb as unknown as { Workbook?: { Names?: unknown[] } };
     const definedNames = book.Workbook?.Names?.length ?? 0;
+    let parsedPeople: number | undefined;
+    if (workerData.people) {
+      const preflightPeople = a.packageScan.peopleRecords.get('xl/persons/person.xml') ?? 0;
+      if (preflightPeople !== 10_000) throw new Error(`Stage A counted ${preflightPeople} person records, expected 10,000`);
+      const book = wb as unknown as { People?: unknown[]; people?: unknown[]; Workbook?: { People?: unknown[]; people?: unknown[] } };
+      const people = [book.People, book.people, book.Workbook?.People, book.Workbook?.people].find(Array.isArray);
+      if (!Array.isArray(people) || people.length !== 10_000) {
+        throw new Error(`SheetJS materialized ${Array.isArray(people) ? people.length : 'no'} people entries; workbook keys: ${Object.keys(wb).join(',')}`);
+      }
+      parsedPeople = people.length;
+    }
     if (workerData.metadata) {
       const expectedLastSharedString = 's' + (299_998).toString(36).padStart(6, '0');
       if (firstCellValue !== expectedLastSharedString) throw new Error('SheetJS did not resolve the final shared-string entry');
       if (definedNames !== 25_000) throw new Error(`SheetJS parsed ${definedNames} defined names, expected 25,000`);
     }
-    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue });
+    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue, parsedPeople });
   });
 } else if (process.argv[2] === 'gen') {
   // 60 rows × 1,666 ordinary cells + one XFD cell per row = 99,? elements,
@@ -100,8 +111,18 @@ if (!isMainThread) {
   const bytes = buildZip(entries);
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sharedStrings: sharedStringCount, styles: styleCount, definedNames: definedNameCount }));
-} else if (process.argv[2] === 'run' || process.argv[2] === 'run-metadata') {
-  const w = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3], metadata: process.argv[2] === 'run-metadata' } });
+} else if (process.argv[2] === 'gen-people') {
+  // People metadata is a parser-owned array: exercise the explicit preflight object-count ceiling.
+  const count = 10_000;
+  const people = Array.from({ length: count }, (_, i) => `<person displayName="Person ${i}" id="{${i}}" userId="user-${i}" providerId="Office"/>`).join('');
+  const peopleXml = `<?xml version="1.0" encoding="UTF-8"?><personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${people}</personList>`;
+  const base = validPackageXml();
+  const xml = { ...base, contentTypes: base.contentTypes.replace('</Types>', '<Override PartName="/xl/persons/person.xml" ContentType="application/vnd.ms-excel.person+xml"/></Types>') };
+  const bytes = buildZip(minimalXlsxEntries([{ name: 'xl/persons/person.xml', data: peopleXml }], xml));
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, people: count }));
+} else if (process.argv[2] === 'run' || process.argv[2] === 'run-metadata' || process.argv[2] === 'run-people') {
+  const w = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3], metadata: process.argv[2] === 'run-metadata', people: process.argv[2] === 'run-people' } });
   await new Promise((resolve) => w.once('message', resolve));
   const base = currentRssMiB();
   let sampledPeak = base;

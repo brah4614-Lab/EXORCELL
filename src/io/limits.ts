@@ -37,6 +37,8 @@ export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
   maxMergeRanges: 100_000,
   /** Array-formula ranges x cells per worksheet: SheetJS scans every recorded array range for every cell. */
   maxArrayFormulaScan: 25_000_000,
+  /** Person records materialized from the workbook's threaded-comment people part. */
+  maxPeopleRecords: 10_000,
 });
 
 /** Pre-SheetJS BIFF (legacy XLS) budgets, enforced in biff.ts and calibrated in docs/k5-security-evidence.md. */
@@ -53,6 +55,8 @@ export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
   maxArrayFormulaScan: 25_000_000,
   /** PtgExtraArray scalar values materialized across BIFF8 formula records. */
   maxArrayConstantElements: 262_144,
+  /** XTI entries stored from EXTERNSHEET records (one object per entry in SheetJS). */
+  maxExternalSheetRefs: 100_000,
   /** PtgExtraMem Ref8U range objects materialized across BIFF8 formula records. */
   maxExtraMemoryRanges: 100_000,
   /** FORMULA/ARRAY/SHRFMLA token bytes SheetJS stringifies, with each shared formula counted once per dependent cell. */
@@ -76,7 +80,7 @@ export type LimitName =
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
-  | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
+  | 'xml-people-records' | 'biff-external-sheet-refs' | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
   | 'biff-array-constant-elements' | 'biff-extra-memory-ranges'
   | 'formula-characters' | 'biff-continue-run' | 'worksheet-array-formula-scan';
 
@@ -94,6 +98,8 @@ const LABELS: Record<LimitName, string> = {
   'xml-part-size': `one OOXML part size (${mib(XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes)})`,
   'total-xml-size': `total OOXML part size (${mib(XLSX_PREFLIGHT_LIMITS.maxTotalXmlBytes)})`,
   'total-xml-elements': `total OOXML XML elements (${n(XLSX_PREFLIGHT_LIMITS.maxTotalXmlElements)})`,
+  'xml-people-records': `OOXML threaded-comment people records (${n(XLSX_PREFLIGHT_LIMITS.maxPeopleRecords)})`,
+  'biff-external-sheet-refs': `BIFF EXTERNSHEET references (${n(BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs)})`,
   'biff-records': `BIFF records (${n(BIFF_PREFLIGHT_LIMITS.maxRecords)})`,
   'biff-cell-records': `BIFF worksheet cell records (${n(BIFF_PREFLIGHT_LIMITS.maxCells)})`,
   'biff-dense-slots': `BIFF worksheet dense allocation footprint (${n(BIFF_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,

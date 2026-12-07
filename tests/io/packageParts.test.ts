@@ -16,12 +16,18 @@ const CT = {
   app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
   custom: 'application/vnd.openxmlformats-officedocument.custom-properties+xml',
   link: 'application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml',
+  people: 'application/vnd.ms-excel.person+xml',
   sstLegacy: 'application/vnd.ms-excel.sharedStrings',
   addin: 'application/vnd.ms-excel.addin.macroEnabled.main+xml',
   vml: 'application/vnd.openxmlformats-officedocument.vmlDrawing',
   png: 'image/png',
   bin: 'application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings',
 };
+
+function peopleXml(n: number): string {
+  const records = Array.from({ length: n }, (_, i) => `<person displayName="Person ${i}" id="{${i}}" userId="user-${i}" providerId="Office"/>`).join('');
+  return `${XML}<personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${records}</personList>`;
+}
 
 function customProps(n: number, comment = false): string {
   let body = '';
@@ -134,6 +140,22 @@ describe('N1: content-type-selected parts are XML-preflighted regardless of exte
   it('rejects external-link Overrides that are not .xml parts', async () => {
     await expectRejected(pkg({ ct: override('/xl/externalLinks/externalLink1.dat', CT.link), parts: [{ name: 'xl/externalLinks/externalLink1.dat', data: `${XML}<externalLink xmlns="${MAIN}"/>` }] }),
       InvalidArchive, /must be a \.xml part/);
+  });
+
+  it('accepts exactly 10,000 content-type-selected people records', async () => {
+    const { err, calls } = await run(pkg({
+      ct: override('/xl/persons/person.xml', CT.people),
+      parts: [{ name: 'xl/persons/person.xml', data: peopleXml(10_000) }],
+    }));
+    expect(err).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  it('rejects people metadata above 10,000 before SheetJS (zero calls)', async () => {
+    await expectRejected(pkg({
+      ct: override('/xl/persons/person.xml', CT.people),
+      parts: [{ name: 'xl/persons/person.xml', data: peopleXml(10_001) }],
+    }), LimitExceeded, /people records/);
   });
 });
 
