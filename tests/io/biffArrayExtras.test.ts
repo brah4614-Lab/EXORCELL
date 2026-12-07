@@ -207,7 +207,7 @@ describe.skipIf(XLSX === null)('PtgExtraArray with the real SheetJS 0.20.3', () 
     const sheet = wb.Sheets[wb.SheetNames[0]] as { '!data'?: ({ f?: string } | undefined)[][] };
     const formulaText = sheet['!data']?.[0]?.[0]?.f;
     expect(formulaText).toBeDefined();
-    expect(formulaText!.length).toBe(7_549); // observed from the pinned SheetJS parser; Stage A's bound is 7,799.
+    expect(formulaText!.length).toBe(7_799); // 30 array constants + 29 RPN concatenations, emitted by pinned SheetJS.
   });
 
   it('passes a bounded array-constant formula through the actual parser', async () => {
