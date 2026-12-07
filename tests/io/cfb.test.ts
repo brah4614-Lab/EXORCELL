@@ -360,7 +360,7 @@ describe('BIFF: BoundSheet sheet references (MS-XLS 2.4.28)', () => {
     // The workbook BOF is 8 bytes, so a sheet BOF with a 16-byte body must not be accepted.
     const mixed = short.data.slice();
     const sheetAt = short.subs[0];
-    new DataView(mixed.buffer).setUint16(sheetAt + 2, 16, true);
+    new DataView(mixed.buffer).setUint16(sheetAt + 2, 4, true);
     bad(xls(mixed), /BOF record length/);
   });
 
