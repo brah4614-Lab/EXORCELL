@@ -11,7 +11,7 @@
 // module proves, after Stage A and before SheetJS, that none of those selection paths can make
 // SheetJS read an opaque (unscanned) part, and that every content-type-selected part is a
 // canonical, existing, scanned .xml part. Anything ambiguous or inconsistent fails closed.
-import { InvalidArchive, LimitExceeded, XLSX_PREFLIGHT_LIMITS } from './limits.ts';
+import { InvalidArchive, LimitExceeded, UnsupportedFile, XLSX_PREFLIGHT_LIMITS } from './limits.ts';
 import type { ContentTypeTable } from './ooxml.ts';
 import { isOpaquePart, partExtension } from './partKinds.ts';
 import type { PackageScan } from './sheetBudget.ts';
@@ -107,6 +107,18 @@ export interface PackageBoundaryInput {
 export function validatePackageBoundary(input: PackageBoundaryInput): void {
   const { parts, contentTypes, scan } = input;
   const scanned = (part: string): boolean => scan.scanned.has(part);
+
+  // Macros are not part of the supported analysis model. Reject VBA projects even when a file
+  // has been renamed to .xlsx or the workbook main content type is otherwise non-macro-enabled.
+  const vbaPart = [...parts].find((part) => /(^|\\/)vbaProject(?:Signature)?\\.bin$/i.test(part));
+  const vbaContentType = [
+    ...contentTypes.defaults.values(),
+    ...contentTypes.overrides.map((override) => override.contentType),
+  ].some((contentType) => /vbaProject/i.test(contentType));
+  const vbaRelationship = [...scan.relationships.values()].flat().some((relationship) => /vbaProject/i.test(relationship.type));
+  if (vbaPart || vbaContentType || vbaRelationship) {
+    throw new UnsupportedFile('VBA macro projects are not supported.');
+  }
 
   // A part with an unrecognized extension (or none) that is not well-formed XML is accepted only as
   // an opaque payload, and only when [Content_Types].xml explicitly declares a non-XML content type

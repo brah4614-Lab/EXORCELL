@@ -94,6 +94,22 @@ describe('OOXML: package-root relationships', () => {
     const ct = v.contentTypes.replace('spreadsheetml.sheet.main+xml', 'spreadsheetml.worksheet+xml');
     await rejected(pkg({ contentTypes: ct }), /workbook content type mismatch/);
   });
+  it('rejects macro-enabled and binary macro-enabled workbook content types before SheetJS', async () => {
+    for (const contentType of [
+      'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+      'application/vnd.ms-excel.sheet.binary.macroEnabled.main',
+      'application/vnd.ms-excel.addin.macroEnabled.main+xml',
+    ]) {
+      const ct = v.contentTypes.replace(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+        contentType,
+      );
+      await rejected(pkg({ contentTypes: ct }), /Macro-enabled Excel workbooks and add-ins are not supported/, UnsupportedFile);
+    }
+  });
+  it('rejects a VBA project part even when the file is otherwise declared as a normal XLSX', async () => {
+    await rejected(pkg({}, [{ name: 'xl/vbaProject.bin', data: new Uint8Array([0, 1, 2, 3]) }]), /VBA macro projects are not supported/, UnsupportedFile);
+  });
 });
 
 describe('OOXML: traversal and unsafe references', () => {

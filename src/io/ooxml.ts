@@ -2,7 +2,7 @@
 // _rels/.rels -> OfficeDocument -> xl/workbook.xml -> <sheet r:id> -> xl/_rels/workbook.xml.rels
 // -> existing, correctly typed internal worksheet parts. Namespace-aware (Transitional and
 // Strict); no regular expressions are used to read XML. Everything unsafe fails closed.
-import { FILE_LIMITS, InvalidArchive, LimitExceeded } from './limits.ts';
+import { FILE_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 import { attrValue, childElements, parseXml, type XmlElement } from './xml.ts';
 import { normalizeEntryName } from './zipNames.ts';
 
@@ -29,8 +29,12 @@ const MAIN_NS: Record<OoxmlVariant, string> = { transitional: NS.mainTransitiona
 
 const WORKBOOK_CONTENT_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
-  'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml',
+];
+const MACRO_WORKBOOK_CONTENT_TYPES = [
+  'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+  'application/vnd.ms-excel.sheet.binary.macroEnabled.main',
+  'application/vnd.ms-excel.addin.macroEnabled.main+xml',
 ];
 // Every content type SheetJS 0.20.3 (ct2type) maps to its "workbooks" list. It parses the first
 // such Override, so the ambiguity check must count all of them, not only the ones accepted here.
@@ -243,6 +247,9 @@ export function validateOoxml(input: OoxmlInput): OoxmlPackage {
     fail('unsupported workbook location', `OfficeDocument targets ${wbPart}; only ${WORKBOOK_PART} is supported`);
   }
   const wbType = ct.typeOf(wbPart);
+  if (wbType && MACRO_WORKBOOK_CONTENT_TYPES.includes(wbType)) {
+    throw new UnsupportedFile('Macro-enabled Excel workbooks and add-ins are not supported.');
+  }
   if (!wbType || !WORKBOOK_CONTENT_TYPES.includes(wbType)) fail('workbook content type mismatch', `${wbPart}: ${wbType ?? 'no content type'}`);
   // SheetJS selects the first Override for each recognized content type. Require exactly
   // one workbook Override and require it to name the same canonical part we validated.
