@@ -265,7 +265,6 @@ if (!isMainThread) {
   };
   console.log(JSON.stringify(evidence));
   await w.terminate();
-  await w.terminate();
   if (process.argv[2] === 'run-combined-envelope') {
     if (peakOverBaseMiB > 1_024) throw new Error(`Combined XLSX parse peak exceeded emergency 1,024 MiB CI ceiling: ${peakOverBaseMiB} MiB`);
   } else if (peakOverBaseMiB > CI_PEAK_OVER_BASE_CEILING_MIB) {
