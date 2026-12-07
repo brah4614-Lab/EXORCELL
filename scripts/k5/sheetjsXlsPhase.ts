@@ -216,6 +216,120 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('XFExt stress fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, xfExtRecords: BIFF_PREFLIGHT_LIMITS.maxXfExtRecords, xfExtProperties: BIFF_PREFLIGHT_LIMITS.maxXfExtRecords * 2 }));
+} else if (process.argv[2] === 'gen-combined') {
+  // Combined, single-workbook stress case (not a supported product limit): exercise several
+  // independent BIFF allocation paths simultaneously while staying inside each individual
+  // preflight ceiling and the 25 MiB input-file cap:
+  //   262,144 worksheet cells, including 1,024 FORMULA cells with 262,144 PtgExtraArray scalars;
+  //   100,000 EXTERNSHEET XTI entries; 50,000 XFExt records / 100,000 extension properties;
+  //   a direct-root 1 MiB CompObj stream. The workbook BIFF record count remains below 350,000.
+  const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
+  const le32 = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, (body.length >>> 8) & 255, ...body];
+
+  // One internal SUPBOOK and 100 EXTERNSHEET records x 1,000 triples.
+  const xtiRecords: number[] = [];
+  const xtiEntries = Array.from({ length: 1_000 }, () => [...le16(0), ...le16(0), ...le16(0)]).flat();
+  for (let i = 0; i < 100; i++) xtiRecords.push(...rec(0x0017, [...le16(1_000), ...xtiEntries]));
+  const internalSupBook = rec(0x01ae, [...le16(1), ...le16(0x0401)]);
+  const globalRecords = [...internalSupBook, ...xtiRecords];
+
+  // One BIFF DIMENSIONS record declares the full 65,536 x 4 dense footprint.
+  const records: number[] = [...rec(0x0200, [
+    ...le32(0), ...le32(65_536), ...le16(0), ...le16(4), ...le16(0),
+  ])];
+
+  // 50,000 XFExt records x 2 supported scalar extension properties.
+  const property = [...le16(0x0e), ...le16(6), ...le16(0)];
+  const frtHeader = [...le16(0x087d), ...new Array(10).fill(0)];
+  const xfExtHeader = [...le16(0), ...le16(0), ...le16(0), ...le16(2)];
+  const xfExtPayload = [...frtHeader, ...xfExtHeader, ...property, ...property];
+  if (xfExtPayload.length !== 32) throw new Error('Combined XFExt fixture framing is inconsistent');
+  const xfExtRecord = [0x7d, 0x08, 32, 0, ...xfExtPayload];
+  for (let i = 0; i < BIFF_PREFLIGHT_LIMITS.maxXfExtRecords; i++) records.push(...xfExtRecord);
+
+  // Exactly 1,024 FORMULA records, each with a 1 x 256 PtgExtraArray of SerNil values.
+  const ptgArray = [0x20, ...new Array(7).fill(0)];
+  const nil = [0x00, ...new Array(8).fill(0)];
+  for (let row = 0; row < 1_024; row++) {
+    const extra = [255, 0, 0, ...Array.from({ length: 256 }, () => nil).flat()];
+    const body = [
+      ...le16(row), ...le16(0), ...le16(15), ...new Array(8).fill(0),
+      0, 0, ...new Array(4).fill(0), ...le16(ptgArray.length), ...ptgArray, ...extra,
+    ];
+    records.push(...rec(0x0006, body));
+  }
+
+  // Fill the remaining 261,120 cells with NUMBER records. Formula cells occupy column A in
+  // rows 1–1,024; every other address in the 65,536 x 4 rectangle has one numeric cell.
+  const numberBytes = new Uint8Array(8);
+  const numberView = new DataView(numberBytes.buffer);
+  let numericCells = 0;
+  const addNumber = (row: number, col: number): void => {
+    numberView.setFloat64(0, row * 4 + col + 0.25, true);
+    records.push(
+      0x03, 0x02, 14, 0,
+      row & 255, (row >>> 8) & 255,
+      col & 255, (col >>> 8) & 255,
+      0, 0,
+      numberBytes[0], numberBytes[1], numberBytes[2], numberBytes[3],
+      numberBytes[4], numberBytes[5], numberBytes[6], numberBytes[7],
+    );
+    numericCells++;
+  };
+  for (let row = 0; row < 65_536; row++) {
+    for (let col = row < 1_024 ? 1 : 0; col < 4; col++) addNumber(row, col);
+  }
+  if (numericCells !== 261_120) throw new Error(`Combined XLS fixture has ${numericCells} numeric cells, expected 261,120`);
+  const totalCells = numericCells + 1_024;
+  if (totalCells !== PREFLIGHT_MAX_CELLS) throw new Error(`Combined XLS fixture has ${totalCells} total cells, expected ${PREFLIGHT_MAX_CELLS}`);
+
+  const workbook = biffWorkbook(0x0600, [{ name: 'Combined', records }], globalRecords);
+  const compObj = new Uint8Array(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+  const bytes = buildCfbEx({ streams: [
+    { name: 'Workbook', data: workbook.data },
+    { name: 'CompObj', data: compObj },
+  ] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error(`Combined XLS fixture is ${bytes.length} bytes, above the application file-size limit`);
+  const totalRecords = 1 + 1 + globalRecords.filter((_, i) => false).length; // Detailed framing is recorded below.
+  const biffRecords = 1 + 1 + 1 + 100 + 1 + 1 + 1 + 50_000 + 1_024 + numericCells;
+  if (biffRecords > BIFF_MAX_RECORDS) throw new Error(`Combined XLS fixture has ${biffRecords} BIFF records, above ${BIFF_MAX_RECORDS}`);
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({
+    file: process.argv[3], fileBytes: bytes.length, workbookStreamBytes: workbook.data.length,
+    worksheetCells: totalCells, numericCells, formulaCells: 1_024, arrayConstantElements: 262_144,
+    externSheetRecords: 100, externSheetXtiEntries: 100_000,
+    xfExtRecords: BIFF_PREFLIGHT_LIMITS.maxXfExtRecords, xfExtProperties: BIFF_PREFLIGHT_LIMITS.maxXfExtProperties,
+    compObjStreamBytes: compObj.length, estimatedBiffRecords: biffRecords, configuredBiffRecordLimit: BIFF_MAX_RECORDS,
+  }));
+} else if (process.argv[2] === 'run-combined') {
+  // Combined fixture is evidence only: report the measured peak, but do not treat a missing
+  // deployment memory budget as an arbitrary CI pass/fail threshold.
+  const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
+  await new Promise((resolve) => worker.once('message', resolve));
+  const base = currentRssMiB();
+  let sampledPeak = base;
+  const sampler = setInterval(() => { sampledPeak = Math.max(sampledPeak, currentRssMiB()); }, 5);
+  worker.postMessage('go');
+  let done: Record<string, unknown>;
+  try {
+    done = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    });
+  } finally {
+    clearInterval(sampler);
+    sampledPeak = Math.max(sampledPeak, currentRssMiB());
+  }
+  const peak = process.platform === 'linux' ? linuxStatusMiB('VmHWM') : sampledPeak;
+  const peakOverBaseMiB = Math.round(peak - base);
+  console.log(JSON.stringify({
+    fixture: 'combined-single-workbook', baseRssMiB: Math.round(base), peakRssMiB: Math.round(peak),
+    peakOverBaseMiB, measurement: process.platform === 'linux' ? 'VmHWM' : 'process.memoryUsage().rss sampled every 5 ms',
+    ...done, node: process.version, platform: process.platform,
+  }));
+  await worker.terminate();
+  if (peakOverBaseMiB > 1_024) throw new Error(`Combined XLS parse peak exceeded the emergency 1,024 MiB CI ceiling: ${peakOverBaseMiB} MiB`);
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
@@ -246,5 +360,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-externsheet <file> | gen-xfext <file> | gen-compobj <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-externsheet <file> | gen-xfext <file> | gen-compobj <file> | gen-combined <file> | run <file> | run-combined <file>');
 }
