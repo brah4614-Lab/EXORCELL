@@ -88,7 +88,7 @@ function fixtures(dir: string): { label: string; name: string; path: string }[] 
 }
 
 test('browser memory: renderer/content-process RSS for XLSX/XLS imports at preflight ceilings', async ({ browser, browserName }, testInfo) => {
-  test.setTimeout(900_000);
+  test.setTimeout(300_000);
   const code = await probeBundle();
   const dir = mkdtempSync(join(tmpdir(), 'exorcell-browser-mem-'));
   const baseURL = testInfo.project.use.baseURL as string;
@@ -107,8 +107,18 @@ test('browser memory: renderer/content-process RSS for XLSX/XLS imports at prefl
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         workerState.__bytes = bytes.buffer;
         workerState.__probe = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-        await new Promise<void>((resolveReady) => {
-          workerState.__probe.onmessage = (event) => { if ((event.data as { ready?: boolean }).ready) resolveReady(); };
+        await new Promise<void>((resolveReady, rejectReady) => {
+          const timeout = window.setTimeout(() => rejectReady(new Error('Probe worker did not become ready within 30 seconds')), 30_000);
+          workerState.__probe.onmessage = (event) => {
+            if ((event.data as { ready?: boolean }).ready) {
+              window.clearTimeout(timeout);
+              resolveReady();
+            }
+          };
+          workerState.__probe.onerror = (event) => {
+            window.clearTimeout(timeout);
+            rejectReady(new Error(`Probe worker failed during startup: ${event.message}`));
+          };
         });
       }, { code, b64 });
       await page.waitForTimeout(750);
@@ -121,8 +131,16 @@ test('browser memory: renderer/content-process RSS for XLSX/XLS imports at prefl
 
       const result = await page.evaluate(({ name }) => {
         const workerState = window as unknown as { __probe: Worker; __bytes: ArrayBuffer };
-        return new Promise<{ ok: boolean; ms: number; cells?: number; error?: string }>((resolveResult) => {
-          workerState.__probe.onmessage = (event) => resolveResult(event.data);
+        return new Promise<{ ok: boolean; ms: number; cells?: number; error?: string }>((resolveResult, rejectResult) => {
+          const timeout = window.setTimeout(() => rejectResult(new Error('Probe worker did not finish the import within 120 seconds')), 120_000);
+          workerState.__probe.onmessage = (event) => {
+            window.clearTimeout(timeout);
+            resolveResult(event.data);
+          };
+          workerState.__probe.onerror = (event) => {
+            window.clearTimeout(timeout);
+            rejectResult(new Error(`Probe worker crashed during import: ${event.message}`));
+          };
           workerState.__probe.postMessage({ name, bytes: workerState.__bytes }, [workerState.__bytes]);
         });
       }, { name: fixture.name });
