@@ -5,7 +5,7 @@ Date: 2026-12-04. Branch: `security/k5-ooxml-semantic-validation-20261204`, star
 
 ## Decision
 
-**Current-state note (2026-12-06):** Sections 1–11 preserve earlier review snapshots. Section 12 is the latest branch-only implementation and evidence record (remediation of the independent whole-project audit of `e172ffb`) and supersedes older statements where they conflict — in particular §11.1's description of which package parts are XML-scanned and §6/§9's description of what the CFB gate inspects. The current acceptance decision remains NOT ACCEPTED for both formats.
+**Current-state note (2026-12-07):** Sections 1–11 preserve earlier review snapshots. Section 12 supersedes older package/CFB descriptions; Sections 18.1–18.2 supersede the older BIFF inventory and formula-text gaps recorded in §§13.6 and 17.5. F-01 and F-02 are closed at implementation/test level on the branch named in §18, but this is not independent security acceptance. F-03 is partially closed by the stress measurements in §18.3; remaining inventory gaps are listed there. F-04 remains open. The acceptance decision remains NOT ACCEPTED for both formats.
 
 | Format | Decision | Deciding reasons |
 |---|---|---|
@@ -402,11 +402,12 @@ Options: `type:'array', dense:true, cellFormula:true, cellHTML/cellText/cellDate
 | Ordinary formula text | model parse ~85–135 B/char | **4,000,000 characters** | Sufficient | §13.3 |
 | Comments, threaded comments | one cell per address (unbounded `decode_cell`) | **row/column caps + dense footprint per relationship** | Sufficient | §13.5 |
 | VML legacy drawing | one cell per Note anchor | **row/column caps + dense footprint per relationship** | Sufficient | §13.5 |
-| Shared strings | one string (+ rich runs) per `si` | 8 MiB part, 600,000 elements per part (1,000,000 in total) | Bounded | not separately stress-measured |
-| Styles (number formats, XFs) | arrays per entry | 8 MiB part, element limits | Bounded | not separately stress-measured |
+| Shared strings | one string (+ rich runs) per `si` | 8 MiB part, 600,000 elements per part (1,000,000 in total) | Bounded (stress-measured) | §18.3: 299,999 entries; SheetJS resolves the final entry |
+| Styles (number formats, XFs) | arrays per entry | 8 MiB part, element limits | Bounded (stress-measured) | §18.3: 350,000 cellXfs in a valid package; parse completed |
 | Core/app/custom properties | one property per element | XML scan, content-type boundary | Sufficient | §12.1 (`.dat` reproduction) |
 | Drawings, charts (raw-text Id regexes) | relationship lookups | referenced Ids must target scanned parts | Sufficient | §12.1 |
-| Defined names, external links, people, metadata | arrays per element | 8 MiB part, element limits | Bounded | not separately stress-measured |
+| Defined names | one entry per `definedName` | 8 MiB part, element limits | Bounded (stress-measured) | §18.3: 25,000 names materialized by SheetJS | 
+| External links, people, remaining metadata | arrays per element | 8 MiB part, element limits | Bounded | still not stress-measured independently |
 
 **XLS (CFB / BIFF8)**
 
@@ -421,14 +422,14 @@ Options: `type:'array', dense:true, cellFormula:true, cellHTML/cellText/cellDate
 | SST | strings | 100,000 shared strings | Sufficient | §11 |
 | MERGEDCELLS, PALETTE/CLRTCLIENT, HLINK/HLinkTooltip | count- and range-driven loops | exact lengths, grid checks, 100,000 budgets | Sufficient | §12.4 |
 | ARRAY × FORMULA | per-formula scan of arrays | 25,000,000 per substream | Sufficient | §12.4 |
-| SHRFMLA / PtgExp, FORMULA tokens | text rendered per cell | **8,000,000 token bytes; Stage B 4,000,000 characters** | Sufficient | §13.3 |
-| PtgName / NAME | name lookups per token | record/file size | Bounded | measured 1.58 MB → +114 MiB |
-| PtgArray | constant arrays | SheetJS throws on over-read ("Bad SerAr") | Bounded | fails fast |
+| SHRFMLA / PtgExp, FORMULA tokens | text rendered per cell | **8,000,000 token bytes; Stage A estimate + Stage B exact 4,000,000-character ceiling** | Sufficient | §§13.3, 18.2 |
+| PtgName / NAME | name lookups per token | **8,000,000 token bytes; 4,000,000 rendered characters** | Sufficient | §§15–18; exact names and XTI text are charged in Stage A |
+| PtgArray / PtgExtraArray | dimension- and value-driven allocations and formula text | **262,144 aggregate elements, complete payload validation, 4,000,000 formula characters** | Sufficient | §18.1; malformed and over-budget inputs rejected before SheetJS |
 | NOTE / OBJ / TxO | one cell per NOTE; sub-records; text | NOTE in cell/dense budgets; CONTINUE caps | Sufficient | §12.4, §13.1 |
 | EXTERNSHEET, XFExt, CompObj, FEAT | count-driven or unparsed | SheetJS length checks / throws; FEAT not parsed | Bounded | §12.4 |
 | Drawing groups (MsoDrawing*) | merged payload | CONTINUE run caps | Sufficient | corpus max 2.4 MB in globals |
 
-**Not exhaustive.** This covers the record types and parts reachable with the options above that allocate or loop in proportion to input. It was built by reading SheetJS 0.20.3's XLSX read path and XLS record table, and by searching for every cell-creating site. Less common record parsers that were not individually listed, and the "Bounded" rows, have not been stress-tested.
+**Not exhaustive.** This covers the record types and parts reachable with the options above that allocate or loop in proportion to input. It was built by reading SheetJS 0.20.3's XLSX read path and XLS record table, and by searching for every cell-creating site. Less common record parsers that were not individually listed, and the rows still marked "Bounded" without a §18 measurement, have not been stress-tested.
 
 ### 13.7 Source CSV comparison path (measured)
 Path: `decodeCsvBytes() → parseCsv() → compareSource()`, measured stage by stage in Node v22.23.5 with `VmHWM` reset before each stage. The input buffer (≤ 50 MB) is held in addition and is not counted below. Values are MiB over the RSS before the stage; "retained" is what the stage leaves allocated.
@@ -752,3 +753,46 @@ Scope: the §16.5 PtgNameX residual only. Implementation record by the implement
 - **Formula text other than name / 3-D text** is still bounded only by Stage B.
 - **Independent review.** §12–§17 have not been independently reviewed.
 - **XLSX and XLS remain NOT ACCEPTED, and `USER_FILE_IMPORT_ENABLED=false` remains mandatory.**
+
+
+## 18. BIFF formula-extra and rendered-text preflight closeout — 2026-12-07 (branch-only; not merged)
+
+Branch: `fix/ptgarray-extras-preflight-20261206`. Latest reviewed source snapshot for this record: `cc77fdd9bfc451eae3f21b6ddc912622ffcce35f`. This implementation record is not an independent security review.
+
+### 18.1 F-01 — PtgArray / PtgExtraArray
+
+- Stage A now follows the pinned SheetJS 0.20.3 `parse_RgbExtra()` behavior after `parse_Rgce()`: for each `PtgArray`, it reads the extra-data column and row dimensions, derives the aggregate element count, and walks every `SerAr` value in token order before SheetJS is called.
+- The accepted scalar encodings are checked and accounted for: nil, IEEE-754 number, boolean, error (including SheetJS's 0x25 alias), and BIFF8 XLUnicodeString (empty, SBCS and DBCS). String text length includes surrounding quotes and embedded-quote escaping; array output includes braces, commas and row separators.
+- Aggregate array-constant elements are capped at **262,144**. Truncated dimensions, truncated typed values and unsupported value types are rejected as malformed input. The accumulated rendered formula text is charged against the existing **4,000,000-character** budget.
+- `PtgMemArea` extra ranges are separately capped and all declared eight-byte range entries must be present before the parser is invoked.
+- Regression coverage: maximum dimensions, exact element-budget boundary and overage, all supported SerAr forms, truncated/malformed payloads, scalar/string expansion, array-formula record ordering, and the real pinned SheetJS output. Rejections assert **zero SheetJS calls**.
+- With the pinned parser, the accepted 30-element array-constant RPN control emits **7,799 characters**. The aggregate preflight fixture repeats the valid structure across 530 formula records and must reject the aggregate above 4,000,000 characters before SheetJS.
+
+### 18.2 F-02 — rendered BIFF formula text
+
+- Stage A now charges the BIFF formula tokens that SheetJS renders, in addition to the already-covered `PtgName`, `PtgNameX` and 3-D reference paths. The model accounts for operators, parentheses, literals, errors, booleans, numeric literals, fixed and variable function names, argument separators, list/table tokens, array constants and the formula spacing attributes.
+- The fixed-function, command-function and argument-count tables are derived from the pinned SheetJS 0.20.3 source and were independently compared in this pass: **725/725** fixed-function name lengths, **809/809** command-function name lengths and **481/481** fixed-function argument counts matched with zero differences.
+- `PtgRef` and `PtgArea` are rendered from their BIFF coordinates. `PtgRefN` and `PtgAreaN` are shifted relative to the formula cell by SheetJS; Stage A uses conservative maximum cell/range text lengths for these relative tokens, preventing undercounting after coordinate shifts.
+- `PtgExp` expansions are charged against the actual shared-formula target, including recursively expanded formula bytes. Array-formula text is charged at the point SheetJS stringifies the array master. Stage A enforces both the **8,000,000 token-byte** expansion ceiling and the **4,000,000 rendered-character** ceiling; Stage B retains the exact output check.
+- Regression coverage includes absolute and relative cells/ranges, function tables and separators, PtgStr escaping, PtgAttrSpace, PtgArray text, PtgExp/shared formula expansion, names/XTI and 3-D references. The array-text control is run through the real pinned SheetJS parser.
+
+### 18.3 F-03 — stress measurements added
+
+The following are one-run Linux/Node 24.22.3 RSS measurements in CI, not browser heap guarantees or cross-platform limits:
+
+| Fixture | Verified parser result | Peak RSS above baseline |
+|---|---|---:|
+| XLSX: 299,999 shared strings + 350,000 cellXfs + 25,000 defined names; 9,651,452 expanded bytes | final shared-string index resolved; 25,000 defined names parsed | **276 MiB** |
+| XLSX: 99,960 cells; 983,100 dense slots | counts remained within the Stage-A ceilings | **80–83 MiB** |
+| XLS: 262,144 cells at the configured cell ceiling | 262,144 cells parsed | **349 MiB** |
+| XLS: 99,841 cells at 335,360 dense slots | dense footprint parsed within the configured ceiling | **189–206 MiB** |
+| XLS record-flood fixture | preflight completed / blocked parser work at the configured record ceiling | **293–294 MiB** |
+| XLS array-constant fixture | 1,024 rows / 1,024 parsed cells | **110–111 MiB** |
+
+The defined-name, shared-string and style fixtures are now stress-measured together near their respective XML/element limits. Remaining F-03 inventory gaps are **external links and people metadata individually**, plus **EXTERNSHEET, XFExt and CompObj record-specific stress**; these remain Bounded rather than independently accepted. The current parser inventory is not a claim that every SheetJS record handler has been exhaustively fuzzed.
+
+### 18.4 F-04 and acceptance status
+
+- The current browser acceptance suite exercises Chromium end-to-end and Firefox/WebKit compatibility smoke on the Linux CI image. It does **not** measure XLS/XLSX parser memory in Firefox or WebKit, on Windows/macOS, or on mobile devices.
+- No third-party penetration test or formal independent security sign-off has been completed.
+- `USER_FILE_IMPORT_ENABLED=false` remains unchanged. Both XLSX and XLS remain **NOT ACCEPTED**; do not merge, deploy, or enable user-file import until independent review and the remaining platform/inventory gaps are addressed or explicitly accepted by the owner.
