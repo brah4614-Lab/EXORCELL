@@ -9,7 +9,7 @@
 // are validated (biff.ts).
 // Generic CFB files (.doc, .msg ...) are rejected as UnsupportedFile.
 import { checkBiffGlobals, type StreamReader } from './biff.ts';
-import { InvalidArchive, UnsupportedFile } from './limits.ts';
+import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile } from './limits.ts';
 import { PROPERTY_SET_LIMITS, propertySetKindOf, validatePropertySetStream, type PropertySetKind } from './propertySets.ts';
 
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -263,7 +263,13 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   // an embedded OLE object's storage) are never read by SheetJS.
   const propertySets: { kind: PropertySetKind; e: DirEntry; read: StreamReader }[] = [];
   for (const e of entries) {
-    if (e.type !== 2 || e.size === 0) continue;
+    if (e.type !== 2) continue;
+    // SheetJS calls CFB.find(cfb, '!CompObj') and parses this direct-root stream as
+    // length-prefixed ANSI/Unicode strings. Bound it before the second parser reads it.
+    if (rootLevel.has(e.idx) && e.name.toUpperCase() === 'COMPOBJ' && e.size > CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes) {
+      throw new LimitExceeded('A', 'cfb-compobj-stream', e.size, CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+    }
+    if (e.size === 0) continue;
     const kind = rootLevel.has(e.idx) ? propertySetKindOf(e.name) : null;
     if (kind && e.size > PROPERTY_SET_LIMITS.maxStreamBytes) {
       throw new InvalidArchive('unsafe XLS document property set', `\\u0005${kind}: stream is ${e.size} bytes (limit ${PROPERTY_SET_LIMITS.maxStreamBytes})`);

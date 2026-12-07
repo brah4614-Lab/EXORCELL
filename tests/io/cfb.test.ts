@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { validateXls } from '../../src/io/cfb.ts';
 import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
 import { importWorkbook, type SheetJsLike } from '../../src/io/importWorkbook.ts';
-import { InvalidArchive, LimitExceeded, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
+import { CFB_PREFLIGHT_LIMITS, InvalidArchive, LimitExceeded, UnsupportedFile, isImportError } from '../../src/io/limits.ts';
 import { biff8Globals, biffWorkbook, buildCfbEx, workbookStream, type Layout } from './cfbBuilder.ts';
 
 const NOSTREAM = 0xffffffff;
@@ -53,6 +53,29 @@ describe('CFB: valid containers', () => {
   });
   it('is case-insensitive about the stream name like SheetJS, and reports the canonical name', () => {
     expect(validateXls(buildCfbEx({ streams: [{ name: 'WORKBOOK', data: workbookStream(9000) }] }).bytes).stream).toBe('Workbook');
+  });
+});
+
+describe('CFB: CompObj parser metadata budget', () => {
+  const fixture = (size: number) => buildCfbEx({ streams: [
+    { name: 'Workbook', data: workbookStream(9000) },
+    { name: 'CompObj', data: new Uint8Array(size) },
+  ] }).bytes;
+  it('accepts the exact 1 MiB CompObj boundary and rejects a larger stream before SheetJS', async () => {
+    const atLimit = fixture(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+    expect(validateXls(atLimit).biff).toBe('BIFF8');
+    const parser = spy();
+    const oversized = fixture(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes + 1);
+    const err = await importWorkbook('oversized-compobj.xls', oversized, parser, { trustedInAppReplica: true })
+      .then(() => null, (error) => error);
+    expect(err).toBeInstanceOf(LimitExceeded);
+    expect(err).toMatchObject({
+      stage: 'A',
+      limit: 'cfb-compobj-stream',
+      value: CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes + 1,
+      max: CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes,
+    });
+    expect(parser.calls).toBe(0);
   });
 });
 

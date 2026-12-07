@@ -58,6 +58,8 @@ jobs:
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
           node scripts/k5/sheetjsXlsPhase.ts gen-xfext "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-compobj "$RUNNER_TEMP/exorcell-sheetjs-compobj.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-compobj.xls"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit
@@ -127,6 +129,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-xfext "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
+      - name: Measure XLS CompObj CFB metadata memory at its stream limit
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-compobj "${{ runner.temp }}/exorcell-cross-platform-compobj.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-compobj.xls"
       - name: Install browser engines
         run: npx playwright install chromium firefox webkit
       - name: Browser smoke tests

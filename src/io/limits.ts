@@ -42,6 +42,11 @@ export const XLSX_PREFLIGHT_LIMITS = Object.freeze({
 });
 
 /** Pre-SheetJS BIFF (legacy XLS) budgets, enforced in biff.ts and calibrated in docs/k5-security-evidence.md. */
+/** Resource bound for the OLE CompObj metadata stream that SheetJS parses as length-prefixed strings. */
+export const CFB_PREFLIGHT_LIMITS = Object.freeze({
+  maxCompObjStreamBytes: 1024 * 1024,
+});
+
 export const BIFF_PREFLIGHT_LIMITS = Object.freeze({
   maxRecords: 350_000,
   maxCells: 262_144,
@@ -84,7 +89,7 @@ export type LimitName =
   | 'xml-part-size' | 'total-xml-size' | 'total-xml-elements' | 'worksheet-cell-elements' | 'worksheet-row-index'
   | 'biff-records' | 'biff-cell-records' | 'biff-dense-slots' | 'biff-shared-strings'
   | 'worksheet-column-index' | 'worksheet-dense-slots' | 'worksheet-hyperlink-cells' | 'worksheet-merge-ranges'
-  | 'xml-people-records' | 'biff-external-sheet-refs' | 'biff-xfext-records' | 'biff-xfext-properties' | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
+  | 'xml-people-records' | 'biff-external-sheet-refs' | 'biff-xfext-records' | 'biff-xfext-properties' | 'cfb-compobj-stream' | 'biff-hyperlink-cells' | 'biff-merge-ranges' | 'biff-array-formula-scan' | 'biff-formula-bytes'
   | 'biff-array-constant-elements' | 'biff-extra-memory-ranges'
   | 'formula-characters' | 'biff-continue-run' | 'worksheet-array-formula-scan';
 
@@ -106,6 +111,7 @@ const LABELS: Record<LimitName, string> = {
   'biff-external-sheet-refs': `BIFF EXTERNSHEET references (${n(BIFF_PREFLIGHT_LIMITS.maxExternalSheetRefs)})`,
   'biff-xfext-records': `BIFF XFExt records (${n(BIFF_PREFLIGHT_LIMITS.maxXfExtRecords)})`,
   'biff-xfext-properties': `BIFF XFExt extension properties (${n(BIFF_PREFLIGHT_LIMITS.maxXfExtProperties)})`,
+  'cfb-compobj-stream': `OLE CompObj stream size (${mib(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes)})`,
   'biff-records': `BIFF records (${n(BIFF_PREFLIGHT_LIMITS.maxRecords)})`,
   'biff-cell-records': `BIFF worksheet cell records (${n(BIFF_PREFLIGHT_LIMITS.maxCells)})`,
   'biff-dense-slots': `BIFF worksheet dense allocation footprint (${n(BIFF_PREFLIGHT_LIMITS.maxDenseSlots)} slots)`,

@@ -7,7 +7,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import * as XLSX from 'xlsx';
 import { validateXls } from '../../src/io/cfb.ts';
 import { BIFF_MAX_CELLS, BIFF_MAX_RECORDS } from '../../src/io/biff.ts';
-import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS } from '../../src/io/limits.ts';
+import { BIFF_PREFLIGHT_LIMITS, CFB_PREFLIGHT_LIMITS, FILE_LIMITS } from '../../src/io/limits.ts';
 import { biffWorkbook, buildCfbEx } from '../../tests/io/cfbBuilder.ts';
 
 const PREFLIGHT_MAX_CELLS = BIFF_MAX_CELLS;
@@ -171,6 +171,17 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('PtgExtraArray XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, formulas: 1_024, rowsPerArray: 1, columnsPerArray: 256, arrayConstantElements: 262_144 }));
+} else if (process.argv[2] === 'gen-compobj') {
+  // SheetJS looks up !CompObj and parses its length-prefixed metadata after the CFB directory.
+  // Use a bounded, valid zero-header stream at the full accepted cap to measure that path end-to-end.
+  const compObj = new Uint8Array(CFB_PREFLIGHT_LIMITS.maxCompObjStreamBytes);
+  const bytes = buildCfbEx({ streams: [
+    { name: 'Workbook', data: biffWorkbook(0x0600, [{ name: 'CompObj' }]).data },
+    { name: 'CompObj', data: compObj },
+  ] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('CompObj stress fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, compObjStreamBytes: compObj.length }));
 } else if (process.argv[2] === 'gen-xfext') {
   // 50,000 XFExt records x 2 extension properties = both accepted XFExt ceilings.
   // Type 0x0E is a two-byte font-scheme scalar parsed into one nested extension tuple.
@@ -212,5 +223,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-xfext <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-xfext <file> | gen-compobj <file> | run <file>');
 }
