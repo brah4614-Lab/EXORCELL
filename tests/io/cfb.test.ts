@@ -500,11 +500,15 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     ];
     const sst = record(0x00fc, [...le32(1), ...le32(1)]);
     expect(validateXls(xls(biff8, 0x0600, sst)).biff).toBe('BIFF8');
-    const extended8 = [...dimensions8(0, 10, 0, 4).slice(0, 4), ...dimensions8(0, 10, 0, 4).slice(4), 0, 0];
+    const extended8 = dimensions8(0, 10, 0, 4);
+    extended8[2] = 16;
+    extended8.push(0, 0);
     expect(validateXls(xls(extended8, 0x0600)).biff).toBe('BIFF8');
     const biff5 = [...dimensions5(0, 5, 0, 3), ...cell(0x0203, 1, 1, new Array(8).fill(0))];
     expect(validateXls(xls(biff5, 0x0500)).biff).toBe('BIFF5');
-    const extended5 = [...dimensions5(0, 5, 0, 3).slice(0, 4), ...dimensions5(0, 5, 0, 3).slice(4), 0, 0];
+    const extended5 = dimensions5(0, 5, 0, 3);
+    extended5[2] = 12;
+    extended5.push(0, 0);
     expect(validateXls(xls(extended5, 0x0500)).biff).toBe('BIFF5');
   });
 
@@ -512,7 +516,8 @@ describe('BIFF: worksheet resource and semantic preflight', () => {
     expect(() => validateXls(xls(dimensions8(4, 3, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 65_537, 0, 2)))).toThrow(/invalid DIMENSIONS bounds/);
     expect(() => validateXls(xls(dimensions8(0, 2, 0, 257)))).toThrow(/invalid DIMENSIONS bounds/);
-    const shortDimensions = [...dimensions8(0, 2, 0, 2).slice(0, 4), ...dimensions8(0, 2, 0, 2).slice(4, -2)];
+    const shortDimensions = dimensions8(0, 2, 0, 2).slice(0, -2);
+    shortDimensions[2] = 12;
     expect(() => validateXls(xls(shortDimensions))).toThrow(/invalid DIMENSIONS record length/);
     expect(() => validateXls(xls(cell(0x0203, 0, 256, new Array(8).fill(0))))).toThrow(/cell range.*exceeds BIFF bounds/);
     expect(() => validateXls(xls(record(0x0208, [...le16(1), ...le16(0), ...le16(257), ...new Array(10).fill(0)])))).toThrow(/invalid ROW column bounds/);

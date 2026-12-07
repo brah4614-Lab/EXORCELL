@@ -4,9 +4,29 @@
 // assertion point, localStorage and sessionStorage are empty, and no document-accessible cookies are
 // present; this is not an audit of every storage mechanism or operation (e.g. IndexedDB is not checked).
 import { test, expect } from '@playwright/test';
+import * as XLSX from 'xlsx';
+import type { Buffer } from 'node:buffer';
 
 const URL = process.env.LIVE_URL ?? 'https://brah4614-lab.github.io/EXORCELL/';
 const CSP = "default-src 'self'; connect-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+function sampleWorkbook(bookType: 'xlsx' | 'biff8') {
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['Item', 'Quantity', 'Unit price'],
+    ['Widget', 2, 3],
+    ['Gadget', 4, 5],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Data');
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType, compression: true }) as Buffer;
+  return {
+    name: bookType === 'xlsx' ? 'live-sample.xlsx' : 'live-sample.xls',
+    mimeType: bookType === 'xlsx'
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : 'application/vnd.ms-excel',
+    buffer,
+  };
+}
 
 test('live site: published build works locally with zero network after ready', async ({ page }) => {
   const requests: string[] = [];
@@ -38,6 +58,26 @@ test('live site: published build works locally with zero network after ready', a
   await page.getByTestId('run-compare').click();
   await expect(page.getByTestId('finding-card')).toContainText('CONFIRMED');
   await expect(page.getByTestId('compare-result')).toContainText('15,841');
+
+  // Direct user-file import: one current XLSX and one legacy XLS, both generated in-memory by this test.
+  await page.getByRole('button', { name: 'New analysis' }).click();
+  for (const kind of ['xlsx', 'biff8'] as const) {
+    const sample = sampleWorkbook(kind);
+    await page.getByTestId('file-input').setInputFiles(sample);
+    await expect(page.locator('.file-meta')).toContainText(sample.name, { timeout: 60_000 });
+    await expect(page.locator('.file-meta')).toContainText(kind === 'xlsx' ? 'XLSX' : 'XLS');
+    await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
+    await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
+    if (kind === 'xlsx') await page.getByRole('button', { name: 'New analysis' }).click();
+  }
+
+  await page.getByRole('button', { name: 'New analysis' }).click();
+  await page.getByTestId('file-input').setInputFiles({
+    name: 'invalid-live-sample.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from('not an Excel workbook'),
+  });
+  await expect(page.getByTestId('error')).toContainText(/not an Excel workbook/i);
 
   const after = requests.slice(atReady).filter((u) => !u.startsWith('blob:') && !u.startsWith('data:'));
   expect(after, 'network requests after ready').toEqual([]);
