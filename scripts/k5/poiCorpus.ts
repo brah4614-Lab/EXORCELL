@@ -87,6 +87,16 @@ for (let i = 0; i < names.length; i++) {
   }
 }
 
+// The pinned corpus includes real legacy VBA workbooks. Keep them as explicit regression controls:
+ // accepting them would contradict the release's macro-free XLS subset.
+const requiredMacroSamples = ['SimpleMacro.xls', 'SquareMacro.xls'];
+for (const file of requiredMacroSamples) {
+  const sample = cases.find((item) => item.file.toLowerCase() === file.toLowerCase());
+  if (!sample || sample.status !== 'rejected' || sample.errorKind !== 'unsupported-file') {
+    throw new Error(file + ' must be rejected as an unsupported VBA macro workbook.');
+  }
+}
+
 const byErrorKind: Record<string, number> = {};
 for (const item of cases) {
   if (item.status === 'rejected') {
