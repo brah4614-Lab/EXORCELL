@@ -19,8 +19,8 @@ describe('Markdown report escaping for workbook-derived text', () => {
   it('uses inline-code delimiters longer than backtick runs in suggested formulas', () => {
     const formula = '=HYPERLINK("x","' + tick.repeat(3) + '")';
     const report = toMarkdownReport({ ...base, findings: [finding({ suggestedFix: { cell: 'A1', from: formula, to: '=SUM(A1:A3)' } })] });
-    expect(report).toContain(tick.repeat(4) + formula + tick.repeat(4));
-    expect(report).not.toContain(tick + formula + tick);
+    const expectedLine = 'Suggested fix in A1: ' + tick.repeat(4) + formula + tick.repeat(4);
+    expect(report.split('\\n')).toContain(expectedLine);
   });
 
   it('uses evidence fences longer than any backtick run in serialized evidence', () => {
