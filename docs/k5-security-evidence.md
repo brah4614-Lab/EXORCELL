@@ -1006,3 +1006,32 @@ This is the current PR head and supersedes the earlier exact-head snapshots abov
 
 ### 21.6 Acceptance status
 This is a focused remediation, not a security acceptance. The reported browser-memory gaps (mobile/low-memory devices, Firefox/WebKit and non-Linux environments), the remaining unverified parser paths, the unavailable 771-file Apache POI compatibility corpus, and the need for a genuinely independent security review remain open. `USER_FILE_IMPORT_ENABLED=false` remains mandatory. PR #22 remains Draft and unmerged; no import-enabled deployment is authorized by these CI results.
+
+## 22. Internal technical closeout — PHE demo, worker transport, Markdown exports and exact-head verification (2026-12-07)
+
+**Review classification:** a fresh internal source-level review by ChatGPT, separate from the preceding implementation notes. This is not a third-party penetration test, an external security certification, or an assertion that all possible workbook inputs are safe.
+
+### 22.1 Additional findings and changes
+
+- **PHE illustrative replica memory:** `buildPHEReplica()` now emits only the three columns required for the key-based truncation demonstration (`TestId`, `SpecimenDate`, `Region`) and appends CSV rows while generating each record. It no longer retains a second 81k-row tuple array. The XLS retains the 65,536-row BIFF8 boundary; the CSV retains 15,841 additional source records. `scripts/makeReplicas.ts` validates the exact CSV record count, trailing newline, contiguous key sequence and first missing key, and runs the generated XLS through `validateXls()` before writing the artifact.
+- **Worker request reliability:** `WorkerClient.request()` catches synchronous `postMessage`/structured-clone errors, clears the pending request, restores `ready` and reports a retryable typed error. Worker initialization sends are also guarded and use the existing one-retry startup path. Two regression cases cover request-send failure followed by a successful request, and init-send failure followed by worker recreation.
+- **Markdown report integrity:** suggested formulas now use inline-code delimiters longer than any backtick run in workbook-derived text. Evidence JSON uses an adaptive fence, preventing workbook-derived strings from breaking the report's code block. Two regression cases cover hostile backtick runs and markup-like evidence text.
+- **Release metadata:** the root version in `package.json` and `package-lock.json` now matches `APP_VERSION=1.0.0`. This was metadata alignment; no runtime package was added.
+
+### 22.2 Exact implementation-head validation
+
+Tested implementation head: `799b6688c9592a43ceb6913eff363a037e463a22`.
+
+- PR CI [47775874004](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47775874004) and push CI [47775866908](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47775866908) completed successfully on Linux, Windows and macOS.
+- **Linux:** 39/39 test files; **722/722** unit/property tests; **19/19** Playwright tests; production build, benchmark, generated replica validation, network/CSP guard, parser and combined-workbook stress steps, and npm audit passed.
+- **Windows:** 39/39 test files; **721 passed / 1 skipped** (the POSIX-only unreadable-directory test); **16** browser smoke tests passed and **3** Linux-only process-memory probes skipped; parser-RSS fixtures, production build and npm audit passed.
+- **macOS:** 39/39 test files; **722/722** unit/property tests; **16** browser smoke tests passed and **3** Linux-only process-memory probes skipped; parser-RSS fixtures, production build and npm audit passed.
+- `npm audit --audit-level=moderate` reported **0 vulnerabilities** on all three runners. This statement covers only npm's audited package inventory, not the separately resolved SheetJS CDN tarball.
+- PR CodeQL [47775874089](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47775874089) and push CodeQL [47775866899](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47775866899) completed successfully. SARIF analysis success does not establish that the alert inventory is empty; the connected GitHub integration did not expose the full repository alert list in this review.
+
+### 22.3 Release disposition and residual acceptance gates
+
+- `USER_FILE_IMPORT_ENABLED=false` remains a hard gate in both the UI and `importWorkbook()`. The guard executes before byte inspection and before SheetJS. Internal illustrative replicas use the separate trusted in-app path. CSV source comparison remains local and bounded.
+- **Ready for the explicitly supported v1.0.0 browser-demo scope:** static Pages app, local worker, internal replicas, fix preview, exports and bounded CSV comparison.
+- **Not accepted for arbitrary user-supplied XLS/XLSX ingestion:** the 771-file Apache POI compatibility corpus was unavailable and was not executed; browser-process memory on mobile/low-memory devices and across the full Windows/macOS browser matrix remains unmeasured; the target deployment resource budget has not been validated against all combined worst cases; and no external penetration-test report or independent third-party security sign-off is recorded.
+- The local review cannot self-issue third-party approval. Do not turn on user XLS/XLSX import or market that capability as production-supported until the remaining gates are completed or explicitly accepted by the owner in a separate, documented risk-acceptance decision.

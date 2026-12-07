@@ -1,8 +1,10 @@
 # EXORCELL — Dependency Record
 
-**Last updated:** 2026-12-04 (K5: saxes added)
+**Last updated:** 2026-12-07 (EXORCELL 1.0.0 release hardening)
 
 This file records all direct dependencies: version, license, source, and integrity evidence. It must be updated whenever a dependency is added, removed, or version-bumped. Dev-only test tools are listed separately from runtime dependencies.
+
+**Application package version:** `1.0.0` in `package.json` and `package-lock.json`, aligned with `src/ui/App.tsx` `APP_VERSION`. No runtime dependency was added or version-bumped in the 2026-12-07 hardening pass. SheetJS remains pinned to the official CDN tarball with the SHA-512 integrity recorded below; it is not part of npm registry inventory for `npm audit`.
 
 ---
 
