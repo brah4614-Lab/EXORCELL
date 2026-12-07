@@ -1,12 +1,12 @@
 /**
  * Release policy for untrusted user-supplied workbook files.
  *
- * User uploads remain disabled until the K5 parser review, pinned compatibility
- * corpus, browser end-to-end coverage, resource acceptance gates and release
- * documentation all pass. Built-in replicas use their separate internal-only
- * path and do not rely on this flag.
+ * This flag is true only on the isolated draft acceptance branch so automated
+ * browser tests exercise the real upload path. The deployed main branch remains
+ * false until this PR passes all gates and is intentionally merged for release.
+ * Do not deploy this draft branch as a public preview.
  */
-export const USER_FILE_IMPORT_ENABLED = false;
+export const USER_FILE_IMPORT_ENABLED = true;
 
 export const USER_FILE_IMPORT_PAUSE_REASON =
-  'Direct .xlsx/.xls file import is temporarily disabled until the security and compatibility acceptance gates pass.';
+  'Direct .xlsx/.xls file import is temporarily disabled in the production release until the acceptance gates pass.';
