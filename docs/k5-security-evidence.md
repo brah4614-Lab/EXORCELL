@@ -960,22 +960,36 @@ These probes combine selected high-cost paths that were previously measured only
 
 **Baseline:** read-only audit report for PR #22 at `b323a7329a2e2e78415d16fa724605035744ca03`. The report found F-1: the Stage A formula-text estimator did not model RPN stack consumption, allowing malformed BIFF operator streams to make SheetJS stringify missing operands as `undefined`. The report also recommended a CI guard ensuring the test-only memory probe worker cannot leak into the production bundle.
 
-### 15.1 F-1 — pre-SheetJS RPN stack validation (implemented; validation pending)
+### 15.1 F-1 — pre-SheetJS RPN stack validation (implemented; targeted CI-verified)
 - `walkRgce()` now tracks the formula expression stack as SheetJS 0.20.3 does.
 - Binary operators (including intersection, union and range), unary operators, `PtgAttrSum`, fixed-arity `PtgFunc` and variable-arity `PtgFuncVar` are checked before they consume operands.
 - An operation that would pop more values than are present throws `InvalidArchive` during Stage A, before SheetJS is called.
 - Stack-producing tokens include scalar constants, `PtgExp`, names, references, error references and `PtgList`.
 - No final stack-depth requirement is imposed; this change rejects underflow only and does not attempt to enforce a stricter formula grammar than SheetJS.
 
-### 15.2 Regression coverage (implemented; validation pending)
+### 15.2 Regression coverage (implemented; targeted CI-verified)
 - Added zero-SheetJS-call tests for `PtgAdd`, `PtgUnion`, repeated addition after one operand, unary operators, parentheses, `PtgAttrSum`, fixed-arity and variable-arity function underflow.
 - Added balanced binary/function controls and an XLS formula workbook written by the pinned SheetJS version.
 - The existing POI corpus and full suite must pass before this remediation is considered validated. The corpus is not committed to the repository.
 
-### 15.3 Test-only probe worker exclusion (implemented; validation pending)
+### 15.3 Test-only probe worker exclusion (implemented; targeted CI-verified)
 - The browser memory probe now emits a unique test-only sentinel, and its Playwright handshake checks that exact sentinel.
 - The production build guard scans `dist/` and fails if the sentinel is present.
 - Added tests for both a clean production output directory and a deliberate sentinel leak.
 
-### 15.4 Acceptance status
+### 15.4 Exact-code-head CI verification — 2026-12-07
+
+The implementation under test is exact code commit `acbadf825b0c956f055d0b9118bf470598e45531` (the documentation-only follow-up does not change application or test code).
+
+- GitHub Actions CI **push** run [47764175095](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47764175095): verify, Windows smoke and macOS smoke all succeeded.
+- GitHub Actions CI **pull request** run [47764182903](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47764182903): verify, Windows smoke and macOS smoke all succeeded.
+- CodeQL **push** run [47764175129](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47764175129) and **pull request** run [47764183018](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47764183018): both succeeded.
+- Linux PR verification: typecheck, build, network/CSP guard, benchmark, replica validation, memory probes, **38/38 test files; 716/716 tests; 19/19 Playwright tests**; dependency audit reported **0 vulnerabilities** in the packages it can see.
+- Windows PR smoke: **38/38 test files; 715 passed, 1 skipped** (POSIX-only permission test); **16/16 browser smoke tests**; dependency audit reported 0 vulnerabilities.
+- macOS PR smoke: **38/38 test files; 716/716 tests**; **16/16 browser smoke tests**; dependency audit reported 0 vulnerabilities.
+- The production build guard now also passes with the test-only worker sentinel absent, and its new negative test rejects a deliberately inserted sentinel.
+
+**Limits of this evidence:** this validates the committed regression tests and the selected CI environments only. The 771-file Apache POI compatibility corpus was not available to these GitHub workflows and was not re-run in this pass. npm audit does not inventory the separately pinned SheetJS tarball, so its 0-vulnerability result does not cover SheetJS advisories. No mobile/low-memory-device memory test or independent human/third-party security review has been completed.
+
+### 15.5 Acceptance status
 This is a focused remediation, not a security acceptance. The reported browser-memory gaps (mobile/low-memory devices, Firefox/WebKit and non-Linux environments), the remaining unverified parser paths, and the need for a genuinely independent security review remain open. `USER_FILE_IMPORT_ENABLED=false` remains mandatory. PR #22 remains Draft and unmerged; no deployment is authorized by this change.
