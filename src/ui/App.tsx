@@ -130,6 +130,23 @@ export function App({ client }: { client: WorkerClient }) {
     }
   }, [client, handleFailure]);
 
+  const resetAnalysis = useCallback(async () => {
+    setResult(null);
+    setError(null);
+    setLastRequest(null);
+    setComparison(null);
+    setPreview(null);
+    setSelectedId(null);
+    setSheetName(null);
+    setShowCompare(false);
+    try {
+      const res = await client.request({ kind: 'reset' });
+      if (res.kind !== 'reset') throw new Error('Unexpected worker reset response.');
+    } catch (e) {
+      handleFailure(e);
+    }
+  }, [client, handleFailure]);
+
   const retry = () => {
     if (cs.status === 'failed') { client.retry(); return; }
     if (lastRequest?.kind === 'file') void runFile(lastRequest.file);
@@ -176,7 +193,7 @@ export function App({ client }: { client: WorkerClient }) {
         <p className={`worker-status ws-${cs.status}`} role="status" data-testid="worker-status">
           {cs.status === 'ready' ? 'Ready' : cs.status === 'busy' ? 'Analyzing…' : cs.status === 'failed' ? 'Worker failed' : 'Starting the local analysis worker…'}
         </p>
-        {result ? <button type="button" className="btn ghost" onClick={() => { setResult(null); setError(null); setLastRequest(null); setComparison(null); setPreview(null); }}>New analysis</button> : null}
+        {result ? <button type="button" className="btn ghost" disabled={!ready} onClick={() => void resetAnalysis()}>New analysis</button> : null}
       </header>
 
       {cs.status === 'failed' ? (
