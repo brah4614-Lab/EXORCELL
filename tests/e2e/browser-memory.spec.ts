@@ -24,11 +24,15 @@ function rendererPids(browserName: string): Set<number> {
     if (!/^\d+$/.test(d)) continue;
     try {
       const cmd = readFileSync(`/proc/${d}/cmdline`, 'utf8');
+      const comm = readFileSync(`/proc/${d}/comm`, 'utf8').trim();
+      const command = `${cmd} ${comm}`.toLowerCase();
+      // Playwright's Linux WebKit bundle may host the page in MiniBrowser or a separately
+      // named WebKit process; include both so WPE/GTK packaging differences do not hide it.
       const matches = browserName === 'chromium'
         ? cmd.includes('--type=renderer')
         : browserName === 'firefox'
           ? cmd.includes('-contentproc')
-          : cmd.includes('WebKitWebProcess');
+          : command.includes('webkit') || command.includes('minibrowser');
       if (matches) pids.add(Number(d));
     } catch { /* process exited */ }
   }
@@ -132,7 +136,7 @@ test('browser memory: renderer/content-process RSS for XLSX/XLS imports at prefl
       const line = {
         browser: browserName, version: browser.version(), os: `${process.platform} ${process.arch}`,
         workload: fixture.label, run, importMs: result.ms, modelCells: result.cells,
-        sampledContentProcesses: pids.length,
+        sampledRendererOrBrowserProcesses: pids.length,
         aggregateBaselineRssMiB: Math.round(aggregateBaselineRssMiB),
         aggregatePeakHwmMiB: Math.round(aggregatePeakRssMiB),
         aggregatePeakOverBaselineMiB: Math.round(aggregatePeakOverBaselineMiB),
