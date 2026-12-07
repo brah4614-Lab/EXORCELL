@@ -70,6 +70,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-combined "$RUNNER_TEMP/exorcell-combined.xls"
           node scripts/k5/sheetjsXlsPhase.ts run-combined "$RUNNER_TEMP/exorcell-combined.xls"
+      - name: Measure combined single-workbook OOXML allocation envelope (Linux evidence)
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-combined-envelope "$RUNNER_TEMP/exorcell-combined-envelope.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-combined-envelope "$RUNNER_TEMP/exorcell-combined-envelope.xlsx"
       - name: Install Playwright browser engines
         if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium firefox webkit
