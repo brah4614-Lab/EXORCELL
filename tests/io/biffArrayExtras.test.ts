@@ -108,9 +108,9 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
       const extras: number[] = [];
       const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
       for (let i = 0; i < 30; i++) {
-        if (i > 0) tokens.push(0x08); // PtgConcat follows the second and each subsequent operand (RPN order).
         tokens.push(...ptgArray);
         extras.push(...arrayExtra(1, 1, value));
+        if (i > 0) tokens.push(0x08); // PtgConcat follows the second and each subsequent operand (RPN order).
       }
       const array = arrayFormulaRecord(row, row, 0, 0, tokens, extras);
       expect(array.length - 4).toBeLessThanOrEqual(8_224); // each ARRAY record stays within BIFF8's record limit
@@ -195,9 +195,9 @@ describe.skipIf(XLSX === null)('PtgExtraArray with the real SheetJS 0.20.3', () 
     const extra: number[] = [];
     const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
     for (let i = 0; i < 30; i++) {
-      if (i > 0) token.push(0x08); // PtgConcat follows the second and each subsequent operand (RPN order).
       token.push(...ptgArray);
       extra.push(...arrayExtra(1, 1, value));
+      if (i > 0) token.push(0x08); // PtgConcat follows the second and each subsequent operand (RPN order).
     }
     const bytes = xls([formula(0, [0x01, ...le16(0), ...le16(0)]), arrayFormulaRecord(0, 0, 0, 0, token, extra)]);
     const wb = XLSX!.read(bytes, {
