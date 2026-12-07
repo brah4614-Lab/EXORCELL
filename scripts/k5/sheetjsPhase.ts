@@ -44,7 +44,8 @@ if (!isMainThread) {
     let parsedPeople: number | undefined;
     let externalLinkXmlBytes: number | undefined;
     if (workerData.externalLink) {
-      const linkPart = 'xl/externalLinks/externalLink1.xml';
+      // Stage A stores archive part names after Unicode case-fold normalization.
+      const linkPart = 'xl/externallinks/externallink1.xml';
       if (!a.packageScan.scanned.has(linkPart)) throw new Error('Stage A did not XML-scan the content-type-selected external-link part');
       if (a.actualTotalBytes < XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) throw new Error('External-link stress fixture is below the configured per-part XML byte ceiling');
       externalLinkXmlBytes = XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes;
