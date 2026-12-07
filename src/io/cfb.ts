@@ -253,6 +253,12 @@ export function validateXls(bytes: Uint8Array): XlsInfo {
   const entries = readDirectory(c, dirChain, major);
   const root = entries[0];
   const rootLevel = checkTree(entries);
+  // Legacy XLS VBA projects are stored under the reserved _VBA_PROJECT_CUR storage.
+  // SheetJS only reads the project when bookVBA is requested, but workbook macros are
+  // outside EXORCELL's supported subset: reject the project before any parser sees it.
+  if (entries.some((e) => e.type === 1 && e.name.toUpperCase() === '_VBA_PROJECT_CUR')) {
+    throw new UnsupportedFile('VBA macro projects are not supported.');
+  }
   const selected = selectWorkbook(entries, rootLevel);
   checkSiblingTrees(entries);
 
