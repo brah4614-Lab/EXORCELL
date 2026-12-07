@@ -75,8 +75,8 @@ function tokenFormulaChars(p: Uint8Array, at: number, base: number | undefined, 
       return variableFunctionFormulaChars(functionId, (flags & 0x80) !== 0, args);
     }
     if (base === 0x2a || base === 0x2b || base === 0x3c || base === 0x3d) return 5;
-    if (base === 0x04 || base === 0x0c) return MAX_CELL_TEXT; // PtgRef / PtgRefN
-    if (base === 0x05 || base === 0x0d) return MAX_RANGE_TEXT; // PtgArea / PtgAreaN
+    if (base === 0x24 || base === 0x2c) return refFormulaChars(p, at, biff8); // PtgRef / PtgRefN
+    if (base === 0x25 || base === 0x2d) return areaFormulaChars(p, at, biff8); // PtgArea / PtgAreaN
     return 0; // Name, NameX, Ref3d and Area3d are accounted for separately.
   }
 
@@ -195,6 +195,32 @@ function ref3dText(p: Uint8Array, at: number, area: boolean, biff8: boolean): nu
 function rangeText(r1: number, c1: number, cRel1: number, rRel1: number, r2: number, c2: number, cRel2: number, rRel2: number): number {
   if (c1 === 0 && !cRel1 && c2 === 0xff && !cRel2) return (rRel1 ? 0 : 1) + digits(r1 + 1) + 1 + (rRel2 ? 0 : 1) + digits(r2 + 1);
   return cellText(r1, c1, cRel1, rRel1) + 1 + cellText(r2, c2, cRel2, rRel2);
+}
+
+/** Formula text for PtgRef / PtgRefN using SheetJS's BIFF5 / BIFF8 coordinate layout. */
+function refFormulaChars(p: Uint8Array, at: number, biff8: boolean): number {
+  if (biff8) {
+    const r = u16(p, at + 1); const f = u16(p, at + 3);
+    if (Number.isNaN(r + f)) return MAX_CELL_TEXT;
+    return cellText(r, (f & 0x3fff) % 0x100, (f >> 14) & 1, (f >> 15) & 1);
+  }
+  const f = u16(p, at + 1); const c = byte(p, at + 3);
+  if (Number.isNaN(f + c)) return MAX_CELL_TEXT;
+  return cellText(f & 0x3fff, c, (f >> 14) & 1, (f >> 15) & 1);
+}
+
+/** Formula text for PtgArea / PtgAreaN using SheetJS's BIFF5 / BIFF8 coordinate layout. */
+function areaFormulaChars(p: Uint8Array, at: number, biff8: boolean): number {
+  if (biff8) {
+    const r1 = u16(p, at + 1); const r2 = u16(p, at + 3); const f1 = u16(p, at + 5); const f2 = u16(p, at + 7);
+    if (Number.isNaN(r1 + r2 + f1 + f2)) return MAX_RANGE_TEXT;
+    return rangeText(r1, (f1 & 0x3fff) % 0x100, (f1 >> 14) & 1, (f1 >> 15) & 1,
+      r2, (f2 & 0x3fff) % 0x100, (f2 >> 14) & 1, (f2 >> 15) & 1);
+  }
+  const f1 = u16(p, at + 1); const f2 = u16(p, at + 3); const c1 = byte(p, at + 5); const c2 = byte(p, at + 6);
+  if (Number.isNaN(f1 + f2 + c1 + c2)) return MAX_RANGE_TEXT;
+  return rangeText(f1 & 0x3fff, c1, (f1 >> 14) & 1, (f1 >> 15) & 1,
+    f2 & 0x3fff, c2, (f2 >> 14) & 1, (f2 >> 15) & 1);
 }
 
 /**

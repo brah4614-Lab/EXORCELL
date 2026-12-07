@@ -32,16 +32,17 @@ if (!isMainThread) {
       type: 'array', dense: true, cellFormula: true, cellHTML: false, cellText: false,
       cellDates: false, cellStyles: false, cellNF: false, sheetStubs: false, bookVBA: false,
     });
-    const firstSheet = wb.Sheets[wb.SheetNames[0]] as { '!data'?: unknown[]; A1?: { v?: unknown } };
+    const firstSheet = wb.Sheets[wb.SheetNames[0]] as { '!data'?: ({ v?: unknown } | undefined)[][]; A1?: { v?: unknown } };
     const rows = firstSheet['!data']?.length;
+    const firstCellValue = firstSheet['!data']?.[0]?.[0]?.v ?? firstSheet.A1?.v;
     const book = wb as unknown as { Workbook?: { Names?: unknown[] } };
     const definedNames = book.Workbook?.Names?.length ?? 0;
     if (workerData.metadata) {
       const expectedLastSharedString = 's' + (299_998).toString(36).padStart(6, '0');
-      if (firstSheet.A1?.v !== expectedLastSharedString) throw new Error('SheetJS did not resolve the final shared-string entry');
+      if (firstCellValue !== expectedLastSharedString) throw new Error('SheetJS did not resolve the final shared-string entry');
       if (definedNames !== 25_000) throw new Error(`SheetJS parsed ${definedNames} defined names, expected 25,000`);
     }
-    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue: firstSheet.A1?.v });
+    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue });
   });
 } else if (process.argv[2] === 'gen') {
   // 60 rows × 1,666 ordinary cells + one XFD cell per row = 99,? elements,
@@ -76,12 +77,15 @@ if (!isMainThread) {
   const sharedStrings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="${sharedStringCount}">${strings}</sst>`;
   const xfs = '<xf/>'.repeat(styleCount);
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="0"/><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${styleCount}">${xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const names = Array.from({ length: definedNameCount }, (_, i) => `<definedName name="n${String(i).padStart(5, '0')}">Sheet1!$A$1</definedName>`).join('');
+  const names = Array.from({ length: definedNameCount }, (_, i) => `<definedName name="n${i.toString(36)}">0</definedName>`).join('');
   const base = validPackageXml();
+  const workbookXml = base.workbook.replace('</sheets>', `</sheets><definedNames>${names}</definedNames>`);
+  const workbookXmlBytes = new TextEncoder().encode(workbookXml).length;
+  if (workbookXmlBytes > 1024 * 1024) throw new Error(`metadata fixture workbook.xml exceeds the 1 MiB manifest limit: ${workbookXmlBytes} bytes`);
   const xml = {
     ...base,
     contentTypes: base.contentTypes.replace('</Types>', '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
-    workbook: base.workbook.replace('</sheets>', `</sheets><definedNames>${names}</definedNames>`),
+    workbook: workbookXml,
     workbookRels: base.workbookRels.replace('</Relationships>', '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
   };
   const entries = minimalXlsxEntries([

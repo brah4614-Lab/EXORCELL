@@ -95,6 +95,20 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
+  it('preflights classed PtgRef output at the formula-character ceiling', async () => {
+    const ref = [0x44, 0xff, 0xff, 0xff, 0x3f]; // classed PtgRef -> $IV$65536 (9 characters)
+    const expression = [...ref, ...Array.from({ length: 1_299 }, () => [...ref, 0x03]).flat()];
+    const records = Array.from({ length: 308 }, (_, row) => formula(row, expression));
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
+  }, 60_000);
+
+  it('preflights classed PtgArea output at the formula-character ceiling', async () => {
+    const area = [0x45, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f, 0xff, 0x3f];
+    const expression = [...area, ...Array.from({ length: 699 }, () => [...area, 0x03]).flat()];
+    const records = Array.from({ length: 286 }, (_, row) => formula(row, expression));
+    await overLimit(xls(records), 'formula-characters', 4_000_000);
+  }, 60_000);
+
   it('bounds PtgStr literals and concatenation output before SheetJS', async () => {
     const literal = [0x17, 255, 0, 0x22, ...new Array(254).fill(0x78)];
     const expression = [...literal, ...Array.from({ length: 14 }, () => [...literal, 0x08]).flat()];
