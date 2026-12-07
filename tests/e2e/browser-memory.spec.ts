@@ -21,7 +21,7 @@ const RUNS = 3;
 function rendererPids(browserName: string): Set<number> {
   const pids = new Set<number>();
   for (const d of readdirSync('/proc')) {
-    if (!/^\\d+$/.test(d)) continue;
+    if (!/^\d+$/.test(d)) continue;
     try {
       const cmd = readFileSync(`/proc/${d}/cmdline`, 'utf8');
       const matches = browserName === 'chromium'
@@ -37,7 +37,7 @@ function rendererPids(browserName: string): Set<number> {
 
 function memMiB(pid: number): { rss: number; hwm: number } {
   const status = readFileSync(`/proc/${pid}/status`, 'utf8');
-  const kib = (key: string) => Number(new RegExp(`${key}:\\\\s+(\\\\d+)`).exec(status)?.[1] ?? NaN);
+  const kib = (key: string) => Number(new RegExp(`${key}:\\s+(\\d+)`).exec(status)?.[1] ?? NaN);
   return { rss: kib('VmRSS') / 1024, hwm: kib('VmHWM') / 1024 };
 }
 
