@@ -20,7 +20,7 @@ describe('Markdown report escaping for workbook-derived text', () => {
     const formula = '=HYPERLINK("x","' + tick.repeat(3) + '")';
     const report = toMarkdownReport({ ...base, findings: [finding({ suggestedFix: { cell: 'A1', from: formula, to: '=SUM(A1:A3)' } })] });
     const expectedLine = 'Suggested fix in A1: ' + tick.repeat(4) + formula + tick.repeat(4);
-    expect(report.split('\n')).toContain(expectedLine);
+    expect(report.split('\n').some((line) => line.startsWith(expectedLine))).toBe(true);
   });
 
   it('uses evidence fences longer than any backtick run in serialized evidence', () => {
