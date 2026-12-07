@@ -169,11 +169,19 @@ describe('CFB: stream selection (validator and SheetJS must see the same stream)
     for (let i = 0; i < name.length; i++) d.setUint16(p + i * 2, name.charCodeAt(i), true);
     d.setUint16(p + 64, (name.length + 1) * 2, true);
   });
-  it('matches SheetJS selection when Workbook and Book coexist; still rejects case-variant duplicates', () => {
+  it('matches SheetJS selection when Workbook and Book coexist; rejects same-role duplicates', () => {
     // SheetJS selects the direct-root Workbook stream first and falls back to Book only if absent.
-    const both = rename(two(), 2, 'Book');
-    expect(validateXls(both).stream).toBe('Workbook');
-    bad(rename(two(), 2, 'workbook'), /order or duplicate|not greater than entry/);
+    const both = buildCfbEx({ streams: [
+      { name: 'Workbook', data: workbookStream(9000) },
+      { name: 'Book', data: workbookStream(9000) },
+    ] });
+    expect(validateXls(both.bytes).stream).toBe('Workbook');
+
+    const duplicate = buildCfbEx({ streams: [
+      { name: 'Workbook', data: workbookStream(9000) },
+      { name: 'workbook', data: workbookStream(9000) },
+    ] });
+    bad(duplicate.bytes, /duplicate direct-root Workbook\/Book stream/);
   });
   it('rejects an unallocated directory entry carrying a fake Workbook name', () => {
     const b = buildCfbEx({ streams: [{ name: 'Workbook', data: workbookStream(9000) }] });
@@ -624,10 +632,11 @@ describe('XLS gate: SheetJS handoff', () => {
       expect(xl.calls).toBe(0);
     }
   });
-  it('with the user-import policy disabled even a valid XLS is blocked before any CFB parsing', async () => {
+  it('valid user XLS passes the same CFB/BIFF gates before reaching SheetJS', async () => {
     const xl = spy();
-    await expect(importWorkbook('a.xls', regular().bytes, xl)).rejects.toThrow(/temporarily disabled/);
-    expect(xl.calls).toBe(0);
+    const { model } = await importWorkbook('a.xls', regular().bytes, xl);
+    expect(model.container).toBe('xls');
+    expect(xl.calls).toBe(1);
   });
 });
 

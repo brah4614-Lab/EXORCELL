@@ -22,9 +22,7 @@ describe('import gate', () => {
   it('imports direct user XLSX and XLS files only after both preflight stages pass', async () => {
     const xl = spySheetJs();
     const xlsx = buildZip(minimalXlsxEntries());
-    const xlsPayload = new Uint8Array(5000);
-    xlsPayload.set(biff8Globals());
-    const xls = buildCfb('Workbook', xlsPayload);
+    const xls = buildCfb('Workbook', biffWorkbook().data);
 
     const xlsxResult = await importWorkbook('user.xlsx', xlsx, xl);
     const xlsResult = await importWorkbook('user.xls', xls, xl);
