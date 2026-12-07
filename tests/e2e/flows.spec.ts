@@ -71,7 +71,12 @@ test('(a) user can import XLSX and legacy XLS locally; replicas remain available
     await expect(page.locator('.file-meta')).toContainText(kind === 'xlsx' ? 'XLSX' : 'XLS');
     await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
     if (kind === 'xlsx') await expect(page.locator('.cell-text').filter({ hasText: 'Widget' })).toBeVisible();
-    if (kind === 'xlsx') await page.getByRole('button', { name: 'New analysis' }).click();
+    if (kind === 'xlsx') {
+      await page.getByRole('button', { name: 'New analysis' }).click();
+      // Reset is a worker request. Wait for its completion before selecting the next file.
+      await expect(page.getByTestId('worker-status')).toHaveText('Ready');
+      await expect(page.getByTestId('file-input')).toBeEnabled();
+    }
   }
 
   await expectOwnerAttribution(page);
