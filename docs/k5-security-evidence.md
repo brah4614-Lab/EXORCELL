@@ -789,10 +789,22 @@ The following are one-run Linux/Node 24.22.3 RSS measurements in CI, not browser
 | XLS record-flood fixture | preflight completed / blocked parser work at the configured record ceiling | **293–294 MiB** |
 | XLS array-constant fixture | 1,024 rows / 1,024 parsed cells | **110–111 MiB** |
 
-The defined-name, shared-string and style fixtures are now stress-measured together near their respective XML/element limits. Remaining F-03 inventory gaps are **external links and people metadata individually**, plus **EXTERNSHEET, XFExt and CompObj record-specific stress**; these remain Bounded rather than independently accepted. The current parser inventory is not a claim that every SheetJS record handler has been exhaustively fuzzed.
+The defined-name, shared-string and style fixtures are now stress-measured together near their respective XML/element limits.
+
+Additional single-run parser RSS measurements on GitHub-hosted Windows and macOS runners (Node v24.22.3; `process.memoryUsage().rss` sampled every 5 ms):
+
+| Fixture | Windows | macOS |
+|---|---:|---:|
+| XLSX metadata (299,999 shared strings, 350,000 cellXfs, 25,000 defined names) | **266 MiB** | **246 MiB** |
+| XLS PtgExtraArray fixture (1,024 rows / 1,024 parsed cells) | **114 MiB** | **117 MiB** |
+
+These are sampled RSS deltas, not OS high-water marks; a transient peak shorter than the 5 ms sampling interval may be missed. Linux continues to use `VmHWM`. CI run: [47735052003](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47735052003).
+
+Remaining F-03 inventory gaps are **external links and people metadata individually**, plus **EXTERNSHEET, XFExt and CompObj record-specific stress**; these remain Bounded rather than independently accepted. The current parser inventory is not a claim that every SheetJS record handler has been exhaustively fuzzed.
 
 ### 18.4 F-04 and acceptance status
 
-- The current browser acceptance suite exercises Chromium end-to-end and Firefox/WebKit compatibility smoke on the Linux CI image. It does **not** measure XLS/XLSX parser memory in Firefox or WebKit, on Windows/macOS, or on mobile devices.
+- The final cross-platform CI run `47735052003` passed on Linux, Windows and macOS. Parser RSS probes ran on all three operating systems. Browser tests ran 17 on Linux and 16 on each of Windows/macOS; Chromium includes the end-to-end suite, while Firefox and WebKit run compatibility smoke tests. Windows reports 699 passed / 1 skipped unit tests because the POSIX `chmod(000)` unreadable-directory case does not model Windows ACLs; the test runs on Linux/macOS.
+- This does **not** measure workbook-import memory inside Firefox or WebKit engines, on mobile devices, or across every OS/browser version. The non-Linux RSS measurement is sampled every 5 ms and may miss shorter peaks.
 - No third-party penetration test or formal independent security sign-off has been completed.
 - `USER_FILE_IMPORT_ENABLED=false` remains unchanged. Both XLSX and XLS remain **NOT ACCEPTED**; do not merge, deploy, or enable user-file import until independent review and the remaining platform/inventory gaps are addressed or explicitly accepted by the owner.
