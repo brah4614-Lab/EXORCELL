@@ -5,7 +5,7 @@ import { importWorkbook, type SheetJsLike, type SheetJsWorkbook } from '../../sr
 import { InvalidArchive, LimitExceeded, UnsupportedFile } from '../../src/io/limits.ts';
 import { validateXls } from '../../src/io/cfb.ts';
 import { buildZip, minimalXlsxEntries, type EntrySpec } from './zipBuilder.ts';
-import { buildCfb, biff8Globals, biffWorkbook } from './cfbBuilder.ts';
+import { buildCfb, buildCfbEx, biff8Globals, biffWorkbook } from './cfbBuilder.ts';
 
 function spySheetJs(result?: SheetJsWorkbook): SheetJsLike & { calls: number } {
   const spy = {
@@ -29,6 +29,24 @@ describe('import gate', () => {
     expect(xlsxResult.model.container).toBe('xlsx');
     expect(xlsResult.model.container).toBe('xls');
     expect(xl.calls).toBe(2);
+  });
+
+  it('rejects a legacy XLS VBA project in CFB before calling SheetJS', async () => {
+    const project = buildCfbEx({ streams: [
+      { name: 'Workbook', data: biffWorkbook().data },
+      { name: '_VBA_PROJECT_CUR', data: new Uint8Array([1, 2, 3, 4]) },
+    ] });
+    const entry = project.layout.dirEntryOffset(2);
+    project.bytes[entry + 66] = 1; // CFB storage, not a stream
+    const dv = new DataView(project.bytes.buffer, project.bytes.byteOffset, project.bytes.byteLength);
+    dv.setUint32(entry + 116, 0xfffffffe, true); // ENDOFCHAIN
+    dv.setUint32(entry + 120, 0, true);
+
+    const parser = spySheetJs();
+    const error = await importWorkbook('macro.xls', project.bytes, parser).catch((e) => e);
+    expect(error).toBeInstanceOf(UnsupportedFile);
+    expect((error as Error).message).toMatch(/VBA macro projects are not supported/);
+    expect(parser.calls).toBe(0);
   });
 
   it('calls SheetJS once for a valid XLSX package and builds a model', async () => {
