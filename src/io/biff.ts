@@ -419,9 +419,13 @@ class SubstreamWork {
 function inspectAnyRecord(read: StreamReader, at: number, len: number, rid: number, maxRows: number, budget: WorkbookBudget, work: SubstreamWork): void {
   work.add(rid, read, at, len);
   if (rid === 0x087d) {
-    if (len < 8) fail('XFExt record is shorter than its fixed header');
-    const declared = u16(read, at + 6);
-    let p = at + 8;
+    // XFExt is an FRT record. SheetJS consumes its leading rt marker (0x087D) before
+    // calling parse_XFExt(), which then reads the eight-byte XFExt payload header.
+    if (len < 10) fail('XFExt record is shorter than its FRT marker and fixed header');
+    const rt = u16(read, at);
+    if (rt !== rid && (((rt & 0xff) << 8) | (rt >>> 8)) !== rid) fail(`XFExt FRT marker 0x${rt.toString(16)} does not match record type`);
+    const declared = u16(read, at + 8);
+    let p = at + 10;
     const end = at + len;
     for (let i = 0; i < declared; i++) {
       if (p + 4 > end) fail(`XFExt declares ${declared} extension properties but the record ends before property ${i + 1}`);
