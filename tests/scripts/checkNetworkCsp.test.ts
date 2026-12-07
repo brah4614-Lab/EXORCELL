@@ -36,6 +36,20 @@ const fail = (t: Tree) => expect(runGuard(t).code).toBe(1);
 
 describe('guard: baseline', () => {
   it('passes a clean tree', () => pass({}));
+
+  it('passes a production dist without the test-only worker marker', () => pass({
+    setup: (r) => {
+      mkdirSync(join(r, 'dist', 'assets'), { recursive: true });
+      writeFileSync(join(r, 'dist', 'assets', 'app.js'), 'const appReady = true;\\n');
+    },
+  }));
+
+  it('rejects the test-only worker marker if it enters production dist', () => fail({
+    setup: (r) => {
+      mkdirSync(join(r, 'dist', 'assets'), { recursive: true });
+      writeFileSync(join(r, 'dist', 'assets', 'probe.js'), 'EXORCELL_TEST_ONLY_PROBE_WORKER_SENTINEL_20261207\\n');
+    },
+  }));
 });
 
 const NAMESPACES = [

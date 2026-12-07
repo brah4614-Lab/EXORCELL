@@ -31,7 +31,7 @@
 //    the SupBook rgst strings and the token bytes, so a workbook Stage B accepts is not rejected);
 //  - the token bytes SheetJS walks again for each PtgExp expansion against
 //    BIFF_PREFLIGHT_LIMITS.maxFormulaBytes (independently of the existing per-record budget).
-import { fixedFunctionFormulaChars, variableFunctionFormulaChars } from './biffFunctionText.ts';
+import { fixedFunctionArgCount, fixedFunctionFormulaChars, variableFunctionFormulaChars } from './biffFunctionText.ts';
 import { BIFF_PREFLIGHT_LIMITS, FILE_LIMITS, InvalidArchive, LimitExceeded } from './limits.ts';
 
 const fail = (d: string): never => { throw new InvalidArchive('malformed legacy XLS container', d); };
@@ -353,6 +353,9 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
   const extras: Array<'array' | 'mem-area'> = [];
   let exp: [number, number] | null = null;
   let textChars = 0;
+  // Track SheetJS stringify_formula()'s RPN stack so malformed pop operations cannot expand
+  // undefined into nine unbudgeted characters per operand before Stage B.
+  let stackDepth = 0;
   let pendingSpace: { type: number; chars: number } | null = null;
   let pos = start; let index = 0;
   while (pos !== end) {
@@ -362,6 +365,32 @@ export function walkRgce(p: Uint8Array, start: number, cce: number, biff8: boole
     const id = p[pos];
     const subtype = id === 0x19 ? byte(p, pos + 1) : -1;
     const base = id === 0x18 || id === 0x19 ? undefined : baseToken(id);
+
+    // Match the stack effects used by SheetJS 0.20.3 stringify_formula(). In particular,
+    // binary operators (including intersection/union/range) pop two values; unary operators
+    // and PtgAttrSum pop one; function tokens consume their declared arguments. A pop from an
+    // empty stack becomes the string "undefined" in SheetJS instead of throwing.
+    let pops = 0;
+    if (base !== undefined && base >= 0x03 && base <= 0x11) pops = 2;
+    else if (base !== undefined && base >= 0x12 && base <= 0x15) pops = 1;
+    else if (id === 0x19 && subtype === 0x10) pops = 1; // PtgAttrSum
+    else if (base === 0x21) pops = fixedFunctionArgCount(u16(p, pos + 1)); // PtgFunc
+    else if (base === 0x22) pops = byte(p, pos + 1) & 0x7f; // PtgFuncVar
+
+    if (pops > 0) {
+      if (stackDepth < pops) {
+        fail(`${record}: formula RPN stack underflow at token 0x${id.toString(16)} (needs ${pops}, has ${stackDepth})`);
+      }
+      stackDepth = stackDepth - pops + 1;
+    } else if (
+      (id === 0x18 && subtype === 0x19) // PtgList
+      || [0x01, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x23, 0x24, 0x25,
+        0x2a, 0x2b, 0x2c, 0x2d, 0x39, 0x3a, 0x3b, 0x3c, 0x3d].includes(base ?? -1)
+    ) {
+      // PtgExp, scalar constants, names, references, and error references push one value.
+      stackDepth++;
+    }
+
     const nonDisplaySpaceToken = id === 0x19 && (subtype === 0x40 || subtype === 0x41 || subtype === 0x08);
     if (pendingSpace !== null && !nonDisplaySpaceToken) {
       const binary = id >= 0x03 && id <= 0x0e;

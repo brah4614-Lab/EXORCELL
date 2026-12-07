@@ -110,7 +110,8 @@ test('browser memory: renderer/content-process RSS for XLSX/XLS imports at prefl
         await new Promise<void>((resolveReady, rejectReady) => {
           const timeout = window.setTimeout(() => rejectReady(new Error('Probe worker did not become ready within 30 seconds')), 30_000);
           workerState.__probe.onmessage = (event) => {
-            if ((event.data as { ready?: boolean }).ready) {
+            if ((event.data as { ready?: boolean; sentinel?: string }).ready
+              && (event.data as { sentinel?: string }).sentinel === 'EXORCELL_TEST_ONLY_PROBE_WORKER_SENTINEL_20261207') {
               window.clearTimeout(timeout);
               resolveReady();
             }

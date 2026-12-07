@@ -12,3 +12,8 @@ export function variableFunctionFormulaChars(id: number, addIn: boolean, args: n
   const nameLength = (addIn ? CETAB_NAME_LENGTHS : FTAB_NAME_LENGTHS)[id] ?? UNDEFINED_LENGTH;
   return nameLength + 2 + Math.max(0, args - 1);
 }
+
+/** Fixed arity used by SheetJS stringify_formula() when consuming PtgFunc operands. */
+export function fixedFunctionArgCount(id: number): number {
+  return FTAB_ARG_COUNTS[id] ?? 0;
+}

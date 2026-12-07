@@ -3,6 +3,7 @@
 import * as XLSX from 'xlsx';
 import { importWorkbook, type SheetJsLike } from '../../../src/io/importWorkbook.ts';
 
+const TEST_ONLY_PROBE_SENTINEL = 'EXORCELL_TEST_ONLY_PROBE_WORKER_SENTINEL_20261207';
 const scope = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: MessageEvent) => void) | null };
 
 // This is a DedicatedWorkerGlobalScope handler, not a cross-document Window.postMessage listener.
@@ -33,4 +34,4 @@ scope.onmessage = async (e: MessageEvent) => {
     scope.postMessage({ ok: false, ms: Math.round(performance.now() - t0), error: String(err) });
   }
 };
-scope.postMessage({ ready: true });
+scope.postMessage({ ready: true, sentinel: TEST_ONLY_PROBE_SENTINEL });

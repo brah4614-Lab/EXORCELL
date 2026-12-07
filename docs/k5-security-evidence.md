@@ -955,3 +955,27 @@ These probes combine selected high-cost paths that were previously measured only
 - The two combined fixtures improve evidence but are not a comprehensive all-limits workbook proof or formal resource budget.
 - No third-party penetration-test report or formal independent security sign-off is recorded. Automated implementation tests are not independent security approval.
 - `USER_FILE_IMPORT_ENABLED=false` remains mandatory. Built-in illustrative replicas continue on their separate trusted in-app path. User-supplied XLS/XLSX import remains **NOT ACCEPTED for production**. PR #22 remains Draft and unmerged. Do not deploy an import-enabled release or enable untrusted imports until an independent security review and documented deployment-memory risk assessment have been completed or explicitly accepted by the owner.
+
+## 15. Claude audit findings — targeted BIFF RPN remediation and build guard — 2026-12-07
+
+**Baseline:** read-only audit report for PR #22 at `b323a7329a2e2e78415d16fa724605035744ca03`. The report found F-1: the Stage A formula-text estimator did not model RPN stack consumption, allowing malformed BIFF operator streams to make SheetJS stringify missing operands as `undefined`. The report also recommended a CI guard ensuring the test-only memory probe worker cannot leak into the production bundle.
+
+### 15.1 F-1 — pre-SheetJS RPN stack validation (implemented; validation pending)
+- `walkRgce()` now tracks the formula expression stack as SheetJS 0.20.3 does.
+- Binary operators (including intersection, union and range), unary operators, `PtgAttrSum`, fixed-arity `PtgFunc` and variable-arity `PtgFuncVar` are checked before they consume operands.
+- An operation that would pop more values than are present throws `InvalidArchive` during Stage A, before SheetJS is called.
+- Stack-producing tokens include scalar constants, `PtgExp`, names, references, error references and `PtgList`.
+- No final stack-depth requirement is imposed; this change rejects underflow only and does not attempt to enforce a stricter formula grammar than SheetJS.
+
+### 15.2 Regression coverage (implemented; validation pending)
+- Added zero-SheetJS-call tests for `PtgAdd`, `PtgUnion`, repeated addition after one operand, unary operators, parentheses, `PtgAttrSum`, fixed-arity and variable-arity function underflow.
+- Added balanced binary/function controls and an XLS formula workbook written by the pinned SheetJS version.
+- The existing POI corpus and full suite must pass before this remediation is considered validated. The corpus is not committed to the repository.
+
+### 15.3 Test-only probe worker exclusion (implemented; validation pending)
+- The browser memory probe now emits a unique test-only sentinel, and its Playwright handshake checks that exact sentinel.
+- The production build guard scans `dist/` and fails if the sentinel is present.
+- Added tests for both a clean production output directory and a deliberate sentinel leak.
+
+### 15.4 Acceptance status
+This is a focused remediation, not a security acceptance. The reported browser-memory gaps (mobile/low-memory devices, Firefox/WebKit and non-Linux environments), the remaining unverified parser paths, and the need for a genuinely independent security review remain open. `USER_FILE_IMPORT_ENABLED=false` remains mandatory. PR #22 remains Draft and unmerged; no deployment is authorized by this change.
