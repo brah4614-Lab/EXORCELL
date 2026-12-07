@@ -7,9 +7,8 @@
 // characters per name). Reproduced at 137a98b, each accepted by the byte-based Stage A budget
 // and rejected only after the parse: 500 formulas of 1,300 PtgName tokens (3.9 MB) produced
 // 166,399,500 characters; 2 formulas of 1,025 PtgNameX tokens (84 KB) produced 134,348,798.
-// PtgExp is expanded recursively by SheetJS wherever it appears, so a chain of SHRFMLA records
-// that each reference the previous one twice doubled the work per level (19 levels in 3 KB took
-// 0.6 s; ~30 would take tens of minutes).
+// SheetJS resolves PtgExp only as the first token of a cell FORMULA. Stage A rejects PtgExp in
+// NAME / SHRFMLA / ARRAY records and after the first formula token, preventing nested expansion chains.
 //
 // PtgRef3d / PtgArea3d (7 / 11 bytes) are stringified as get_ixti() + "!" + the reference, where
 // get_ixti() quotes get_ixti_raw()'s sheet text (formula_quote_sheet_name(): "'" + doubled

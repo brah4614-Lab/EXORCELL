@@ -87,7 +87,7 @@ describe('PtgName: defined-name text before SheetJS', () => {
     expect(await run(xls([many(40, (i) => dependent(i, 0, 5000, 0))], lbl(N250)))).toEqual({ err: null, calls: 1 });
   });
 
-  it('accepts PtgExp only as the first token of a cell formula (no nested shared-formula expansion)', async () => {
+  it('rejects PtgExp outside the first token of a cell formula (no nested shared-formula expansion)', async () => {
     const exp = [0x01, ...le16(0), ...le16(0)];
     const cases = [
       [...formula(0, 0, exp), ...shrfmla(0, 0, [0x24, ...le16(0), ...le16(0xc000)]), ...formula(1, 0, exp), ...shrfmla(1, 1, [...exp, ...exp, 0x03])], // chain
