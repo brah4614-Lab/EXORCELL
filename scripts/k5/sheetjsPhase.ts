@@ -10,10 +10,12 @@ import { stageA } from '../../src/io/guards.ts';
 import { classifyXlsx } from '../../src/io/fileType.ts';
 import { buildZip, minimalXlsxEntries, validPackageXml } from '../../tests/io/zipBuilder.ts';
 
-const status = (key: string) => Number(readFileSync('/proc/self/status', 'utf8').match(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm'))![1]) / 1024;
+const MIB = 1024 * 1024;
+const linuxStatusMiB = (key: string) => Number(readFileSync('/proc/self/status', 'utf8').match(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm'))![1]) / 1024;
+const currentRssMiB = () => process.platform === 'linux' ? linuxStatusMiB('VmRSS') : process.memoryUsage().rss / MIB;
 const PREFLIGHT_MAX_CELLS = 100_000;
 const PREFLIGHT_MAX_DENSE_SLOTS = 1_000_000;
-const CI_PEAK_OVER_BASE_CEILING_MIB = 384;
+const CI_PEAK_OVER_BASE_CEILING_MIB = process.platform === 'linux' ? 384 : 512;
 
 if (!isMainThread) {
   const bytes = new Uint8Array(readFileSync(workerData.file));
@@ -101,15 +103,27 @@ if (!isMainThread) {
 } else if (process.argv[2] === 'run' || process.argv[2] === 'run-metadata') {
   const w = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3], metadata: process.argv[2] === 'run-metadata' } });
   await new Promise((resolve) => w.once('message', resolve));
-  const base = status('VmRSS');
+  const base = currentRssMiB();
+  let sampledPeak = base;
+  const sampler = setInterval(() => { sampledPeak = Math.max(sampledPeak, currentRssMiB()); }, 5);
   w.postMessage('go');
-  const done = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    w.once('message', resolve);
-    w.once('error', reject);
-  });
-  const peak = status('VmHWM');
+  let done: Record<string, unknown>;
+  try {
+    done = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      w.once('message', resolve);
+      w.once('error', reject);
+    });
+  } finally {
+    clearInterval(sampler);
+    sampledPeak = Math.max(sampledPeak, currentRssMiB());
+  }
+  const peak = process.platform === 'linux' ? linuxStatusMiB('VmHWM') : sampledPeak;
   const peakOverBaseMiB = Math.round(peak - base);
-  const evidence = { baseRssMiB: Math.round(base), peakRssMiB: Math.round(peak), peakOverBaseMiB, ...done, node: process.version };
+  const evidence = {
+    baseRssMiB: Math.round(base), peakRssMiB: Math.round(peak), peakOverBaseMiB,
+    measurement: process.platform === 'linux' ? 'VmHWM' : 'process.memoryUsage().rss sampled every 5 ms',
+    ...done, node: process.version, platform: process.platform,
+  };
   console.log(JSON.stringify(evidence));
   await w.terminate();
   if (peakOverBaseMiB > CI_PEAK_OVER_BASE_CEILING_MIB) {

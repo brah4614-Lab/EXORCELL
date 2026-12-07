@@ -1,6 +1,6 @@
 // K5: measure legacy XLS CFB/BIFF preflight and SheetJS parse-phase memory.
 // Generates BIFF8 workbooks at the accepted cell, dense-slot, row-metadata and BIFF-record ceilings.
-// This is reproducible Linux CI evidence, not a universal memory guarantee.
+// This is reproducible RSS evidence (VmHWM on Linux; sampled RSS elsewhere), not a universal memory guarantee.
 // Usage: node scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | run <file>
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -12,9 +12,11 @@ import { biffWorkbook, buildCfbEx } from '../../tests/io/cfbBuilder.ts';
 
 const PREFLIGHT_MAX_CELLS = BIFF_MAX_CELLS;
 const PREFLIGHT_MAX_DENSE_SLOTS = BIFF_PREFLIGHT_LIMITS.maxDenseSlots;
-const CI_PEAK_OVER_BASE_CEILING_MIB = 384;
-const status = (key: string) =>
+const CI_PEAK_OVER_BASE_CEILING_MIB = process.platform === 'linux' ? 384 : 512;
+const MIB = 1024 * 1024;
+const linuxStatusMiB = (key: string) =>
   Number(readFileSync('/proc/self/status', 'utf8').match(new RegExp('^' + key + ':\\s+(\\d+) kB', 'm'))![1]) / 1024;
+const currentRssMiB = () => process.platform === 'linux' ? linuxStatusMiB('VmRSS') : process.memoryUsage().rss / MIB;
 
 if (!isMainThread) {
   const bytes = new Uint8Array(readFileSync(workerData.file));
@@ -172,15 +174,27 @@ if (!isMainThread) {
 } else if (process.argv[2] === 'run') {
   const worker = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3] } });
   await new Promise((resolve) => worker.once('message', resolve));
-  const base = status('VmRSS');
+  const base = currentRssMiB();
+  let sampledPeak = base;
+  const sampler = setInterval(() => { sampledPeak = Math.max(sampledPeak, currentRssMiB()); }, 5);
   worker.postMessage('go');
-  const done = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    worker.once('message', resolve);
-    worker.once('error', reject);
-  });
-  const peak = status('VmHWM');
+  let done: Record<string, unknown>;
+  try {
+    done = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    });
+  } finally {
+    clearInterval(sampler);
+    sampledPeak = Math.max(sampledPeak, currentRssMiB());
+  }
+  const peak = process.platform === 'linux' ? linuxStatusMiB('VmHWM') : sampledPeak;
   const peakOverBaseMiB = Math.round(peak - base);
-  const evidence = { baseRssMiB: Math.round(base), peakRssMiB: Math.round(peak), peakOverBaseMiB, ...done, node: process.version };
+  const evidence = {
+    baseRssMiB: Math.round(base), peakRssMiB: Math.round(peak), peakOverBaseMiB,
+    measurement: process.platform === 'linux' ? 'VmHWM' : 'process.memoryUsage().rss sampled every 5 ms',
+    ...done, node: process.version, platform: process.platform,
+  };
   console.log(JSON.stringify(evidence));
   await worker.terminate();
   if (peakOverBaseMiB > CI_PEAK_OVER_BASE_CEILING_MIB) {

@@ -76,3 +76,41 @@ jobs:
             docs/benchmark-results.md
             bench/results.json
           retention-days: 30
+
+  cross-platform-smoke:
+    name: Cross-platform browser and parser smoke (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: npm ci
+        run: npm ci
+      - name: Typecheck and unit/property tests
+        run: |
+          npm run typecheck
+          npm test
+      - name: Production build
+        run: npm run build
+      - name: Measure XLSX metadata parse memory
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-metadata "${{ runner.temp }}/exorcell-cross-platform-metadata.xlsx"
+      - name: Measure XLS PtgExtraArray parse memory
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+      - name: Install browser engines
+        run: npx playwright install chromium firefox webkit
+      - name: Browser smoke tests
+        run: npm run test:e2e -- --project=chromium --project=firefox-smoke --project=webkit-smoke
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate
