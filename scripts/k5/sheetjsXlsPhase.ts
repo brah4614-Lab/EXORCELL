@@ -171,6 +171,22 @@ if (!isMainThread) {
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('PtgExtraArray XLS fixture exceeds the application file-size limit');
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, formulas: 1_024, rowsPerArray: 1, columnsPerArray: 256, arrayConstantElements: 262_144 }));
+} else if (process.argv[2] === 'gen-externsheet') {
+  // 100 EXTERNSHEET records x 1,000 XTI triples = the accepted 100,000-object aggregate ceiling.
+  // The internal SUPBOOK (one sheet) makes every triple a structurally valid internal-sheet reference.
+  const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
+  const rec = (id: number, body: number[]) => [id & 255, (id >>> 8) & 255, body.length & 255, (body.length >>> 8) & 255, ...body];
+  const xtiRecords: number[] = [];
+  const entries = Array.from({ length: 1_000 }, () => [...le16(0), ...le16(0), ...le16(0)]).flat();
+  for (let i = 0; i < 100; i++) xtiRecords.push(...rec(0x0017, [...le16(1_000), ...entries]));
+  const internalSupBook = rec(0x01ae, [...le16(1), ...le16(0x0401)]);
+  const bytes = buildCfbEx({ streams: [{
+    name: 'Workbook',
+    data: biffWorkbook(0x0600, [{ name: 'XTI' }], [...internalSupBook, ...xtiRecords]).data,
+  }] }).bytes;
+  if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error('EXTERNSHEET stress fixture exceeds the application file-size limit');
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, externSheetRecords: 100, xtiEntries: 100_000 }));
 } else if (process.argv[2] === 'gen-compobj') {
   // SheetJS looks up !CompObj and parses its length-prefixed metadata after the CFB directory.
   // Use a bounded, valid zero-header stream at the full accepted cap to measure that path end-to-end.
@@ -228,5 +244,5 @@ if (!isMainThread) {
     throw new Error('XLS preflight + SheetJS parse peak exceeded CI ceiling of ' + CI_PEAK_OVER_BASE_CEILING_MIB + ' MiB');
   }
 } else {
-  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-xfext <file> | gen-compobj <file> | run <file>');
+  throw new Error('Usage: scripts/k5/sheetjsXlsPhase.ts gen <file> | gen-dense <file> | gen-row-budget <file> | gen-record-flood <file> | gen-array-constants <file> | gen-externsheet <file> | gen-xfext <file> | gen-compobj <file> | run <file>');
 }

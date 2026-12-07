@@ -60,6 +60,8 @@ jobs:
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-record-flood.xls"
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-array-constants.xls"
+          node scripts/k5/sheetjsXlsPhase.ts gen-externsheet "$RUNNER_TEMP/exorcell-sheetjs-externsheet.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-externsheet.xls"
           node scripts/k5/sheetjsXlsPhase.ts gen-xfext "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "$RUNNER_TEMP/exorcell-sheetjs-xfext.xls"
           node scripts/k5/sheetjsXlsPhase.ts gen-compobj "$RUNNER_TEMP/exorcell-sheetjs-compobj.xls"
@@ -133,6 +135,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
           node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"
+      - name: Measure XLS EXTERNSHEET metadata memory at the 100,000-XTI ceiling
+        run: |
+          node scripts/k5/sheetjsXlsPhase.ts gen-externsheet "${{ runner.temp }}/exorcell-cross-platform-externsheet.xls"
+          node scripts/k5/sheetjsXlsPhase.ts run "${{ runner.temp }}/exorcell-cross-platform-externsheet.xls"
       - name: Measure XLS XFExt parser memory at aggregate metadata limits
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-xfext "${{ runner.temp }}/exorcell-cross-platform-xfext.xls"
