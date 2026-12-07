@@ -116,7 +116,7 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     expect(array.length - 4).toBeLessThan(8_224); // valid single BIFF8 ARRAY record
     const exp = [0x01, ...le16(0), ...le16(0)];
     const cells = Array.from({ length: 3 }, (_, row) =>
-      Array.from({ length: 256 }, (_, column) => formula(row, exp, [], column)).flat()).flat();
+      Array.from({ length: 256 }, (_, column) => formula(row, exp, [], column))).flat();
     await overLimit(xls([array, ...cells]), 'formula-characters', 4_000_000);
   }, 60_000);
 
