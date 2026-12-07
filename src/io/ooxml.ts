@@ -40,6 +40,7 @@ const MACRO_WORKBOOK_CONTENT_TYPES = [
 // such Override, so the ambiguity check must count all of them, not only the ones accepted here.
 const SHEETJS_WORKBOOK_CONTENT_TYPES = [
   ...WORKBOOK_CONTENT_TYPES,
+  ...MACRO_WORKBOOK_CONTENT_TYPES,
   'application/vnd.ms-excel.sheet.binary.macroEnabled.main',
   'application/vnd.ms-excel.addin.macroEnabled.main+xml',
 ];

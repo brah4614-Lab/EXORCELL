@@ -110,7 +110,7 @@ export function validatePackageBoundary(input: PackageBoundaryInput): void {
 
   // Macros are not part of the supported analysis model. Reject VBA projects even when a file
   // has been renamed to .xlsx or the workbook main content type is otherwise non-macro-enabled.
-  const vbaPart = [...parts].find((part) => /(^|\\/)vbaProject(?:Signature)?\\.bin$/i.test(part));
+  const vbaPart = [...parts].find((part) => /(^|\/)vbaProject(?:Signature)?\.bin$/i.test(part));
   const vbaContentType = [
     ...contentTypes.defaults.values(),
     ...contentTypes.overrides.map((override) => override.contentType),
