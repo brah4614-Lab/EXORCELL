@@ -194,7 +194,7 @@ describe('formula token volume (SheetJS stringifies a shared formula for every d
     expect(await run(xls(ordinary))).toEqual({ err: null, calls: 1 }); // ordinary portion alone is below 8 MB.
   }, 60_000);
   it('accepts many short shared-formula dependents', async () => {
-    const master = [0x24, ...le16(0), ...le16(1), 0x03];
+    const master = [0x24, ...le16(0), ...le16(1), 0x24, ...le16(0), ...le16(2), 0x03];
     expect(await run(xls([...ptgExp(0, 0), ...shrfmla(master), ...many(20_000, (i) => ptgExp(1 + (i % 60000), Math.floor(i / 60000)))]))).toEqual({ err: null, calls: 1 });
     expect(BIFF_PREFLIGHT_LIMITS.maxFormulaBytes).toBe(8_000_000);
   });
