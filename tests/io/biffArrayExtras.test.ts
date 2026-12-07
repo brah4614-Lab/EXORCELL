@@ -100,24 +100,23 @@ describe('BIFF8 formula extra data is bounded before SheetJS', () => {
     await overLimit(xls(records), 'formula-characters', 4_000_000);
   }, 60_000);
 
-  it('charges PtgExp cells against an ARRAY master that SheetJS parsed earlier', async () => {
-    // The ARRAY record is deliberately before its cells. SheetJS stringifies the array formula
-    // for each following PtgExp cell, and re-stringifies the top-left cell through addcell().
-    const count = 28;
-    const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
-    const token: number[] = [];
-    const extra: number[] = [];
-    for (let i = 0; i < count; i++) {
-      token.push(...ptgArray);
-      extra.push(...arrayExtra(1, 1, value));
-      if (i + 1 < count) token.push(0x08); // PtgConcat
-    }
-    const array = arrayFormulaRecord(0, 2, 0, 255, token, extra);
-    expect(array.length - 4).toBeLessThan(8_224); // valid single BIFF8 ARRAY record
-    const exp = [0x01, ...le16(0), ...le16(0)];
-    const cells = Array.from({ length: 3 }, (_, row) =>
-      Array.from({ length: 256 }, (_, column) => formula(row, exp, [], column))).flat();
-    await overLimit(xls([array, ...cells]), 'formula-characters', 4_000_000);
+  it('bounds aggregate array-formula text before SheetJS for valid FORMULA → ARRAY record order', async () => {
+    const arrays = Array.from({ length: 520 }, (_, row) => {
+      const exp = [0x01, ...le16(row), ...le16(0)];
+      const cell = formula(row, exp, [], 0);
+      const tokens: number[] = [];
+      const extras: number[] = [];
+      const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
+      for (let i = 0; i < 30; i++) {
+        tokens.push(...ptgArray);
+        extras.push(...arrayExtra(1, 1, value));
+        if (i < 29) tokens.push(0x08); // PtgConcat
+      }
+      const array = arrayFormulaRecord(row, row, 0, 0, tokens, extras);
+      expect(array.length - 4).toBeLessThanOrEqual(8_224); // each ARRAY record stays within BIFF8's record limit
+      return [cell, array];
+    }).flat();
+    await overLimit(xls(arrays), 'formula-characters', 4_000_000);
   }, 60_000);
 
   it('preflights classed PtgRef output at the formula-character ceiling', async () => {

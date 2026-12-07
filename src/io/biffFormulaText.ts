@@ -465,12 +465,7 @@ export class BiffFormulaText {
     this.formulaExtras(p, rgce, 'FORMULA');
     // FormulaValue with fExprO 0xFFFF and type 0: a string result, stringified at its STRING record.
     if (u16(p, 12) === 0xffff && byte(p, 6) === 0) { this.lastFormula = { r, c, rgce }; return; }
-    let stringified = true;
-    if (rgce.exp !== null) {
-      const [er, ec] = rgce.exp;
-      const arrayFormula = this.arrays.some((a) => er >= a.r1 && er <= a.r2 && ec >= a.c1 && ec <= a.c2);
-      if (!this.shared.has(key(er, ec)) && !arrayFormula) stringified = false; // only .F is set when there is no shared/array master
-    }
+    const stringified = rgce.exp === null || this.shared.has(key(rgce.exp[0], rgce.exp[1])); // PtgExp only stringifies shared formulas; array masters are stringified by their ARRAY record.
     if (stringified) { this.stringify(rgce); this.addcell(r, c); }
     this.lastFormula = { r, c, rgce };
   }
