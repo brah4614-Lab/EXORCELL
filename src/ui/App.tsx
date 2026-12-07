@@ -222,7 +222,7 @@ export function App({ client }: { client: WorkerClient }) {
       ) : null}
 
       {!result ? (
-        <DropZone disabled={!ready} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} onFile={(file) => void runFile(file)} />
+        <DropZone disabled={!ready || progress !== null} onReplica={(w) => void run({ kind: 'replica', which: w }, w)} onFile={(file) => void runFile(file)} />
       ) : (
         <main className="workspace">
           <div className="sheet-tabs" role="tablist" aria-label="Sheets">
