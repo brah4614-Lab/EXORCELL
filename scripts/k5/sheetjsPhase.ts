@@ -9,6 +9,7 @@ import * as XLSX from 'xlsx';
 import { stageA } from '../../src/io/guards.ts';
 import { classifyXlsx } from '../../src/io/fileType.ts';
 import { buildZip, minimalXlsxEntries, validPackageXml } from '../../tests/io/zipBuilder.ts';
+import { XLSX_PREFLIGHT_LIMITS } from '../../src/io/limits.ts';
 
 const MIB = 1024 * 1024;
 const linuxStatusMiB = (key: string) => Number(readFileSync('/proc/self/status', 'utf8').match(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm'))![1]) / 1024;
@@ -41,6 +42,13 @@ if (!isMainThread) {
     const book = wb as unknown as { Workbook?: { Names?: unknown[] } };
     const definedNames = book.Workbook?.Names?.length ?? 0;
     let parsedPeople: number | undefined;
+    let externalLinkXmlBytes: number | undefined;
+    if (workerData.externalLink) {
+      const linkPart = 'xl/externalLinks/externalLink1.xml';
+      if (!a.packageScan.scanned.has(linkPart)) throw new Error('Stage A did not XML-scan the content-type-selected external-link part');
+      if (a.actualTotalBytes < XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) throw new Error('External-link stress fixture is below the configured per-part XML byte ceiling');
+      externalLinkXmlBytes = XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes;
+    }
     if (workerData.people) {
       const preflightPeople = a.packageScan.peopleRecords.get('xl/persons/person.xml') ?? 0;
       if (preflightPeople !== 10_000) throw new Error(`Stage A counted ${preflightPeople} person records, expected 10,000`);
@@ -56,7 +64,7 @@ if (!isMainThread) {
       if (firstCellValue !== expectedLastSharedString) throw new Error('SheetJS did not resolve the final shared-string entry');
       if (definedNames !== 25_000) throw new Error(`SheetJS parsed ${definedNames} defined names, expected 25,000`);
     }
-    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue, parsedPeople });
+    parentPort!.postMessage({ kind: 'done', expandedBytes: a.actualTotalBytes, preflightCells, denseSlots, rows, definedNames, firstCellValue, parsedPeople, externalLinkXmlBytes });
   });
 } else if (process.argv[2] === 'gen') {
   // 60 rows × 1,666 ordinary cells + one XFD cell per row = 99,? elements,
@@ -112,6 +120,25 @@ if (!isMainThread) {
   const bytes = buildZip(entries);
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, sharedStrings: sharedStringCount, styles: styleCount, definedNames: definedNameCount }));
+} else if (process.argv[2] === 'gen-external-link') {
+  // The pinned SheetJS 0.20.3 XML external-link handler is a no-op; its package-part lookup
+  // still inflates and passes the content-type-selected XML bytes to that handler. Exercise the
+  // full 8 MiB per-part ceiling with one well-formed extension payload.
+  const prefix = `<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><extLst><ext uri="{00000000-0000-0000-0000-000000000000}"><vendor:payload xmlns:vendor="urn:exorcell:stress">`;
+  const suffix = '</vendor:payload></ext></extLst></externalLink>';
+  const paddingBytes = XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes - prefix.length - suffix.length;
+  if (paddingBytes < 0) throw new Error('External-link stress XML framing exceeds the part budget');
+  const externalLinkXml = prefix + 'x'.repeat(paddingBytes) + suffix;
+  if (new TextEncoder().encode(externalLinkXml).length !== XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes) throw new Error('External-link stress fixture does not meet its exact byte budget');
+  const base = validPackageXml();
+  const xml = {
+    ...base,
+    contentTypes: base.contentTypes.replace('</Types>', '<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>'),
+    workbookRels: base.workbookRels.replace('</Relationships>', '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>'),
+  };
+  const bytes = buildZip(minimalXlsxEntries([{ name: 'xl/externalLinks/externalLink1.xml', data: externalLinkXml }], xml));
+  writeFileSync(process.argv[3], bytes);
+  console.log(JSON.stringify({ file: process.argv[3], zipBytes: bytes.length, externalLinkXmlBytes: externalLinkXml.length }));
 } else if (process.argv[2] === 'gen-people') {
   // People metadata is a parser-owned array: exercise the explicit preflight object-count ceiling.
   const count = 10_000;
@@ -122,8 +149,8 @@ if (!isMainThread) {
   const bytes = buildZip(minimalXlsxEntries([{ name: 'xl/persons/person.xml', data: peopleXml }], xml));
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({ file: process.argv[3], bytes: statSync(process.argv[3]).size, people: count }));
-} else if (process.argv[2] === 'run' || process.argv[2] === 'run-metadata' || process.argv[2] === 'run-people') {
-  const w = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3], metadata: process.argv[2] === 'run-metadata', people: process.argv[2] === 'run-people' } });
+} else if (process.argv[2] === 'run' || process.argv[2] === 'run-metadata' || process.argv[2] === 'run-people' || process.argv[2] === 'run-external-link') {
+  const w = new Worker(new URL(import.meta.url), { workerData: { file: process.argv[3], metadata: process.argv[2] === 'run-metadata', people: process.argv[2] === 'run-people', externalLink: process.argv[2] === 'run-external-link' } });
   await new Promise((resolve) => w.once('message', resolve));
   const base = currentRssMiB();
   let sampledPeak = base;

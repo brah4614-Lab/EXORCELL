@@ -44,6 +44,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
           node scripts/k5/sheetjsPhase.ts run-people "$RUNNER_TEMP/exorcell-sheetjs-people.xlsx"
+      - name: Stress external-link XML at the 8 MiB per-part ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-external-link "$RUNNER_TEMP/exorcell-sheetjs-external-link.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-external-link "$RUNNER_TEMP/exorcell-sheetjs-external-link.xlsx"
       - name: Measure XLS CFB/BIFF preflight and SheetJS parse-phase memory
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen "$RUNNER_TEMP/exorcell-sheetjs-bound.xls"
@@ -121,6 +125,10 @@ jobs:
         run: |
           node scripts/k5/sheetjsPhase.ts gen-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
           node scripts/k5/sheetjsPhase.ts run-people "${{ runner.temp }}/exorcell-cross-platform-people.xlsx"
+      - name: Measure external-link XML parse memory at the 8 MiB part ceiling
+        run: |
+          node scripts/k5/sheetjsPhase.ts gen-external-link "${{ runner.temp }}/exorcell-cross-platform-external-link.xlsx"
+          node scripts/k5/sheetjsPhase.ts run-external-link "${{ runner.temp }}/exorcell-cross-platform-external-link.xlsx"
       - name: Measure XLS PtgExtraArray parse memory
         run: |
           node scripts/k5/sheetjsXlsPhase.ts gen-array-constants "${{ runner.temp }}/exorcell-cross-platform-arrays.xls"

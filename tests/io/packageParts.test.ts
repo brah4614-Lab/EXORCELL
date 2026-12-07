@@ -3,7 +3,7 @@
 // SheetJS runs, and every rejection must happen with zero SheetJS invocations.
 import { describe, it, expect } from 'vitest';
 import { importWorkbook, type SheetJsLike, type SheetJsWorkbook } from '../../src/io/importWorkbook.ts';
-import { InvalidArchive, LimitExceeded } from '../../src/io/limits.ts';
+import { InvalidArchive, LimitExceeded, XLSX_PREFLIGHT_LIMITS } from '../../src/io/limits.ts';
 import { sheetJsResolvePath, sourceOfRelationshipsPart } from '../../src/io/packageParts.ts';
 import { buildZip, minimalXlsxEntries, validPackageXml, type EntrySpec } from './zipBuilder.ts';
 
@@ -23,6 +23,12 @@ const CT = {
   png: 'image/png',
   bin: 'application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings',
 };
+
+function externalLinkXml(bytes: number): string {
+  const prefix = `${XML}<externalLink xmlns="${MAIN}"><extLst><ext uri="{00000000-0000-0000-0000-000000000000}"><vendor:payload xmlns:vendor="urn:exorcell:test">`;
+  const suffix = '</vendor:payload></ext></extLst></externalLink>';
+  return prefix + 'x'.repeat(bytes - prefix.length - suffix.length) + suffix;
+}
 
 function peopleXml(n: number): string {
   const records = Array.from({ length: n }, (_, i) => `<person displayName="Person ${i}" id="{${i}}" userId="user-${i}" providerId="Office"/>`).join('');
@@ -140,6 +146,21 @@ describe('N1: content-type-selected parts are XML-preflighted regardless of exte
   it('rejects external-link Overrides that are not .xml parts', async () => {
     await expectRejected(pkg({ ct: override('/xl/externalLinks/externalLink1.dat', CT.link), parts: [{ name: 'xl/externalLinks/externalLink1.dat', data: `${XML}<externalLink xmlns="${MAIN}"/>` }] }),
       InvalidArchive, /must be a \.xml part/);
+  });
+
+  it('accepts an 8 MiB content-type-selected external-link XML part and rejects one byte over before SheetJS', async () => {
+    const atLimit = externalLinkXml(XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes);
+    expect(new TextEncoder().encode(atLimit).length).toBe(XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes);
+    const accepted = await run(pkg({
+      ct: override('/xl/externalLinks/externalLink1.xml', CT.link),
+      parts: [{ name: 'xl/externalLinks/externalLink1.xml', data: atLimit }],
+    }));
+    expect(accepted).toEqual({ err: null, calls: 1 });
+    const overLimit = externalLinkXml(XLSX_PREFLIGHT_LIMITS.maxXmlPartBytes + 1);
+    await expectRejected(pkg({
+      ct: override('/xl/externalLinks/externalLink1.xml', CT.link),
+      parts: [{ name: 'xl/externalLinks/externalLink1.xml', data: overLimit }],
+    }), LimitExceeded, /one OOXML part size/);
   });
 
   it('accepts exactly 10,000 content-type-selected people records', async () => {
