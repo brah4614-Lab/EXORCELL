@@ -10,7 +10,7 @@
 // claim that a successful CI sample establishes a universal resource ceiling.
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
@@ -24,16 +24,23 @@ function rendererPids(browserName: string): Set<number> {
     if (!/^\d+$/.test(d)) continue;
     try {
       const cmd = readFileSync(`/proc/${d}/cmdline`, 'utf8');
-      const comm = readFileSync(`/proc/${d}/comm`, 'utf8').trim();
-      const command = `${cmd} ${comm}`.toLowerCase();
-      // Playwright's Linux WebKit bundle may host the page in MiniBrowser or a separately
-      // named WebKit process; include both so WPE/GTK packaging differences do not hide it.
-      const matches = browserName === 'chromium'
-        ? cmd.includes('--type=renderer')
-        : browserName === 'firefox'
-          ? cmd.includes('-contentproc')
-          : command.includes('webkit') || command.includes('minibrowser');
-      if (matches) pids.add(Number(d));
+      if (browserName === 'chromium' && cmd.includes('--type=renderer')) {
+        pids.add(Number(d));
+        continue;
+      }
+      if (browserName === 'firefox' && cmd.includes('-contentproc')) {
+        pids.add(Number(d));
+        continue;
+      }
+      if (browserName === 'webkit') {
+        // Match executable/comm only; scanning the full cmdline would also match the Playwright
+        // test runner because its arguments contain the project name "webkit-smoke".
+        const exe = readlinkSync(`/proc/${d}/exe`).toLowerCase();
+        const comm = readFileSync(`/proc/${d}/comm`, 'utf8').trim().toLowerCase();
+        if (exe.includes('webkit') || exe.endsWith('/minibrowser') || comm.includes('webkit') || comm === 'minibrowser') {
+          pids.add(Number(d));
+        }
+      }
     } catch { /* process exited */ }
   }
   return pids;
