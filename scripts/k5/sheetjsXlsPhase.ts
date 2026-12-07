@@ -291,8 +291,9 @@ if (!isMainThread) {
     { name: 'CompObj', data: compObj },
   ] }).bytes;
   if (bytes.length > FILE_LIMITS.maxFileBytes) throw new Error(`Combined XLS fixture is ${bytes.length} bytes, above the application file-size limit`);
-  const totalRecords = 1 + 1 + globalRecords.filter((_, i) => false).length; // Detailed framing is recorded below.
-  const biffRecords = 1 + 1 + 1 + 100 + 1 + 1 + 1 + 50_000 + 1_024 + numericCells;
+  // Seven workbook/sheet framing + DIMENSIONS records, one SUPBOOK, 100 EXTERNSHEET,
+  // 50,000 XFExt, 1,024 FORMULA and 261,120 NUMBER records.
+  const biffRecords = 7 + 1 + 100 + BIFF_PREFLIGHT_LIMITS.maxXfExtRecords + 1_024 + numericCells;
   if (biffRecords > BIFF_MAX_RECORDS) throw new Error(`Combined XLS fixture has ${biffRecords} BIFF records, above ${BIFF_MAX_RECORDS}`);
   writeFileSync(process.argv[3], bytes);
   console.log(JSON.stringify({
