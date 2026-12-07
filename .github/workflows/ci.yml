@@ -104,8 +104,11 @@ jobs:
     needs: verify
     strategy:
       fail-fast: false
+      # Use a fixed Intel macOS runner for OS-level smoke. macos-latest currently maps
+      # to an M1 ARM64 standard runner; repeated runs stayed unassigned before any step.
+      # This provides macOS OS coverage, but does not claim Apple Silicon coverage.
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
