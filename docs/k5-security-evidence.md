@@ -589,7 +589,7 @@ The cost is linear, reaching minutes near row 4,294,967,294. This is the same cl
 
 **Scope.** This pass started from `137a98b9e898464b44266e04dea3c8bcba7968dd`, with `main` at `c883fcb`, PR #22 an open Draft, and both CI runs on `137a98b` green. It covers the `PtgName` gap reported in §14.3 and a source-level check of `PtgNameX`. The XLSX code from §14 is unchanged. All results come from the real `importWorkbook()` gate and the pinned SheetJS 0.20.3 on Node v22.23.5, run in separate processes. The implementing agent did the work and reviewed it alone; it is **not** independently verified.
 
-### 21.1 Source trace (SheetJS 0.20.3)
+### 15.1 Source trace (SheetJS 0.20.3)
 
 **Defined names (`NAME`, records 0x0018 / 0x0218)**
 - `parse_Lbl` reads `cch`, then the name as 1-byte or UTF-16 characters (BIFF8) or a code-page string (BIFF5).
@@ -627,7 +627,7 @@ The cost is linear, reaching minutes near row 4,294,967,294. This is the same cl
 
 **Unreferenced stream regions.** SheetJS reads the whole Workbook stream front to back, so it also parses records in gaps between substreams and after the last one. Stage A never examined those bytes. Reproduced: a 20-level chain hidden in a gap took 1.0 s, and in the tail 0.9 s.
 
-### 21.2 `PtgNameX` conclusion — **expansion confirmed; guarded**
+### 15.2 `PtgNameX` conclusion — **expansion confirmed; guarded**
 - **BIFF8 stringification.** `PtgNameX` emits a prefix (`<sheet>!`) plus `supbooks[ixti][idx].Name` or `supbooks[0][idx].Name`. When neither exists, it emits a piece of `get_ixti_raw(supbooks, ixti)`. For an **external SupBook**, that piece is `rgst[XTI[1]]` (optionally joined with `:` and a second name), an `XLUnicodeString` of up to 65,535 characters. `ExternName` has a `Name` only for add-in SupBooks (`parse_AddinUdf`, at most 255 characters).
 - **BIFF5** emits `externbook.Name`, or `SH33TJSERRY`, or `undefined`: never more than 255 characters.
 - **Reproduction** (a valid fixture: an external SupBook whose single sheet name is 65,535 characters, CONTINUE records with the option byte, and one ExternSheet XTI):
@@ -637,7 +637,7 @@ The cost is linear, reaching minutes near row 4,294,967,294. This is the same cl
   | One 7-byte token | 68 KB | 65,535 | accepted |
   | 2 formulas × 1,025 tokens | 84 KB | **134,348,798** | Stage A accepted; Stage B rejected only after the parse (+67 MiB) |
 
-### 21.3 Implementation (`src/io/biffFormulaText.ts`, hooks in `src/io/biff.ts`)
+### 15.3 Implementation (`src/io/biffFormulaText.ts`, hooks in `src/io/biff.ts`)
 - **Token walk.** `walkRgce` reproduces `parse_Rgce` for BIFF8 and BIFF5: the `PtgTypes`, `PtgDupes`, `Ptg18` and `Ptg19` sizes, the variable sizes of `PtgStr` and `PtgAttrChoose`, `parsenoop` on unknown tokens, and the tokens SheetJS keeps reading past `cce`.
 - **Charging `PtgName`.** At every point SheetJS stringifies a formula (§15.1), each `PtgName` is charged the exact length SheetJS emits, given the current name table: built-in names, `_xlfn.`, unresolved indexes (`SH33TJSNAME`), missing names (`undefined`) and duplicates.
 - **Charging `PtgNameX`.** Each `PtgNameX` is charged from a model of the SupBook, ExternName and XTI state. The `get_ixti_raw` path is bounded by twice the SupBook's run bytes plus one; each sheet name has no more characters than the SupBook has bytes.
@@ -649,7 +649,7 @@ The cost is linear, reaching minutes near row 4,294,967,294. This is the same cl
 - **CONTINUE.** A CONTINUE after NAME, EXTERNNAME or EXTERNSHEET is rejected, because SheetJS would merge it into fields the model reads.
 - **Stream tiling.** Substreams are walked in stream order and must tile the stream: no gap after the globals or between substreams. Only zero padding may follow the last substream; SheetJS reads it as empty 0x0000 records.
 
-### 21.4 Results (Stage A estimate vs SheetJS)
+### 15.4 Results (Stage A estimate vs SheetJS)
 | Fixture | Stage A | SheetJS calls | SheetJS characters | Stage B | Time / memory |
 |---|---|---|---|---|---|
 | 500 × 1,300 `PtgName` (3.9 MB) — reproduction | **rejected at 4,309,500** (13 × 331,500) | **0** | (166,399,500 before the fix) | — | 16 ms total |
@@ -674,7 +674,7 @@ The +23 MiB / 0.42 s figure in §14.3 described that one fixture only; no genera
 - The full corpus changes in exactly **2 files, both fuzz artefacts**: `poi-fuzz.xls` (one stray byte) and the SHA-1-named `cf9f845e….xls` (scattered garbage). Both are now rejected for non-zero data after the last substream.
 - Result: **324/418 XLS and 297/353 XLSX accepted.**
 
-### 21.5 Remaining risks
+### 15.5 Remaining risks
 - **3-D references.** `PtgRef3d` and `PtgArea3d` also print `get_ixti_raw()` sheet names, which can be up to 65,535 characters for an external SupBook. Investigated and addressed in §16.
 - **Name text is a lower bound.** Stage A counts name text, not all formula text, so other token text remains bounded only by Stage B.
 - **Independent review.** §12–§15 have not been independently reviewed.
