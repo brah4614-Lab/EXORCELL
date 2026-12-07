@@ -854,3 +854,55 @@ These are **separate** tests. The suite does not yet measure every maximum-sized
 - No independent third-party penetration test or formal independent security sign-off has been completed. The review in this PR remains implementation evidence, not approval.
 - `USER_FILE_IMPORT_ENABLED=false` remains mandatory. The PR remains Draft and unmerged; do not merge, deploy, or enable untrusted XLS/XLSX imports until an independent security reviewer has reviewed the final diff and the F-04/runtime memory risks have been addressed or explicitly accepted by the owner.
 
+
+
+## 20. Latest release-candidate verification — 2026-12-07
+
+This addendum supersedes earlier CI identifiers and RSS values in §§18–19 when describing the latest tested code. The tested implementation head is `95b117816b56049d758283c2d4d417ad61e86809` (PR #22, branch `fix/security-ooxml-parser-parity-20261205`). Documentation changes following this run do not change the tested application code.
+
+### 20.1 Exact-head CI
+
+Both CI workflows completed successfully on that exact implementation head:
+
+- Pull-request validation: [run 47740920464](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47740920464) — Linux `verify`, Windows cross-platform smoke, and macOS cross-platform smoke all succeeded.
+- Push validation: [run 47740913985](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47740913985) — all three jobs succeeded again.
+
+| Runner | Unit/property tests | Browser tests | Dependency audit |
+|---|---:|---:|---|
+| Linux | 709 passed / 709 | 17 passed | 0 vulnerabilities |
+| Windows | 708 passed / 1 skipped | 16 passed | 0 vulnerabilities |
+| macOS | 709 passed / 709 | 16 passed | 0 vulnerabilities |
+
+The single Windows unit-test skip is the POSIX `chmod(000)` unreadable-directory case, which does not model Windows ACLs; it runs on Linux and macOS. Chromium end-to-end tests ran on Linux. Windows and macOS ran the configured Chromium, Firefox and WebKit browser-smoke projects. These browser tests do not measure workbook-parser memory inside Firefox or WebKit.
+
+The exact-head Linux job also passed typecheck, production build, synthetic detector benchmark, illustrative replica generation/validation, network/CSP guard, parser stress fixtures, and npm audit. The browser reports were uploaded as CI artifacts.
+
+### 20.2 Latest parser RSS measurements
+
+Node **v24.22.3**. Values are peak RSS above the worker baseline. Linux uses process `VmHWM`; Windows/macOS use `process.memoryUsage().rss` sampled every 5 ms. Each fixture was measured separately.
+
+| Parser path at configured limit | Linux | Windows | macOS |
+|---|---:|---:|---:|
+| XLSX shared strings/styles/defined names metadata | **277 MiB** | **279 MiB** | **288 MiB** |
+| XLSX threaded-comment people: 10,000 actual parsed objects | **15 MiB** | **18 MiB** | **15 MiB** |
+| XLSX external-link XML: 8 MiB selected part | **27 MiB** | **35 MiB** | **32 MiB** |
+| XLSX worksheet: 99,960 cells / 983,100 dense slots | **84 MiB** | — | — |
+| XLS: 262,144 cells | **349 MiB** | — | — |
+| XLS: 99,841 cells / 335,360 dense slots | **204 MiB** | — | — |
+| XLS row-record metadata budget fixture: 335,536 row records | **294 MiB** | — | — |
+| XLS unknown-record flood: 349,994 unknown records | **137 MiB** | — | — |
+| XLS PtgExtraArray: 262,144 array elements / 1,024 formulas | **114 MiB** | **114 MiB** | **119 MiB** |
+| XLS EXTERNSHEET: 100,000 XTI entries | **69 MiB** | **74 MiB** | **77 MiB** |
+| XLS XFExt: 50,000 FRT records / 100,000 extension properties | **130 MiB** | **130 MiB** | **139 MiB** |
+| XLS CompObj: 1 MiB stream | **33 MiB** | **37 MiB** | **37 MiB** |
+
+These are separate measurements, not a combined worst-case workbook test. They must not be summed or interpreted as an upper bound for simultaneous adversarial inputs. Several individual XLS/XLSX cases still consume substantial process memory, especially the XLS cell-ceiling fixture and the XLSX metadata fixture. The target deployment's memory budget remains a release consideration. Windows/macOS 5 ms sampling can miss shorter transient peaks.
+
+### 20.3 Status after exact-head verification
+
+- F-01 and F-02 remain closed at implementation and automated-test level, not at independent acceptance level.
+- The named F-03 cases now have explicit pre-parser bounds, regression tests and actual pinned-parser stress measurements: OOXML people, external-link XML, BIFF EXTERNSHEET, BIFF XFExt and OLE CompObj. The aggregate workbook worst-case and exhaustive handler fuzzing are not claimed.
+- F-04 remains partial: there is no parser-memory measurement inside Firefox or WebKit, on mobile devices, or across the full supported browser/OS matrix.
+- The repository has no recorded independent third-party penetration-test report or formal security sign-off. The PR has no independent review submission recorded at this checkpoint.
+- `USER_FILE_IMPORT_ENABLED=false` remains in force. Built-in illustrative replicas remain on their separate trusted in-app path. The application/repository build and the tested in-app flows are CI-green, but **untrusted user XLS/XLSX import is not accepted for production**.
+- PR #22 remains Draft and unmerged. Do not merge, deploy a public import-enabled release, or enable direct user workbook import until an independent security review and runtime-memory assessment have been completed or explicitly accepted by the owner with documented risk acceptance.
