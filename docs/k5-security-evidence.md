@@ -908,14 +908,50 @@ These are separate measurements, not a combined worst-case workbook test. They m
 - PR #22 remains Draft and unmerged. Do not merge, deploy a public import-enabled release, or enable direct user workbook import until an independent security review and runtime-memory assessment have been completed or explicitly accepted by the owner with documented risk acceptance.
 
 
-### 20.4 Linux Chromium renderer-process memory — PR CI run `47742346227`
+### 20.4 Linux Chromium, Firefox and WebKit process-memory measurements — PR CI run `47750632698`
 
-The exact current PR-head workflow also ran `tests/e2e/browser-memory.spec.ts` in Chromium **159.0.8154.6** on **Linux x64**. The probe measures the renderer process hosting the page and its dedicated worker, using Linux `VmHWM` after resetting the high-water mark before import. Each workload was repeated three times; this is process RSS, not JavaScript heap, total browser memory, or a cross-platform guarantee.
+The exact-head Linux PR job ran the production import-gate/SheetJS memory probe in all three Playwright browser engines on Linux x64. The tested versions were Chromium **159.0.8154.6**, Firefox **159.0**, and WebKit **27.2**. Each workload ran three times. The probe records Linux `VmHWM` for matched renderer/content/browser processes, resetting each sampled process high-water mark before import. For Firefox and WebKit, per-process high-water deltas are summed across the detected process group; the number is not total browser/system memory and does not include unrelated browser/GPU/network processes unless they match the process selector.
 
-| Workload | Import time (three runs) | Peak above renderer baseline | Baseline → peak RSS |
-|---|---:|---:|---:|
-| XLSX: 99,960 cells / 983,100 dense slots | 564–574 ms | **82–84 MiB** | 174 MiB → 256–258 MiB |
-| XLS: 262,144 cells | 519–533 ms | **194 MiB** | 186 MiB → 380 MiB |
-| XLS: 99,841 cells / 335,360 dense slots | 207–220 ms | **105 MiB** | 177 MiB → 283 MiB |
+| Browser | Workload | Import time (three runs) | Peak over matched-process baseline | Baseline → summed peak HWM |
+|---|---|---:|---:|---:|
+| Chromium | XLSX: 99,960 cells / 983,100 dense slots | 584–628 ms | **84 MiB** | 172–173 → 256–257 MiB |
+| Chromium | XLS: 262,144 cells | 531–542 ms | **194 MiB** | 184–185 → 378 MiB |
+| Chromium | XLS: 99,841 cells / 335,360 dense slots | 211–221 ms | **105 MiB** | 176 → 281 MiB |
+| Firefox | XLSX: 99,960 cells / 983,100 dense slots | 505–511 ms | **109–110 MiB** | 504–507 → 615–617 MiB |
+| Firefox | XLS: 262,144 cells | 699–701 ms | **199–200 MiB** | 520–522 → 719–721 MiB |
+| Firefox | XLS: 99,841 cells / 335,360 dense slots | 270–285 ms | **105–106 MiB** | 505 → 610–611 MiB |
+| WebKit | XLSX: 99,960 cells / 983,100 dense slots | 641–656 ms | **169–176 MiB** | 554–566 → 730–735 MiB |
+| WebKit | XLS: 262,144 cells | 475–485 ms | **263–271 MiB** | 592–594 → 856–865 MiB |
+| WebKit | XLS: 99,841 cells / 335,360 dense slots | 209–222 ms | **117–124 MiB** | 573–574 → 690–698 MiB |
 
-All nine samples reset the renderer high-water mark successfully. Windows and macOS skipped this Linux `/proc`-based browser-memory probe; their CI jobs still ran the configured browser compatibility smoke tests and Node parser-RSS fixtures. Firefox and WebKit parser-memory, Windows/macOS browser-process memory, mobile devices, combined all-maxima workbooks, and target-device memory budgets remain unmeasured. In particular, the **194 MiB** XLS renderer increase and **380 MiB** observed renderer peak are material and must not be treated as safe for low-memory/mobile devices.
+All 27 browser/workload samples reset the measured high-water marks and returned a successful parsed model. Firefox sampled six matching content processes; WebKit sampled three matched browser/content processes; Chromium sampled one renderer. These figures are process-group evidence for the tested Linux/CI image only. They do **not** establish memory safety on Windows/macOS browser processes, mobile devices, other browser versions, or low-memory user hardware. The WebKit maximum-XLS case is especially material: its matched-process peak HWM sum reached **865 MiB**.
+
+### 20.5 Combined single-workbook resource-envelope probes — PR CI run `47750632698`
+
+The same Linux job ran two separate combined-workbook fixtures through the pre-SheetJS guards and the pinned SheetJS **0.20.3** parser. These are deliberately high-load evidence fixtures, not examples of supported arbitrary user workbooks and not a universal upper bound.
+
+**Combined XLSX/OOXML fixture**
+
+- One XLSX package contained **99,960 worksheet cells / 983,100 dense slots**, **200,000 shared strings**, **250,000 cellXfs**, **25,000 defined names**, **10,000 threaded-comment people records**, and an **8 MiB** external-link XML part.
+- ZIP file size: **1,174,165 bytes**. Sum of the generated XML parts: **19,127,125 bytes**; Stage A plus parser reported **19,127,197 expanded bytes**.
+- SheetJS parsed the worksheet, resolved the last shared-string value, observed 25,000 defined names, and materialized 10,000 people entries. The preflight counts were exactly 99,960 cells and 983,100 dense slots.
+- Node v24.22.3 Linux `VmHWM`: baseline **145 MiB**, peak **408 MiB**, increase **262 MiB**.
+
+**Combined XLS/BIFF + CFB fixture**
+
+- One BIFF8 workbook contained **262,144 worksheet cells**, including 1,024 FORMULA records with **262,144 PtgExtraArray scalar elements**, **100,000 EXTERNSHEET XTI entries**, **50,000 XFExt records / 100,000 extension properties**, and a direct-root **1 MiB CompObj** stream.
+- CFB file size: **10,631,680 bytes**; Workbook stream: **9,498,044 bytes**; estimated BIFF record count: **312,252**, below the configured 350,000 record limit.
+- SheetJS parsed 262,144 cells over 65,536 rows and a 262,144-slot dense footprint; preflight passed the configured BIFF cell/dense limits.
+- Node v24.22.3 Linux `VmHWM`: baseline **152 MiB**, peak **649 MiB**, increase **497 MiB**.
+
+These probes combine selected high-cost paths that were previously measured only in separate fixtures. They still do **not** combine every possible maximum-sized path or every BIFF/CFB/OOXML parser handler in one workbook; they do not prove an exhaustive adversarial worst-case memory ceiling. Notably, the browser-process measurements are separate from these Node combined-workbook probes.
+
+### 20.6 Current verification and acceptance boundary
+
+- Exact PR head tested: `e9e223acdc61fdc2a588adad7484b15e9711830a`. The PR Linux job [47750632698](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47750632698) passed typecheck, **709/709** unit/property tests, benchmark, replica generation, production build, network/CSP guard, all individual parser stress fixtures, both combined-workbook probes, **19/19** Playwright tests including memory runs in Chromium/Firefox/WebKit, and `npm audit` with **0 vulnerabilities**.
+- Cross-platform Windows/macOS jobs in the same PR workflow were still running when this addendum was prepared; Node parser RSS and browser compatibility smoke are configured there, but browser-process memory remains Linux-only.
+- The combined XLSX fixture's measured **+262 MiB** and combined XLS fixture's **+497 MiB** demonstrate non-trivial additional memory when selected paths coexist. Browser process groups also vary materially by engine, with WebKit's maximum-XLS sample reaching a summed peak HWM of **865 MiB**.
+- F-04 therefore remains **partial**: Windows/macOS browser-process memory, Firefox/WebKit on other OSes, mobile devices, target-device low-memory behavior and broader supported browser/OS versions have not been measured.
+- The two combined fixtures improve evidence but are not a comprehensive all-limits workbook proof or formal resource budget.
+- No third-party penetration-test report or formal independent security sign-off is recorded. Automated implementation tests are not independent security approval.
+- `USER_FILE_IMPORT_ENABLED=false` remains mandatory. Built-in illustrative replicas continue on their separate trusted in-app path. User-supplied XLS/XLSX import remains **NOT ACCEPTED for production**. PR #22 remains Draft and unmerged. Do not deploy an import-enabled release or enable untrusted imports until an independent security review and documented deployment-memory risk assessment have been completed or explicitly accepted by the owner.
