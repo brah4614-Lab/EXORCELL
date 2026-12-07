@@ -176,6 +176,26 @@ let XLSX: SheetJsLike | null = null;
 try { XLSX = (await import('xlsx')) as never; } catch { XLSX = null; }
 
 describe.skipIf(XLSX === null)('PtgExtraArray with the real SheetJS 0.20.3', () => {
+  it('matches SheetJS array-formula text for the valid FORMULA → ARRAY sequence', async () => {
+    const token: number[] = [];
+    const extra: number[] = [];
+    const value = [0x02, 255, 0, 0, ...new Array(255).fill(0x78)];
+    for (let i = 0; i < 30; i++) {
+      token.push(...ptgArray);
+      extra.push(...arrayExtra(1, 1, value));
+      if (i < 29) token.push(0x08); // PtgConcat
+    }
+    const bytes = xls([formula(0, [0x01, ...le16(0), ...le16(0)]), arrayFormulaRecord(0, 0, 0, 0, token, extra)]);
+    const wb = XLSX!.read(bytes, {
+      type: 'array', dense: true, cellFormula: true, cellHTML: false, cellText: false,
+      cellDates: false, cellStyles: false, cellNF: false, sheetStubs: false, bookVBA: false,
+    });
+    const sheet = wb.Sheets[wb.SheetNames[0]] as { '!data'?: ({ f?: string } | undefined)[][] };
+    const formulaText = sheet['!data']?.[0]?.[0]?.f;
+    expect(formulaText).toBeDefined();
+    expect(formulaText!.length).toBe(7_799);
+  });
+
   it('passes a bounded array-constant formula through the actual parser', async () => {
     const counted: SheetJsLike & { calls: number } = {
       calls: 0,
