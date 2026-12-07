@@ -8,6 +8,7 @@ on:
     types: [completed]
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - .github/workflows/live-check.yml
       - tests/live/**
