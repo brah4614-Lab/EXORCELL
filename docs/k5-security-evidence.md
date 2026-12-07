@@ -800,11 +800,57 @@ Additional single-run parser RSS measurements on GitHub-hosted Windows and macOS
 
 These are sampled RSS deltas, not OS high-water marks; a transient peak shorter than the 5 ms sampling interval may be missed. Linux continues to use `VmHWM`. CI run: [47735052003](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47735052003).
 
-Remaining F-03 inventory gaps are **external links and people metadata individually**, plus **EXTERNSHEET, XFExt and CompObj record-specific stress**; these remain Bounded rather than independently accepted. The current parser inventory is not a claim that every SheetJS record handler has been exhaustively fuzzed.
+Historical snapshot for CI run `47735052003`: the individual external-link/people and EXTERNSHEET/XFExt/CompObj stress cases had not yet been added. Those named implementation and measurement gaps were subsequently addressed in §19; this does not mean every SheetJS record handler has been exhaustively fuzzed.
 
 ### 18.4 F-04 and acceptance status
 
 - The final cross-platform CI run `47735052003` passed on Linux, Windows and macOS. Parser RSS probes ran on all three operating systems. Browser tests ran 17 on Linux and 16 on each of Windows/macOS; Chromium includes the end-to-end suite, while Firefox and WebKit run compatibility smoke tests. Windows reports 699 passed / 1 skipped unit tests because the POSIX `chmod(000)` unreadable-directory case does not model Windows ACLs; the test runs on Linux/macOS.
 - This does **not** measure workbook-import memory inside Firefox or WebKit engines, on mobile devices, or across every OS/browser version. The non-Linux RSS measurement is sampled every 5 ms and may miss shorter peaks.
 - No third-party penetration test or formal independent security sign-off has been completed.
-- `USER_FILE_IMPORT_ENABLED=false` remains unchanged. Both XLSX and XLS remain **NOT ACCEPTED**; do not merge, deploy, or enable user-file import until independent review and the remaining platform/inventory gaps are addressed or explicitly accepted by the owner.
+- `USER_FILE_IMPORT_ENABLED=false` remains unchanged. Both XLSX and XLS remain **NOT ACCEPTED**; do not merge, deploy, or enable user-file import until independent review and the remaining F-04 platform gaps are addressed or explicitly accepted by the owner.
+
+## 19. F-03 targeted metadata bounds and parser stress closeout — 2026-12-07 (PR branch; not merged)
+
+This section supersedes the historical F-03 gap list in §18.3 for the specifically named paths below. The measurements are implementation evidence from the pinned SheetJS 0.20.3 parser; they are **not** third-party security acceptance, a combined worst-case memory proof, or exhaustive fuzzing.
+
+### 19.1 Pre-SheetJS bounds and regression coverage
+
+- **OOXML people metadata:** Stage A counts `<person>` elements in XML before handing the package to SheetJS. The content-type-selected people part accepts **10,000** records and rejects **10,001** before SheetJS (zero parser calls). The real SheetJS test observes `opts.people` and confirms 10,000 entries were materialized.
+- **OOXML external links:** the selected external-link XML part is subject to the existing **8 MiB per-part** XML limit and the package aggregate XML limit. A well-formed 8 MiB part is accepted and parsed by the real pinned parser; a part one byte larger is rejected at Stage A before SheetJS. The pinned XML external-link handler is a no-op, but the package path still inflates and passes the selected bytes to it; the stress run measures that actual path.
+- **BIFF EXTERNSHEET:** Stage A validates the declared XTI count against the exact BIFF8 payload extent (`2 + 6 × count`) and caps the aggregate at **100,000 XTI entries**. BIFF5 entries are counted as well. Tests cover exact limit, over-limit rejection before SheetJS, and malformed count/length. The actual-parser fixture contains 100 records × 1,000 XTI entries.
+- **BIFF XFExt:** Stage A validates the FRT marker and the exact SheetJS 0.20.3 record framing (`R.r = 12`: 12-byte FRT header followed by the 8-byte XFExt parser header), then checks each extension type, size, and declared count before any extension array is materialized. Aggregate ceilings are **50,000 XFExt records** and **100,000 extension properties**. Tests cover exact limits, overages, truncation, bad sizes and unsupported types. The real-parser fixture contains 50,000 records × 2 properties.
+- **OLE CompObj:** Stage A caps the direct-root `CompObj` stream at **1 MiB** before SheetJS. The exact 1 MiB boundary is accepted; 1 MiB + 1 byte is rejected before the parser (zero calls). The accepted boundary fixture is also run through the actual SheetJS XLS parser.
+
+### 19.2 Parser RSS measurements — CI run `47740034739`
+
+Node **v24.22.3**; one isolated fixture per measurement. Linux uses `/proc` `VmHWM`; Windows and macOS use `process.memoryUsage().rss` sampled every 5 ms. Values are peak RSS above the worker baseline, not browser heap deltas or a process-wide memory guarantee.
+
+| Fixture at configured boundary | Linux | Windows | macOS |
+|---|---:|---:|---:|
+| XLSX metadata: 299,999 shared strings, 350,000 cellXfs, 25,000 defined names | **276 MiB** | **278 MiB** | **295 MiB** |
+| XLSX people: 10,000 parsed people objects | **15 MiB** | **18 MiB** | **17 MiB** |
+| XLSX external-link XML: 8 MiB selected part | **27 MiB** | **34 MiB** | **32 MiB** |
+| XLS PtgExtraArray: 262,144 array elements across 1,024 formulas | **112 MiB** | **118 MiB** | **120 MiB** |
+| XLS EXTERNSHEET: 100,000 XTI entries | **77 MiB** | **78 MiB** | **77 MiB** |
+| XLS XFExt: 50,000 records / 100,000 extension properties | **130 MiB** | **133 MiB** | **142 MiB** |
+| XLS CompObj: 1 MiB stream | **33 MiB** | **37 MiB** | **38 MiB** |
+
+The existing Linux probes in the same run also measured **85 MiB** for an XLSX worksheet at 99,960 cells / 983,100 dense slots; **348 MiB** for 262,144 XLS cells; **205 MiB** for 99,841 XLS cells / 335,360 dense slots; and **293 MiB** for the XLS row-record budget fixture.
+
+These are **separate** tests. The suite does not yet measure every maximum-sized path simultaneously in one workbook/process; the values must not be summed or interpreted as an established total-workbook worst case. The highest individual measurements remain material (for example, 348 MiB on the XLS cell-ceiling fixture and 295 MiB on macOS XLSX metadata). The target deployment's memory budget must therefore be checked before enabling user-file import. Windows/macOS 5 ms sampling may miss shorter transient peaks.
+
+### 19.3 Cross-platform verification
+
+- PR CI run [`47740034739`](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47740034739) completed successfully on the exact tested head `b7bb25c42d693993b5fe1531430394aae990397d`: Linux `verify`, Windows parser/browser smoke, and macOS parser/browser smoke all passed.
+- Unit/property suite: **709 passed** on Linux and macOS; **708 passed / 1 skipped** on Windows. The Windows skip is the POSIX `chmod(000)` unreadable-directory case, which does not model Windows ACL behavior; it runs on Linux/macOS.
+- Browser suites: **17 passed** on Linux and **16 passed** on each of Windows/macOS. Chromium runs the end-to-end suite; Firefox and WebKit run compatibility smoke tests.
+- Production build, network/CSP checks (where configured), and npm dependency audit passed; each OS audit reported **0 vulnerabilities**.
+
+### 19.4 Acceptance state and remaining gates
+
+- F-01 and F-02 are implemented and covered by the Stage-A/real-parser regression tests described in §18.1–§18.2.
+- The specifically named F-03 paths (people, external-link XML, EXTERNSHEET, XFExt and CompObj) now have explicit pre-parser bounds, boundary/overage tests where applicable, and individual real-parser stress measurements on Linux, Windows and macOS.
+- F-04 is still **partial**: this CI measures the parser in Node on three operating systems, not inside Firefox or WebKit engines, on mobile devices, or across every supported OS/browser version. Firefox/WebKit are compatibility-smoke tested, not parser-memory tested.
+- No independent third-party penetration test or formal independent security sign-off has been completed. The review in this PR remains implementation evidence, not approval.
+- `USER_FILE_IMPORT_ENABLED=false` remains mandatory. The PR remains Draft and unmerged; do not merge, deploy, or enable untrusted XLS/XLSX imports until an independent security reviewer has reviewed the final diff and the F-04/runtime memory risks have been addressed or explicitly accepted by the owner.
+
