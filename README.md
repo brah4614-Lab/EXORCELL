@@ -1,8 +1,8 @@
-<p align="center">
-  <img src="assets/exorcell-app-icon.svg" alt="EXORCELL spreadsheet integrity auditor app icon" width="152" />
-</p>
-
 # EXORCELL
+
+<p align="center">
+  <img src="assets/exorcell-readme-banner.svg" alt="EXORCELL — Spreadsheet Integrity &amp; Forensics" width="600" />
+</p>
 
 **Finds the spreadsheet errors that change conclusions — a range that stops short, a formula that breaks its pattern, rows lost at a format limit — entirely inside your browser, with zero network requests after the page loads.**
 
