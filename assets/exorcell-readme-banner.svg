@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 480" role="img" aria-labelledby="title desc">
+  <title id="title">EXORCELL</title>
+  <desc id="desc">Spreadsheet Integrity and Forensics — a spreadsheet audited with a magnifying glass and verified with a check mark.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101116"/>
+      <stop offset=".58" stop-color="#090a0f"/>
+      <stop offset="1" stop-color="#14151b"/>
+    </linearGradient>
+    <radialGradient id="leftGlow" cx=".29" cy=".55" r=".62">
+      <stop offset="0" stop-color="#6a4314" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#0b0c11" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe36b"/>
+      <stop offset=".5" stop-color="#ffbd32"/>
+      <stop offset="1" stop-color="#e88a19"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffdf8"/>
+      <stop offset="1" stop-color="#d8d1c5"/>
+    </linearGradient>
+    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="18" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="9"/>
+      <feOffset dy="7"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1440" height="480" rx="26" fill="url(#bg)"/>
+  <rect width="1440" height="480" rx="26" fill="url(#leftGlow)"/>
+
+  <g transform="translate(105 57)">
+    <rect x="0" y="0" width="350" height="350" rx="62" fill="#101116" fill-opacity=".48" stroke="url(#gold)" stroke-width="4"/>
+    <path d="M62 77V57Q62 38 82 38H116M268 38H289Q308 38 308 57V91M62 274V291Q62 312 83 312H118" fill="none" stroke="url(#gold)" stroke-width="13" stroke-linecap="round"/>
+    <g filter="url(#shadow)">
+      <path d="M83 76H215L271 132V290Q271 306 255 306H83Q67 306 67 290V92Q67 76 83 76Z" fill="url(#paper)" stroke="#f5e8cb" stroke-width="3"/>
+      <path d="M215 76V116Q215 132 231 132H271" fill="#d9d1c7" stroke="#bcb3a7" stroke-width="3"/>
+      <rect x="88" y="149" width="162" height="24" rx="3" fill="#329b69"/>
+      <path d="M88 180H250M88 212H250M88 244H250M88 276H250M128 149V290M169 149V290M210 149V290" fill="none" stroke="#a9a39b" stroke-width="2.5"/>
+      <rect x="130" y="181" width="79" height="29" rx="2" fill="#ffc928"/>
+      <text x="169.5" y="201" fill="#17130b" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="middle">=SUM()</text>
+    </g>
+    <g filter="url(#shadow)">
+      <path d="M232 252L300 320" stroke="#1b1712" stroke-width="35" stroke-linecap="round"/>
+      <path d="M232 252L300 320" stroke="url(#gold)" stroke-width="23" stroke-linecap="round"/>
+      <circle cx="220" cy="226" r="64" fill="#11131a" stroke="#d8c9aa" stroke-width="8"/>
+      <circle cx="220" cy="226" r="56" fill="none" stroke="url(#gold)" stroke-width="4"/>
+      <path d="M193 227L211 245L250 203" fill="none" stroke="#ffd36b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path d="M55 345H296" stroke="#ffb52b" stroke-width="2" opacity=".24" filter="url(#softGlow)"/>
+  </g>
+
+  <path d="M535 89V391" stroke="#d5a52f" stroke-width="2.5" opacity=".9"/>
+
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="595" y="228" fill="#f7f8fb" font-size="94" font-weight="700" letter-spacing="2">EXORCELL</text>
+    <text x="598" y="294" fill="#c4c6ce" font-size="34" font-weight="400" letter-spacing=".3">Spreadsheet Integrity &amp; Forensics</text>
+  </g>
+  <path d="M598 345H1320" stroke="#6b6252" stroke-width="2" opacity=".75"/>
+  <path d="M598 345H1000" stroke="url(#gold)" stroke-width="2" opacity=".35"/>
+  <circle cx="1320" cy="345" r="6" fill="#ffc52f" filter="url(#softGlow)"/>
+</svg>
