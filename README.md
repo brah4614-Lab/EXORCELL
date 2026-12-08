@@ -1,7 +1,7 @@
 # EXORCELL
 
 <p align="center">
-  <img src="assets/exorcell-readme-banner.svg" alt="EXORCELL — Spreadsheet Integrity &amp; Forensics" width="600" />
+  <img src="assets/exorcell-readme-banner.svg" alt="EXORCELL — Kiroween 2026 Frankenstein category; spreadsheet integrity and forensics" width="600" />
 </p>
 
 **Finds the spreadsheet errors that change conclusions — a range that stops short, a formula that breaks its pattern, rows lost at a format limit — entirely inside your browser, with zero network requests after the page loads.**
