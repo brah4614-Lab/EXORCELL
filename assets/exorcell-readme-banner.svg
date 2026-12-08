@@ -122,6 +122,5 @@
     <path d="M624 337H1328" stroke="#9b70d5" stroke-width="2" opacity=".72"/>
     <path d="M624 337H932" stroke="#dcb7ff" stroke-width="3" opacity=".78"/>
     <circle cx="1328" cy="337" r="6" fill="#cba1ff" filter="url(#glow)"/>
-    <text x="624" y="388" fill="#cbb8e7" font-size="21" font-weight="500" letter-spacing=".25">Build something wicked and git commit to the darkness.</text>
   </g>
 </svg>
