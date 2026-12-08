@@ -12,24 +12,27 @@
 
 ## The engineering effort
 
-EXORCELL was developed as an individually owned engineering project, progressing from a formal specification to three purpose-built spreadsheet detectors, browser-local analysis, layered file safeguards and a deployed release. The scale and outcomes below are taken from the project's committed benchmark, compatibility corpus, Kiro activity log and owner-device acceptance record.
+EXORCELL's engineering contribution is the integration: it brings several technologies that usually solve separate problems into one **privacy-first spreadsheet forensics workflow**. That combination is the reason the project fits the **Frankenstein** category.
 
-### Verified project numbers
+- **Spreadsheet parsing:** SheetJS reads supported XLSX and legacy XLS workbooks.
+- **File forensics before parsing:** custom ZIP/OOXML and CFB/BIFF structural checks inspect untrusted workbook containers before they reach the spreadsheet parser.
+- **Formula reasoning:** a purpose-built evaluator handles the documented Excel formula subset and calculates before/after values for proposed fixes.
+- **Compiler-style analysis:** R1C1 formula-pattern comparison identifies formulas that break the structure of their neighbouring cells.
+- **Record-level verification:** key-multiset comparison against an optional same-scope CSV helps distinguish genuine row-limit truncation from an ordinary short dataset.
+- **Private browser execution:** a Web Worker, strict Content-Security-Policy and network guards keep workbook analysis in the browser rather than sending confidential files to a service.
 
-| Area | Measured work and evidence |
-|---|---|
-| **Specification and design** | **17** documented correctness properties underpin the design and its test strategy. |
-| **Kiro development workflow** | **5** principal Kiro CLI work records: the initial scaffold plus K1–K4. The project also defines **4** workspace hooks. The detailed log distinguishes verified executions from hooks whose execution was not directly confirmed. [Kiro usage log](docs/kiro-usage.md) |
-| **Detection engine** | **3** dedicated detectors: Range Ghost, Imposter Cell and Truncation Wraith. |
-| **Synthetic detector benchmark** | **200** generated workbooks: **50** clean and **150** with **290** planted bugs. On the benchmark's counted expectations, all three detectors recorded **100% precision and 100% recall**, with **0 findings across the 50 clean workbooks**. [Benchmark method and results](docs/benchmark-results.md) |
-| **Adversarial / compatibility corpus** | **771** mixed XLS/XLSX cases: **623** passed preflight + SheetJS + model; **148** were rejected (**82** invalid archives, **10** resource-limit, **55** unsupported-file and **1** parse failure). This is a deliberately mixed malformed, unsupported and stress corpus—not a real-world Excel compatibility percentage. [Corpus run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47850600951) |
-| **Large-sheet performance probe** | A synthetic sheet with **300,020 non-empty cells** was modelled in **335 ms** and analyzed by the detectors in **246 ms** on a Linux Node.js runner. This is a Node measurement, not a browser or mobile performance claim. [Benchmark details](docs/benchmark-results.md) |
-| **Owner-device acceptance** | On **1 physical phone**, both **XLSX and XLS/BIFF8** fixtures imported; **2 planted issues per workbook** were detected and both fix previews passed. Calibration was **100% across 19 checked cells** (**10 XLSX + 9 XLS**). [Device acceptance evidence](docs/owner-device-acceptance-2026-12-07.md) |
-| **Automated platform coverage** | The release pipeline passed full Linux verification plus browser/parser smoke jobs on **Windows** and **macOS Intel**. This does not claim Apple Silicon or broad mobile-device certification. [CI run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47950665886) |
+The result is one local workflow that can inspect workbook structure, reason about formulas, compare records and preview non-destructive fixes—without uploading the workbook.
 
-**How to read these numbers:** the 100% precision/recall figures belong only to the documented synthetic planted-bug benchmark; the corpus rejection breakdown measures defensive handling of a mixed test set; and the phone results cover the two stated fixtures on one device. None of these figures is presented as universal accuracy, compatibility or performance for all real-world workbooks and devices.
+### Evidence and scale
 
-The [release status](docs/STATUS-2026-12-08.md) records the accepted 1.1.0 baseline, verification evidence and remaining boundaries.
+- **Formal design:** **17 correctness properties** define key behavioural guarantees; the product contains **3 specialised detectors**—Range Ghost, Imposter Cell and Truncation Wraith.
+- **Synthetic detector evaluation:** **200 generated workbooks**, comprising **50 clean workbooks** and **290 planted defects**. On the benchmark's scored expectations, the detectors achieved **100% precision and 100% recall**, with **zero findings across the 50 clean workbooks**. Ten planted Imposter expectations that no longer satisfied the specified majority-pattern rule after planting were excluded from scoring, not counted as passes. [Benchmark method and results](docs/benchmark-results.md)
+- **Defensive file handling:** a mixed **771-file XLS/XLSX corpus** passed through the preflight, parser and model pipeline: **623 accepted** and **148 rejected or failed closed**—82 invalid archives, 10 resource-limit cases, 55 unsupported files and 1 parse failure. The corpus deliberately mixes malformed, fuzz, encrypted, unsupported and stress examples; these figures are **not** a real-world Excel compatibility rate. [Corpus run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47850600951)
+- **Large-sheet probe:** a synthetic worksheet containing **300,020 non-empty cells** was modelled in **335 ms** and analysed by the detectors in **246 ms** on a Linux Node.js runner. This is a server-side Node benchmark, not a browser or mobile performance claim. [Benchmark details](docs/benchmark-results.md)
+- **Owner-device acceptance:** on **one physical phone**, the owner tested small XLSX and XLS/BIFF8 workbooks with **two planted issues in each**. Both imports, detections and non-destructive fix previews succeeded; evaluator calibration was **100% across 19 checked cells**. This is targeted acceptance evidence, not broad device certification. [Device acceptance record](docs/owner-device-acceptance-2026-12-07.md)
+- **Release verification:** the accepted release passed Linux CI verification and browser/parser smoke tests on **Windows** and **macOS Intel**. Apple Silicon and broad mobile-device certification are not claimed. [CI run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47952522649)
+
+The [Kiro development account](#how-we-used-kiro) explains how the specification, steering, CLI workflow and development hooks supported this engineering work. The [release status](docs/STATUS-2026-12-08.md) records the accepted 1.1.0 baseline and remaining verification boundaries.
 
 ## The problem
 
