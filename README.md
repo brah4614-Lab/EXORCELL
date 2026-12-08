@@ -12,11 +12,24 @@
 
 ## The engineering effort
 
-EXORCELL was developed as an individually owned project through sustained product, specification, implementation and verification rounds—not as a quick interface prototype. The work moved from defining a real-world spreadsheet failure problem to formal requirements and architecture, then to purpose-built analysis, formula reasoning, browser-local processing and layered safeguards.
+EXORCELL was developed as an individually owned engineering project, progressing from a formal specification to three purpose-built spreadsheet detectors, browser-local analysis, layered file safeguards and a deployed release. The scale and outcomes below are taken from the project's committed benchmark, compatibility corpus, Kiro activity log and owner-device acceptance record.
 
-The implementation was repeatedly challenged through correctness and property-based tests, synthetic benchmarks, malformed and adversarial workbook cases, production-browser flows and cross-platform CI. Findings were fed back into the design and implementation, while unsupported cases and verification boundaries were documented rather than hidden.
+### Verified project numbers
 
-The result is a deployed application supported by reproducible development and test workflows, public engineering records and owner-device acceptance evidence. The [owner-device acceptance record](docs/owner-device-acceptance-2026-12-07.md) and [release status](docs/STATUS-2026-12-08.md) preserve the evidence and the remaining limits.
+| Area | Measured work and evidence |
+|---|---|
+| **Specification and design** | **17** documented correctness properties underpin the design and its test strategy. |
+| **Kiro development workflow** | **5** principal Kiro CLI work records: the initial scaffold plus K1–K4. The project also defines **4** workspace hooks. The detailed log distinguishes verified executions from hooks whose execution was not directly confirmed. [Kiro usage log](docs/kiro-usage.md) |
+| **Detection engine** | **3** dedicated detectors: Range Ghost, Imposter Cell and Truncation Wraith. |
+| **Synthetic detector benchmark** | **200** generated workbooks: **50** clean and **150** with **290** planted bugs. On the benchmark's counted expectations, all three detectors recorded **100% precision and 100% recall**, with **0 findings across the 50 clean workbooks**. [Benchmark method and results](docs/benchmark-results.md) |
+| **Adversarial / compatibility corpus** | **771** mixed XLS/XLSX cases: **623** passed preflight + SheetJS + model; **148** were rejected (**82** invalid archives, **10** resource-limit, **55** unsupported-file and **1** parse failure). This is a deliberately mixed malformed, unsupported and stress corpus—not a real-world Excel compatibility percentage. [Corpus run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47850600951) |
+| **Large-sheet performance probe** | A synthetic sheet with **300,020 non-empty cells** was modelled in **335 ms** and analyzed by the detectors in **246 ms** on a Linux Node.js runner. This is a Node measurement, not a browser or mobile performance claim. [Benchmark details](docs/benchmark-results.md) |
+| **Owner-device acceptance** | On **1 physical phone**, both **XLSX and XLS/BIFF8** fixtures imported; **2 planted issues per workbook** were detected and both fix previews passed. Calibration was **100% across 19 checked cells** (**10 XLSX + 9 XLS**). [Device acceptance evidence](docs/owner-device-acceptance-2026-12-07.md) |
+| **Automated platform coverage** | The release pipeline passed full Linux verification plus browser/parser smoke jobs on **Windows** and **macOS Intel**. This does not claim Apple Silicon or broad mobile-device certification. [CI run](https://github.com/brah4614-Lab/EXORCELL/actions/runs/47950665886) |
+
+**How to read these numbers:** the 100% precision/recall figures belong only to the documented synthetic planted-bug benchmark; the corpus rejection breakdown measures defensive handling of a mixed test set; and the phone results cover the two stated fixtures on one device. None of these figures is presented as universal accuracy, compatibility or performance for all real-world workbooks and devices.
+
+The [release status](docs/STATUS-2026-12-08.md) records the accepted 1.1.0 baseline, verification evidence and remaining boundaries.
 
 ## The problem
 
