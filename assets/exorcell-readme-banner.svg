@@ -1,69 +1,127 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 480" role="img" aria-labelledby="title desc">
-  <title id="title">EXORCELL</title>
-  <desc id="desc">Spreadsheet Integrity and Forensics — a spreadsheet audited with a magnifying glass and verified with a check mark.</desc>
+  <title id="title">EXORCELL — Kiroween 2026, Frankenstein Category</title>
+  <desc id="desc">A Halloween-inspired EXORCELL banner: a friendly ghost watches over a stitched hybrid of spreadsheet cells and code, with a checked magnifying glass and pumpkin, for the Kiroween 2026 Frankenstein category.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#101116"/>
-      <stop offset=".58" stop-color="#090a0f"/>
-      <stop offset="1" stop-color="#14151b"/>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#120b2b"/>
+      <stop offset=".48" stop-color="#24104e"/>
+      <stop offset="1" stop-color="#0b0a19"/>
     </linearGradient>
-    <radialGradient id="leftGlow" cx=".29" cy=".55" r=".62">
-      <stop offset="0" stop-color="#6a4314" stop-opacity=".30"/>
-      <stop offset="1" stop-color="#0b0c11" stop-opacity="0"/>
+    <radialGradient id="violetGlow" cx=".30" cy=".5" r=".72">
+      <stop offset="0" stop-color="#8e4cff" stop-opacity=".62"/>
+      <stop offset=".52" stop-color="#5922a0" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#120b2b" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffe36b"/>
-      <stop offset=".5" stop-color="#ffbd32"/>
-      <stop offset="1" stop-color="#e88a19"/>
+    <linearGradient id="purple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d2a1ff"/>
+      <stop offset=".55" stop-color="#9454f5"/>
+      <stop offset="1" stop-color="#6726bd"/>
     </linearGradient>
-    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fffdf8"/>
-      <stop offset="1" stop-color="#d8d1c5"/>
+    <linearGradient id="ghost" x1="0" y1="0" x2=".85" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".72" stop-color="#eee5ff"/>
+      <stop offset="1" stop-color="#cdb7f4"/>
     </linearGradient>
-    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="18" result="blur"/>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a5f5c8"/>
+      <stop offset="1" stop-color="#36bd83"/>
+    </linearGradient>
+    <linearGradient id="pumpkin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffcf6a"/>
+      <stop offset=".55" stop-color="#ff8b32"/>
+      <stop offset="1" stop-color="#d94a22"/>
+    </linearGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="13" result="blur"/>
       <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
-    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="9"/>
+    <filter id="softShadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8"/>
       <feOffset dy="7"/>
-      <feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer>
+      <feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer>
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
+    <pattern id="stars" width="118" height="92" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="18" r="1.7" fill="#e7d8ff" opacity=".65"/>
+      <circle cx="76" cy="52" r="1.2" fill="#ffffff" opacity=".45"/>
+      <path d="M102 13v8m-4-4h8" stroke="#d9baff" stroke-width="1.5" opacity=".5"/>
+    </pattern>
   </defs>
 
-  <rect width="1440" height="480" rx="26" fill="url(#bg)"/>
-  <rect width="1440" height="480" rx="26" fill="url(#leftGlow)"/>
+  <rect width="1440" height="480" rx="26" fill="url(#night)"/>
+  <rect width="1440" height="480" rx="26" fill="url(#violetGlow)"/>
+  <rect width="1440" height="480" rx="26" fill="url(#stars)" opacity=".72"/>
+  <circle cx="410" cy="90" r="43" fill="#e8ddff" opacity=".12"/>
+  <circle cx="410" cy="90" r="34" fill="#f7efff" opacity=".11"/>
+  <path d="M380 87q18-16 36 0t36 0" fill="none" stroke="#34205f" stroke-width="7" stroke-linecap="round" opacity=".72"/>
 
-  <g transform="translate(105 57)">
-    <rect x="0" y="0" width="350" height="350" rx="62" fill="#101116" fill-opacity=".48" stroke="url(#gold)" stroke-width="4"/>
-    <path d="M62 77V57Q62 38 82 38H116M268 38H289Q308 38 308 57V91M62 274V291Q62 312 83 312H118" fill="none" stroke="url(#gold)" stroke-width="13" stroke-linecap="round"/>
-    <g filter="url(#shadow)">
-      <path d="M83 76H215L271 132V290Q271 306 255 306H83Q67 306 67 290V92Q67 76 83 76Z" fill="url(#paper)" stroke="#f5e8cb" stroke-width="3"/>
-      <path d="M215 76V116Q215 132 231 132H271" fill="#d9d1c7" stroke="#bcb3a7" stroke-width="3"/>
-      <rect x="88" y="149" width="162" height="24" rx="3" fill="#329b69"/>
-      <path d="M88 180H250M88 212H250M88 244H250M88 276H250M128 149V290M169 149V290M210 149V290" fill="none" stroke="#a9a39b" stroke-width="2.5"/>
-      <rect x="130" y="181" width="79" height="29" rx="2" fill="#ffc928"/>
-      <text x="169.5" y="201" fill="#17130b" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="middle">=SUM()</text>
-    </g>
-    <g filter="url(#shadow)">
-      <path d="M232 252L300 320" stroke="#1b1712" stroke-width="35" stroke-linecap="round"/>
-      <path d="M232 252L300 320" stroke="url(#gold)" stroke-width="23" stroke-linecap="round"/>
-      <circle cx="220" cy="226" r="64" fill="#11131a" stroke="#d8c9aa" stroke-width="8"/>
-      <circle cx="220" cy="226" r="56" fill="none" stroke="url(#gold)" stroke-width="4"/>
-      <path d="M193 227L211 245L250 203" fill="none" stroke="#ffd36b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-    <path d="M55 345H296" stroke="#ffb52b" stroke-width="2" opacity=".24" filter="url(#softGlow)"/>
+  <path d="M0 375Q110 325 220 374T450 366Q540 340 620 385V480H0Z" fill="#100c24" opacity=".82"/>
+  <path d="M46 340l34-46 34 46v42H46Z" fill="#17102e" stroke="#56338a" stroke-width="3"/>
+  <path d="M38 341l42-58 42 58" fill="#211346" stroke="#7045b5" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="63" y="351" width="13" height="19" rx="2" fill="#ffbf69" opacity=".9" filter="url(#glow)"/>
+  <rect x="91" y="351" width="13" height="19" rx="2" fill="#ffbf69" opacity=".75"/>
+  <path d="M0 390Q170 350 340 397T690 392" fill="none" stroke="#6d3cb3" stroke-width="3" opacity=".24"/>
+
+  <g fill="#090716" opacity=".9">
+    <path d="M520 78q-12-17-25-10 8 7 4 17-13-10-22-3 14 3 18 17 9-13 25-9 16-4 25 9 4-14 18-17-9-7-22 3-4-10 4-17-13-7-25 10Z"/>
+    <path d="M75 172q-8-11-17-6 6 5 3 11-9-7-16-2 10 2 13 12 6-9 17-6 11-3 17 6 3-10 13-12-7-5-16 2-3-6 3-11-9-5-17 6Z" transform="translate(310 0) scale(.8)"/>
   </g>
 
-  <path d="M535 89V391" stroke="#d5a52f" stroke-width="2.5" opacity=".9"/>
+  <g filter="url(#softShadow)">
+    <path d="M166 210Q166 190 188 190H390L430 228V374Q430 392 412 392H184Q166 392 166 374Z" fill="#17112d" stroke="#b68aff" stroke-width="5"/>
+    <path d="M390 190V215Q390 228 405 228H430" fill="#30204c" stroke="#b68aff" stroke-width="4"/>
+    <path d="M184 232H294V374H184Q179 374 179 368V240Q179 232 184 232Z" fill="#ede7fa"/>
+    <rect x="179" y="232" width="115" height="25" fill="#3eaa7c"/>
+    <path d="M179 282H294M179 308H294M179 334H294M217 257V374M255 257V374" stroke="#9f96b0" stroke-width="2" fill="none"/>
+    <rect x="218" y="283" width="37" height="25" fill="#c8f3db"/>
+    <rect x="180" y="335" width="36" height="38" fill="#d7c5f8" opacity=".65"/>
+    <path d="M294 232H412Q417 232 417 240V368Q417 374 411 374H294Z" fill="#21183c"/>
+    <path d="M315 266l-14 17 14 17m76-34 14 17-14 17" fill="none" stroke="#cdaaff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M335 316h52m-52 21h38" stroke="#8b53e4" stroke-width="7" stroke-linecap="round"/>
+    <path d="M294 237l-10 8 10 8-10 8 10 8-10 8 10 8-10 8 10 8-10 8 10 8-10 8 10 8-10 8 10 8" fill="none" stroke="#ffcf72" stroke-width="5" stroke-linejoin="round"/>
+    <g fill="#c4a7ee" stroke="#6f43aa" stroke-width="3">
+      <rect x="145" y="278" width="27" height="42" rx="7"/>
+      <rect x="425" y="278" width="27" height="42" rx="7"/>
+    </g>
+    <path d="M151 289l15 20m267-20 15 20" stroke="#57347f" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#softShadow)">
+    <path d="M245 199Q228 171 239 135Q251 91 294 78Q339 65 369 94Q399 123 390 163Q386 183 403 196Q381 202 365 188Q348 206 329 194Q305 208 285 192Q264 207 245 199Z" fill="url(#ghost)" stroke="#ffffff" stroke-width="4"/>
+    <ellipse cx="290" cy="139" rx="8" ry="13" fill="#21143b"/>
+    <ellipse cx="341" cy="139" rx="8" ry="13" fill="#21143b"/>
+    <path d="M303 160Q315 174 329 160" fill="none" stroke="#4c2b7b" stroke-width="6" stroke-linecap="round"/>
+    <path d="M262 104q24-25 54-21" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity=".75"/>
+  </g>
+
+  <g filter="url(#softShadow)">
+    <path d="M400 328l60 60" stroke="#120d20" stroke-width="31" stroke-linecap="round"/>
+    <path d="M400 328l60 60" stroke="url(#purple)" stroke-width="20" stroke-linecap="round"/>
+    <circle cx="374" cy="302" r="55" fill="#1b1230" stroke="#d8c6f5" stroke-width="7"/>
+    <circle cx="374" cy="302" r="47" fill="none" stroke="#a66dff" stroke-width="4"/>
+    <path d="M350 302l16 17 34-38" fill="none" stroke="#8cf0b6" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  </g>
+
+  <g transform="translate(63 352)" filter="url(#softShadow)">
+    <path d="M41 16Q28 1 40-15Q53-23 57-4Q64-24 77-12Q82 0 69 17" fill="#4d9a58" stroke="#23633e" stroke-width="4"/>
+    <path d="M10 45Q-2 19 20 7Q36-4 50 8Q67-5 83 8Q105 22 91 51Q80 78 50 76Q19 76 10 45Z" fill="url(#pumpkin)" stroke="#ffb45a" stroke-width="3"/>
+    <path d="M50 9Q36 32 50 72M31 9Q18 37 31 68M69 9Q83 36 69 68" fill="none" stroke="#d65b25" stroke-width="4" opacity=".7"/>
+    <path d="M24 34l16 6-16 8Zm52 0-16 6 16 8Z" fill="#351631"/>
+    <path d="M36 56Q50 45 65 56L61 65H41Z" fill="#351631"/>
+  </g>
+  <path d="M105 450Q250 423 415 451T625 444" fill="none" stroke="#8a55cf" stroke-width="4" opacity=".32"/>
 
   <g font-family="Arial, Helvetica, sans-serif">
-    <text x="595" y="228" fill="#f7f8fb" font-size="94" font-weight="700" letter-spacing="2">EXORCELL</text>
-    <text x="598" y="294" fill="#c4c6ce" font-size="34" font-weight="400" letter-spacing=".3">Spreadsheet Integrity &amp; Forensics</text>
+    <rect x="620" y="74" width="550" height="48" rx="24" fill="#4b277e" fill-opacity=".7" stroke="#a879ee" stroke-width="2"/>
+    <text x="645" y="106" fill="#f1e8ff" font-size="22" font-weight="700" letter-spacing="1.2">KIROWEEN 2026</text>
+    <circle cx="846" cy="98" r="4" fill="#ffc66d"/>
+    <text x="866" y="106" fill="#e2d0ff" font-size="22" font-weight="700" letter-spacing=".7">FRANKENSTEIN CATEGORY</text>
+    <text x="618" y="233" fill="#ffffff" font-size="100" font-weight="800" letter-spacing="1.2">EXORCELL</text>
+    <text x="623" y="292" fill="#e5d9f8" font-size="35" font-weight="400" letter-spacing=".2">Spreadsheet Integrity &amp; Forensics</text>
+    <path d="M624 337H1328" stroke="#9b70d5" stroke-width="2" opacity=".72"/>
+    <path d="M624 337H932" stroke="#dcb7ff" stroke-width="3" opacity=".78"/>
+    <circle cx="1328" cy="337" r="6" fill="#cba1ff" filter="url(#glow)"/>
+    <text x="624" y="388" fill="#cbb8e7" font-size="21" font-weight="500" letter-spacing=".25">Build something wicked and git commit to the darkness.</text>
   </g>
-  <path d="M598 345H1320" stroke="#6b6252" stroke-width="2" opacity=".75"/>
-  <path d="M598 345H1000" stroke="url(#gold)" stroke-width="2" opacity=".35"/>
-  <circle cx="1320" cy="345" r="6" fill="#ffc52f" filter="url(#softGlow)"/>
 </svg>
