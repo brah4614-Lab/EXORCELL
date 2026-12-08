@@ -1,10 +1,22 @@
+<p align="center">
+  <img src="assets/exorcell-app-icon.svg" alt="EXORCELL spreadsheet integrity auditor app icon" width="152" />
+</p>
+
 # EXORCELL
 
 **Finds the spreadsheet errors that change conclusions — a range that stops short, a formula that breaks its pattern, rows lost at a format limit — entirely inside your browser, with zero network requests after the page loads.**
 
 **Designer & individual project owner: Raed Alhamdan.** EXORCELL is an individually owned project, not a team-owned project. How it was developed, and which tools assisted, is described in [How it was built](#how-it-was-built).
 
-**Live app:** https://brah4614-lab.github.io/EXORCELL/ · **Live version:** 1.1.0 (deployed from `main` on 2026-12-07) · **License:** MIT · Built for Kiroween 2026 (Frankenstein category)
+**Live app:** https://brah4614-lab.github.io/EXORCELL/ · **Demo video:** [YouTube project video](https://youtu.be/RH8ho4MUF5w) · **Live version:** 1.1.0 (deployed from `main` on 2026-12-07) · **License:** MIT · Built for Kiroween 2026 (Frankenstein category)
+
+## The engineering effort
+
+EXORCELL was developed as an individually owned project through sustained product, specification, implementation and verification rounds—not as a quick interface prototype. The work moved from defining a real-world spreadsheet failure problem to formal requirements and architecture, then to purpose-built analysis, formula reasoning, browser-local processing and layered safeguards.
+
+The implementation was repeatedly challenged through correctness and property-based tests, synthetic benchmarks, malformed and adversarial workbook cases, production-browser flows and cross-platform CI. Findings were fed back into the design and implementation, while unsupported cases and verification boundaries were documented rather than hidden.
+
+The result is a deployed application supported by reproducible development and test workflows, public engineering records and owner-device acceptance evidence. The [owner-device acceptance record](docs/owner-device-acceptance-2026-12-07.md) and [release status](docs/STATUS-2026-12-08.md) preserve the evidence and the remaining limits.
 
 ## The problem
 
@@ -93,6 +105,21 @@ npm run bench       # synthetic benchmark -> docs/benchmark-results.md
 - **Specification first, in Kiro.** The owner wrote the requirements (EARS), design (with 17 correctness properties) and task plan as a Kiro spec, with steering files for the tech rules and evaluator semantics: [`.kiro/`](.kiro/). Kiro produced the Task 1 scaffold, the CSP build plugin, the four hooks (tests and benchmark on save, network/CSP guard, dependency-docs reminder) and the guard script — see [`docs/kiro-usage.md`](docs/kiro-usage.md).
 - **Implementation by an AI coding agent.** The MVP code on top of that scaffold (detectors, evaluator, Stage-A gate, worker, UI, tests, benchmark) was written by Claude (Anthropic) under the owner's direction, following the Kiro spec task by task. This split is recorded in `docs/kiro-usage.md`. Deviations found while implementing are in [`docs/spec-changelog.md`](docs/spec-changelog.md).
 - Historical claims and their sources: [`docs/sources.md`](docs/sources.md). Dependencies and licenses: [`docs/dependencies.md`](docs/dependencies.md).
+
+## How we used Kiro
+
+Kiro was used as a real development workflow, not only listed as a technology. The project used **Kiro CLI V3 in GitHub Codespaces** and a structured Kiro specification:
+
+- **Spec-driven planning:** the project requirements, architecture/design, 17 correctness properties and task plan were organised under `.kiro/specs/exorcell-mvp/`, supported by project-specific steering files in `.kiro/steering/`.
+- **Initial engineering foundation:** Kiro was used for the initial project scaffold and development tooling, including the pinned toolchain, Vite Content-Security-Policy build integration, the network/CSP guard script and four workspace hooks for tests, benchmarks, security-guard checks and dependency-documentation reminders.
+- **Focused engineering sessions:** the recorded Kiro CLI sessions covered evaluator-semantics conformance tests, WCAG AA colour-contrast tests, task/hook evidence review and numeric-boundary analysis. Their exact scope and outcomes are preserved in the usage log.
+- **Transparent attribution:** Kiro did not author every part of the application. The application implementation was produced with Claude as the coding assistant under the owner's direction, following the Kiro specification. The project records this division of work explicitly.
+
+The [Kiro usage log](docs/kiro-usage.md) contains the dated session records, branches, commands, test outcomes and limitations. It distinguishes observed execution from hooks or checks whose execution could not be directly confirmed.
+
+## Demo video
+
+Owner-provided project video: [EXORCELL: catching the spreadsheet errors that change conclusions (Kiroween 2026)](https://youtu.be/RH8ho4MUF5w).
 
 ## Sources
 
